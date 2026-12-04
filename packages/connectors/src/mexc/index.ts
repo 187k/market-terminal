@@ -1,4 +1,4 @@
-import type { ExchangeCapabilities, MarketsBootstrap, MarketUpdate } from '@mip/core';
+import type { ExchangeCapabilities, LiquidationFeedInfo, MarketsBootstrap, MarketUpdate } from '@mip/core';
 import { BaseConnector, type ConnectorContext } from '../base/connector.js';
 import { sharedRateLimiter } from '../base/rate-limiter.js';
 import { RestClient } from '../base/rest-client.js';
@@ -32,6 +32,13 @@ const NO_SIZE = {
   reason: 'not_implemented',
   note: 'the ticker has no sizes; they exist only in the depth stream, which this version does not subscribe to',
 } as const;
+
+export const MEXC_LIQUIDATIONS: LiquidationFeedInfo = {
+  exchange: 'mexc',
+  coverage: 'none',
+  price: null,
+  note: 'No public liquidation feed in the futures API documentation (checked 2026-11-22) [?].',
+};
 
 export const MEXC_CAPABILITIES: ExchangeCapabilities = {
   last: WS_CHANGE,

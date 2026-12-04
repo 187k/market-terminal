@@ -12,6 +12,7 @@ Design documents:
 - [docs/stage-5-dashboard.md](docs/stage-5-dashboard.md): the dashboard: realtime protocol, windows, filters, detailed views, settings editor, coin details, API.
 - [docs/home.md](docs/home.md): the home page: market overview, data sources (CoinGecko and the exchanges), formulas, refresh rates.
 - [docs/terminal.md](docs/terminal.md): the view-only terminal: chart, order book, trades, data sources and refresh rates.
+- [docs/liquidations.md](docs/liquidations.md): the Liquidations page: liquidations reported by Bybit, Binance, Bitget and Gate, and the estimated liquidation heatmap and level map (model and assumptions).
 - [docs/stage-6-testing.md](docs/stage-6-testing.md): final testing: what was verified, measured performance, open items.
 - [docs/deployment.md](docs/deployment.md): **production deployment**: HTTPS, backups, restore, updates, retention.
 - [docs/deployment-proxmox.md](docs/deployment-proxmox.md): step by step onto a home Proxmox server (VM, Docker, git remote, LAN or HTTPS access).
@@ -174,6 +175,7 @@ All settings come from environment variables (`.env` locally, the container envi
 | `TELEGRAM_CHAT_ID`, `TELEGRAM_<BOT>_BOT_TOKEN` / `_TOPIC_ID`                                    | engine                            | One chat (forum), one topic and bot per scanner; empty = record without sending                                                    |
 | `TRADES_ENABLED`, `TRADES_MIN_NOTIONAL_USD`, `MARKET_SNAPSHOT_RETENTION_DAYS`                   | collector                         | Trade stream for the TWAP detector (default min $500); snapshot history (7 days)                                                   |
 | `CONNECTION_EVENT_RETENTION_DAYS`, `SIGNAL_RETENTION_DAYS`                                      | collector, engine                 | Connection events kept 30 days; resolved signals 90 days (minimum 8)                                                               |
+| `LIQUIDATIONS_ENABLED`, `LIQUIDATION_RETENTION_DAYS`                                            | collector                         | Reported liquidations for the Liquidations page, kept 30 days (minimum 30) ([docs/liquidations.md](docs/liquidations.md))          |
 | `DOMAIN`, `BACKUP_DIR`, `BACKUP_KEEP_DAYS`, `BACKUP_INTERVAL_HOURS`, `BACKUP_INCLUDE_SNAPSHOTS` | production override               | HTTPS host name; database backups ([docs/deployment.md](docs/deployment.md))                                                       |
 | Scanner thresholds and filters                                                                  | engine                            | Stored in PostgreSQL; edited in the dashboard (Settings) or `PUT /api/scanners/:id/settings`                                       |
 
@@ -216,6 +218,7 @@ For each exchange this streams BTC and ETH, checks every field the connector pro
 - **Hand-written parsers** on the hot path (about 2,500 updates/s for 100 assets) instead of schema validation per message; values are validated per field in the live state.
 - **Binance top-5 depth every 500 ms** instead of the real-time book ticker, which sent ~1,000 messages/s for just three symbols.
 - **Terminal chart:** [TradingView Lightweight Charts™](https://www.tradingview.com/lightweight-charts/) 5.2 (Apache-2.0). Candle history and order books come from the exchanges' public REST APIs on demand (shared rate limiters and bans); the forming candle follows the WebSocket-fed last price between syncs ([docs/terminal.md](docs/terminal.md)).
+- **Liquidations:** reported liquidations come from the exchanges' public streams (Bybit and Gate send every one; Binance and Bitget only a sample; MEXC, BingX and Hyperliquid none) and are stored with per-minute feed coverage. The heatmap and level map are a model built from stored open interest and price under stated leverage assumptions, labelled as an estimate everywhere ([docs/liquidations.md](docs/liquidations.md)).
 - **Home page:** spot figures come from CoinGecko, polled by the collector through the same rate-limited client as the universe (low priority, no retries), so one process owns the CoinGecko budget. Perpetual figures are computed by the API from the live snapshots; spot and perpetual prices are never compared with each other ([docs/home.md](docs/home.md)).
 
 ## Troubleshooting

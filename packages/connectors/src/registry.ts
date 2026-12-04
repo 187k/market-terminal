@@ -1,12 +1,16 @@
-import type { ExchangeCapabilities, ExchangeId } from '@mip/core';
+import type { ExchangeCapabilities, ExchangeId, LiquidationFeedInfo } from '@mip/core';
 import type { ConnectorFactory } from './base/connector.js';
-import { BINANCE_CAPABILITIES, BinanceConnector } from './binance/index.js';
-import { BINGX_CAPABILITIES, BingxConnector } from './bingx/index.js';
-import { BITGET_CAPABILITIES, BitgetConnector } from './bitget/index.js';
-import { BYBIT_CAPABILITIES, BybitConnector } from './bybit/index.js';
-import { GATE_CAPABILITIES, GateConnector } from './gate/index.js';
-import { HYPERLIQUID_CAPABILITIES, HyperliquidConnector } from './hyperliquid/index.js';
-import { MEXC_CAPABILITIES, MexcConnector } from './mexc/index.js';
+import { BINANCE_CAPABILITIES, BINANCE_LIQUIDATIONS, BinanceConnector } from './binance/index.js';
+import { BINGX_CAPABILITIES, BINGX_LIQUIDATIONS, BingxConnector } from './bingx/index.js';
+import { BITGET_CAPABILITIES, BITGET_LIQUIDATIONS, BitgetConnector } from './bitget/index.js';
+import { BYBIT_CAPABILITIES, BYBIT_LIQUIDATIONS, BybitConnector } from './bybit/index.js';
+import { GATE_CAPABILITIES, GATE_LIQUIDATIONS, GateConnector } from './gate/index.js';
+import {
+  HYPERLIQUID_CAPABILITIES,
+  HYPERLIQUID_LIQUIDATIONS,
+  HyperliquidConnector,
+} from './hyperliquid/index.js';
+import { MEXC_CAPABILITIES, MEXC_LIQUIDATIONS, MexcConnector } from './mexc/index.js';
 
 /** Concrete connectors. Adding an exchange = one folder + one entry in each map. */
 export const CONNECTOR_FACTORIES: Partial<Record<ExchangeId, ConnectorFactory>> = {
@@ -28,4 +32,15 @@ export const CONNECTOR_CAPABILITIES: Partial<Record<ExchangeId, ExchangeCapabili
   bitget: BITGET_CAPABILITIES,
   bingx: BINGX_CAPABILITIES,
   gate: GATE_CAPABILITIES,
+};
+
+/** Whether and how each exchange publishes liquidations (shown on the Liquidations page). */
+export const LIQUIDATION_FEEDS: Readonly<Record<ExchangeId, LiquidationFeedInfo>> = {
+  bybit: BYBIT_LIQUIDATIONS,
+  binance: BINANCE_LIQUIDATIONS,
+  mexc: MEXC_LIQUIDATIONS,
+  hyperliquid: HYPERLIQUID_LIQUIDATIONS,
+  bitget: BITGET_LIQUIDATIONS,
+  bingx: BINGX_LIQUIDATIONS,
+  gate: GATE_LIQUIDATIONS,
 };

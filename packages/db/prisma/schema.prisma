@@ -129,3 +129,41 @@ model ScannerSetting {
 
   @@map("scanner_settings")
 }
+
+/// Liquidations reported by the exchanges' public feeds (Bybit, Binance, Bitget, Gate), one row
+/// each, written in batches by the collector. Binance and Bitget send only a sample (the latest /
+/// largest per symbol per second). Retention: LIQUIDATION_RETENTION_DAYS.
+model Liquidation {
+  id       BigInt   @id @default(autoincrement())
+  /// Exchange time of the liquidation.
+  ts       DateTime @db.Timestamptz(3)
+  exchange String
+  symbol   String
+  /// Universe asset code.
+  asset    String
+  /// "long" | "short": side of the liquidated position
+  side     String
+  /// Price per asset unit (instrument price ÷ multiplier), the price kind the exchange reports.
+  price    Float
+  /// Asset units (instrument size × multiplier).
+  size     Float
+  /// Value in the quote currency.
+  notional Float
+  quote    String
+
+  @@index([ts])
+  @@index([asset, ts])
+  @@map("liquidations")
+}
+
+/// Minutes in which an exchange's liquidation feed was connected throughout, so the dashboard
+/// can tell "no liquidations" from "not recorded". Same retention as liquidations.
+model LiquidationFeedMinute {
+  exchange String
+  /// Start of the minute (UTC).
+  ts       DateTime @db.Timestamptz(3)
+
+  @@id([exchange, ts])
+  @@index([ts])
+  @@map("liquidation_feed_minutes")
+}

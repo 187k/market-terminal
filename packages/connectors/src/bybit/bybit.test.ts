@@ -164,3 +164,42 @@ describe('BybitConnector against a local replay of recorded traffic', () => {
     expect(ex!.ws.connections).toHaveLength(1);
   });
 });
+
+describe('BybitConnector liquidations (recorded allLiquidation payloads)', () => {
+  const liqFx: Record<string, any[]> = loadFixture(import.meta.url, 'ws-liquidations');
+  let ex: ReplayExchange | null = null;
+  let connector: BybitConnector | null = null;
+  afterEach(async () => {
+    await connector?.stop();
+    await ex?.close();
+  });
+
+  it('subscribes for tracked symbols only when liquidations are consumed, and drops untracked ones', async () => {
+    const subscribes: string[][] = [];
+    ex = await startReplayExchange({
+      rest: {},
+      onMessage: (text, send) => {
+        const msg = JSON.parse(text);
+        if (msg.op !== 'subscribe') return;
+        subscribes.push(msg.args);
+        send({ success: true, ret_msg: '', op: 'subscribe' });
+        // Every recorded liquidation, including symbols that are not tracked.
+        for (const m of liqFx['allLiquidation:snapshot']!) send(m);
+      },
+    });
+    const rec = collectingSink();
+    const liquidations: { symbol: string }[] = [];
+    connector = new BybitConnector(
+      { logger: silentLogger, sink: { ...rec.sink, liquidation: (l) => liquidations.push(l) } },
+      { restUrl: ex.restUrl, wsUrl: ex.wsUrl },
+    );
+    connector.setTracked(['ETHUSDT']);
+    await connector.start();
+    const ethCount = liqFx['allLiquidation:snapshot']!.filter(
+      (m) => m.topic === 'allLiquidation.ETHUSDT',
+    ).flatMap((m) => m.data).length;
+    await waitFor(() => liquidations.length >= ethCount, 3_000, 'ETH liquidations');
+    expect(subscribes[0]).toEqual(['tickers.ETHUSDT', 'allLiquidation.ETHUSDT']);
+    expect(new Set(liquidations.map((l) => l.symbol))).toEqual(new Set(['ETHUSDT']));
+  });
+});

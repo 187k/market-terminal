@@ -16,6 +16,7 @@ import {
   CONNECTOR_CAPABILITIES,
   CONNECTOR_FACTORIES,
   ConnectorSupervisor,
+  LIQUIDATION_FEEDS,
   pauseSharedLimiter,
   type Credentials,
 } from '@mip/connectors';
@@ -29,12 +30,14 @@ import {
   type CollectorEnv,
   type ExchangeId,
   type InstrumentInfo,
+  type LiquidationEvent,
   type MarketsBootstrap,
   type TradeEvent,
   type UniverseInfo,
 } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
 import { ConnectionEventWriter } from './event-writer.js';
+import { instrumentRefs, LiquidationRecorder } from './liquidations.js';
 import { MarketState } from './market-state.js';
 import { MarketOverviewPoller } from './overview.js';
 import { symbolsFor } from './universe/select.js';
@@ -95,7 +98,17 @@ async function main(): Promise<void> {
   const startable = env.EXCHANGES_ENABLED.filter((e) => CONNECTOR_FACTORIES[e]);
   for (const ex of startable) state.register(ex, CONNECTOR_CAPABILITIES[ex]!);
 
+  // Reported liquidations of tracked instruments, for the Liquidations page.
+  const liquidations = env.LIQUIDATIONS_ENABLED
+    ? new LiquidationRecorder(prisma, logger, {
+        feeds: startable.filter((e) => LIQUIDATION_FEEDS[e].coverage !== 'none'),
+        retentionDays: env.LIQUIDATION_RETENTION_DAYS,
+      })
+    : null;
+  liquidations?.start();
+
   const publishUniverse = async (universe: UniverseInfo, instruments: Map<ExchangeId, InstrumentInfo[]>) => {
+    liquidations?.setInstruments(instrumentRefs(universe, instruments));
     const tracked: Partial<Record<ExchangeId, InstrumentInfo[]>> = {};
     for (const [ex, list] of instruments) {
       const wanted = new Set(symbolsFor(universe, ex));
@@ -158,6 +171,8 @@ async function main(): Promise<void> {
       instruments: (exchange, list) => state.setInstrumentCount(exchange, list.length),
       // Without this hook the connectors do not subscribe to trades at all.
       ...(trades ? { trade: (t: TradeEvent) => trades.push(t) } : {}),
+      // Likewise for the liquidation feeds.
+      ...(liquidations ? { liquidation: (l: LiquidationEvent) => liquidations.push(l) } : {}),
     },
     selectSymbols: async (exchange, boot) => {
       const symbols = await universe.select(exchange, boot);
@@ -180,6 +195,7 @@ async function main(): Promise<void> {
       exchanges.map((ex) => state.snapshot(ex, now)),
     );
     const health = supervisor.health().map((h) => ({ ...h, data: state.dataHealth(h.exchange, now) }));
+    liquidations?.sample(health, now);
     await writeExchangeHealth(redis, health);
     // Remember bans / rate-limit pauses so a restarted collector keeps honouring them.
     for (const h of health) {
@@ -245,6 +261,7 @@ async function main(): Promise<void> {
     overview.stop();
     snapshots.stop();
     await trades?.stop();
+    await liquidations?.close();
     clearInterval(publishTimer);
     clearInterval(refreshTimer);
     universe.stop();

@@ -25,7 +25,8 @@ function tileColour(change: number | null, period: ChangePeriod): string {
   return `color-mix(in srgb, ${change >= 0 ? 'var(--pos)' : 'var(--neg)'} ${pct}%, var(--panel-2))`;
 }
 
-function useSize<T extends HTMLElement>() {
+/** Content size of an element, updated as it resizes. */
+export function useSize<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {

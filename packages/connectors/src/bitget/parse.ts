@@ -1,4 +1,11 @@
-import { available, unavailable, type InstrumentInfo, type MarketField, type TradeEvent } from '@mip/core';
+import {
+  available,
+  unavailable,
+  type InstrumentInfo,
+  type LiquidationEvent,
+  type MarketField,
+  type TradeEvent,
+} from '@mip/core';
 import { num, putNumbers, splitBase } from '../base/symbols.js';
 
 /** Bitget V2 `/api/v2/mix/market/contracts` row (fields we use). */
@@ -85,6 +92,35 @@ export function parseTrades(symbol: string, items: unknown): TradeEvent[] {
     const side = t.side === 'buy' ? 'buy' : t.side === 'sell' ? 'sell' : null;
     if (price === undefined || size === undefined || ts === undefined || !side) continue;
     out.push({ exchange: 'bitget', symbol, ts, price, size, side });
+  }
+  return out;
+}
+
+/**
+ * UTA public `liquidation` channel items (Bitget docs, Liquidation Channel): `side` is the
+ * liquidated position's side ("buy" = long position, "sell" = short position), `amount` is the
+ * liquidated value in quote coin, `price` the liquidation price. Size in base units is derived
+ * as amount / price.
+ */
+export function parseLiquidations(items: unknown): LiquidationEvent[] {
+  if (!Array.isArray(items)) return [];
+  const out: LiquidationEvent[] = [];
+  for (const t of items as Record<string, unknown>[]) {
+    const price = num(t.price);
+    const notional = num(t.amount);
+    const ts = num(t.ts);
+    const side = t.side === 'buy' ? 'long' : t.side === 'sell' ? 'short' : null;
+    if (
+      typeof t.symbol !== 'string' ||
+      price === undefined ||
+      price <= 0 ||
+      notional === undefined ||
+      notional <= 0 ||
+      ts === undefined ||
+      !side
+    )
+      continue;
+    out.push({ exchange: 'bitget', symbol: t.symbol, ts, side, price, size: notional / price, notional });
   }
   return out;
 }

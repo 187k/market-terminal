@@ -4,6 +4,12 @@ import type {
   CandlesResponse,
   ConnectionEventDto,
   ExchangeId,
+  LeveragePreset,
+  LiquidationHistoryRange,
+  LiquidationHistoryResponse,
+  LiquidationLevelsResponse,
+  LiquidationModelRange,
+  LiquidationOverviewResponse,
   LiveSignalsResponse,
   MarketOverviewResponse,
   MarketsResponse,
@@ -69,6 +75,22 @@ export const api = {
   universe: () => request<UniverseResponse>('/api/universe'),
   overview: () => request<MarketOverviewResponse>('/api/overview'),
   perps: () => request<PerpOverviewResponse>('/api/overview/perps'),
+  liquidations: () => request<LiquidationOverviewResponse>('/api/liquidations'),
+  liquidationHistory: (range: LiquidationHistoryRange, asset: string | null) =>
+    request<LiquidationHistoryResponse>(
+      `/api/liquidations/history?range=${range}${asset ? `&asset=${encodeURIComponent(asset)}` : ''}`,
+    ),
+  /** Estimated liquidation levels and heatmap (a model, not exchange data). */
+  liquidationLevels: (q: {
+    asset: string;
+    range: LiquidationModelRange;
+    preset: LeveragePreset;
+    exchanges: ExchangeId[] | null;
+  }) => {
+    const params = new URLSearchParams({ asset: q.asset, range: q.range, preset: q.preset });
+    if (q.exchanges) params.set('exchanges', q.exchanges.join(','));
+    return request<LiquidationLevelsResponse>(`/api/liquidations/levels?${params}`);
+  },
   scanners: () => request<ScannersResponse>('/api/scanners'),
   liveSignals: () => request<LiveSignalsResponse>('/api/signals/live'),
   /** Resolved signals from PostgreSQL, newest first; `before` = firstSeenAt cursor of the last row. */

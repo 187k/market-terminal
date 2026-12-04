@@ -4,11 +4,16 @@ import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } 
 import {
   isCandleInterval,
   isExchangeId,
+  isLeveragePreset,
+  isLiquidationHistoryRange,
+  isLiquidationModelRange,
   type AssetDetailResponse,
   type CandleInterval,
   type CandlesResponse,
   type ExchangeId,
   type HealthResponse,
+  type LiquidationHistoryResponse,
+  type LiquidationLevelsResponse,
   type Logger,
   type SignalsResponse,
   type TerminalLiveResponse,
@@ -16,6 +21,7 @@ import {
 } from '@mip/core';
 import { isAssetCode, type AssetSource } from './assets.js';
 import { registerAuth, requireAuth, type AuthConfig } from './auth.js';
+import type { LiquidationSource } from './liquidations.js';
 import type { MarketSource } from './markets.js';
 import type { OverviewSource } from './overview.js';
 import { RealtimeHub, registerRealtime, type TopicResolver } from './realtime.js';
@@ -35,11 +41,15 @@ export interface ServerDeps {
   assets: AssetSource;
   terminal: TerminalSource;
   overview: OverviewSource;
+  liquidations: LiquidationSource;
 }
 
 /** Realtime topics and how often each is re-read (the collector publishes once per second). */
 export function topicResolver(
-  deps: Pick<ServerDeps, 'status' | 'markets' | 'scanners' | 'assets' | 'terminal' | 'overview'>,
+  deps: Pick<
+    ServerDeps,
+    'status' | 'markets' | 'scanners' | 'assets' | 'terminal' | 'overview' | 'liquidations'
+  >,
 ): TopicResolver {
   return (topic) => {
     if (topic.startsWith('terminal:')) {
@@ -56,6 +66,8 @@ export function topicResolver(
     if (topic === 'overview') return { load: () => deps.overview.overview(), intervalMs: 5_000 };
     // Funding and open interest move slowly; every 5 s is plenty for the home page.
     if (topic === 'perps') return { load: () => deps.overview.perps(), intervalMs: 5_000 };
+    // Reported liquidations arrive in batches every ~2 s from the collector.
+    if (topic === 'liquidations') return { load: () => deps.liquidations.overview(), intervalMs: 2_000 };
     const [kind, arg] = topic.split(':', 2) as [string, string | undefined];
     if (kind === 'markets' && arg && isExchangeId(arg))
       return { load: () => deps.markets.markets(arg), intervalMs: 1_000 };
@@ -143,6 +155,48 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
   app.get('/api/overview', { preHandler: requireAuth }, async () => deps.overview.overview());
 
   app.get('/api/overview/perps', { preHandler: requireAuth }, async () => deps.overview.perps());
+
+  app.get('/api/liquidations', { preHandler: requireAuth }, async () => deps.liquidations.overview());
+
+  app.get<{ Querystring: { range?: string; asset?: string } }>(
+    '/api/liquidations/history',
+    { preHandler: requireAuth },
+    async (request, reply): Promise<LiquidationHistoryResponse | void> => {
+      const { range = '24h', asset } = request.query;
+      if (!isLiquidationHistoryRange(range))
+        return reply.code(400).send({ error: 'bad_request', message: `Unknown range: ${range}` });
+      if (asset !== undefined && !isAssetCode(asset))
+        return reply.code(400).send({ error: 'bad_request', message: `Invalid asset code: ${asset}` });
+      return deps.liquidations.history(range, asset ?? null);
+    },
+  );
+
+  app.get<{ Querystring: { asset?: string; range?: string; preset?: string; exchanges?: string } }>(
+    '/api/liquidations/levels',
+    { preHandler: requireAuth },
+    async (request, reply): Promise<LiquidationLevelsResponse | void> => {
+      const { asset, range = '24h', preset = 'mixed', exchanges } = request.query;
+      const problems: string[] = [];
+      if (!asset || !isAssetCode(asset)) problems.push(`Invalid asset code: ${asset ?? '(missing)'}`);
+      if (!isLiquidationModelRange(range)) problems.push(`Unknown range: ${range}`);
+      if (!isLeveragePreset(preset)) problems.push(`Unknown leverage preset: ${preset}`);
+      const list = exchanges ? exchanges.split(',').filter((e) => e.length > 0) : null;
+      const unknown = list?.filter((e) => !isExchangeId(e)) ?? [];
+      if (unknown.length > 0) problems.push(`Unknown exchange: ${unknown.join(', ')}`);
+      if (list && list.length === 0) problems.push('exchanges must name at least one exchange');
+      if (problems.length > 0)
+        return reply.code(400).send({ error: 'bad_request', message: problems[0], problems });
+      const res = await deps.liquidations.levels({
+        asset: asset!,
+        range: range as LiquidationLevelsResponse['range'],
+        preset: preset as LiquidationLevelsResponse['preset'],
+        exchanges: list ? ([...new Set(list)].sort() as ExchangeId[]) : null,
+      });
+      if (!res)
+        return reply.code(404).send({ error: 'not_found', message: `${asset} is not a monitored coin` });
+      return res;
+    },
+  );
 
   app.get('/api/scanners', { preHandler: requireAuth }, async () => deps.scanners.scanners());
 

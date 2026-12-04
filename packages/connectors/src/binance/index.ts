@@ -1,4 +1,4 @@
-import type { ExchangeCapabilities, MarketsBootstrap, MarketUpdate } from '@mip/core';
+import type { ExchangeCapabilities, LiquidationFeedInfo, MarketsBootstrap, MarketUpdate } from '@mip/core';
 import { BaseConnector, type ConnectorContext } from '../base/connector.js';
 import { sharedRateLimiter } from '../base/rate-limiter.js';
 import { RestClient } from '../base/rest-client.js';
@@ -11,6 +11,7 @@ import {
   maxLeverageBySymbol,
   parseAggTrade,
   parseBookTicker,
+  parseForceOrder,
   parsePremiumIndex,
   parseStreamEvent,
   parseTicker24h,
@@ -55,6 +56,17 @@ export const BINANCE_CAPABILITIES: ExchangeCapabilities = {
   },
   nextFundingTime: WS_FAST,
   turnover24h: WS_TICKER,
+};
+
+/** All-market liquidation stream; one topic for every symbol, filtered to the tracked ones. */
+const LIQUIDATION_TOPIC = '!forceOrder@arr';
+
+/** Binance publishes only the latest liquidation per symbol per second (Binance docs). */
+export const BINANCE_LIQUIDATIONS: LiquidationFeedInfo = {
+  exchange: 'binance',
+  coverage: 'sampled',
+  price: 'average fill price',
+  note: 'forceOrder stream: only the latest liquidation per symbol in each 1 s window is pushed [D], so totals undercount. The side field is the order side (SELL closes a long) [L].',
 };
 
 export interface BinanceEndpoints {
@@ -165,6 +177,7 @@ export class BinanceConnector extends BaseConnector {
       s.on('message', (m) => this.#onMessage(m));
     }
     this.#subscribe(this.tracked());
+    if (this.wantsLiquidations) this.#market.add([LIQUIDATION_TOPIC]);
     this.#public.start();
     this.#market.start();
     this.every('open-interest', OI_SWEEP_MS, () => this.#sweepOpenInterest(), { runNow: true });
@@ -208,6 +221,11 @@ export class BinanceConnector extends BaseConnector {
       return;
     }
     if (msg.data) {
+      if (msg.data.e === 'forceOrder') {
+        const l = parseForceOrder(msg.data);
+        if (l) this.pushLiquidation(l);
+        return;
+      }
       if (msg.data.e === 'aggTrade') {
         const t = parseAggTrade(msg.data);
         if (t) this.pushTrade(t);

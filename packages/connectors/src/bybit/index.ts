@@ -1,10 +1,23 @@
-import type { ExchangeCapabilities, InstrumentInfo, MarketsBootstrap, MarketUpdate } from '@mip/core';
+import type {
+  ExchangeCapabilities,
+  InstrumentInfo,
+  LiquidationFeedInfo,
+  MarketsBootstrap,
+  MarketUpdate,
+} from '@mip/core';
 import { BaseConnector, type ConnectorContext } from '../base/connector.js';
 import { sharedRateLimiter } from '../base/rate-limiter.js';
 import { RestClient } from '../base/rest-client.js';
 import { batchMessages, SubscriptionManager } from '../base/subscriptions.js';
 import type { WsMessage } from '../base/ws-client.js';
-import { isCryptoUsdtPerp, parseTicker, parseTrades, toInstrument, type BybitInstrument } from './parse.js';
+import {
+  isCryptoUsdtPerp,
+  parseLiquidations,
+  parseTicker,
+  parseTrades,
+  toInstrument,
+  type BybitInstrument,
+} from './parse.js';
 
 const REST_URL = 'https://api.bybit.com';
 const WS_URL = 'wss://stream.bybit.com/v5/public/linear';
@@ -30,6 +43,14 @@ export const BYBIT_CAPABILITIES: ExchangeCapabilities = {
   fundingIntervalHours: WS_CHANGE,
   nextFundingTime: WS_CHANGE,
   turnover24h: WS_CHANGE,
+};
+
+/** Every liquidation, per symbol, every 500 ms (Bybit docs, All Liquidation). */
+export const BYBIT_LIQUIDATIONS: LiquidationFeedInfo = {
+  exchange: 'bybit',
+  coverage: 'all',
+  price: 'bankruptcy price',
+  note: 'allLiquidation stream: every liquidation, pushed every 500 ms [D]. Side is the liquidated position [D].',
 };
 
 interface BybitResponse<T> {
@@ -136,9 +157,11 @@ export class BybitConnector extends BaseConnector {
   }
 
   #topics(symbols: string[]): string[] {
-    return symbols.flatMap((s) =>
-      this.wantsTrades ? [`tickers.${s}`, `publicTrade.${s}`] : [`tickers.${s}`],
-    );
+    return symbols.flatMap((s) => [
+      `tickers.${s}`,
+      ...(this.wantsTrades ? [`publicTrade.${s}`] : []),
+      ...(this.wantsLiquidations ? [`allLiquidation.${s}`] : []),
+    ]);
   }
 
   #onMessage(m: WsMessage): void {
@@ -168,6 +191,10 @@ export class BybitConnector extends BaseConnector {
     }
     if (msg.topic?.startsWith('publicTrade.')) {
       for (const t of parseTrades(msg.data)) this.pushTrade(t);
+      return;
+    }
+    if (msg.topic?.startsWith('allLiquidation.')) {
+      for (const l of parseLiquidations(msg.data)) this.pushLiquidation(l);
       return;
     }
     if (msg.op === 'subscribe' && msg.success === false) {

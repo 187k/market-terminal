@@ -11,6 +11,7 @@ import {
 import type { AssetSource } from './assets.js';
 import { LoginThrottle, SESSION_COOKIE } from './auth.js';
 import { buildServer } from './server.js';
+import type { LiquidationSource } from './liquidations.js';
 import type { MarketSource } from './markets.js';
 import type { OverviewSource } from './overview.js';
 import type { ScannerSource } from './scanners.js';
@@ -93,6 +94,11 @@ beforeEach(async () => {
     overview: async () => ({ source: 'coingecko', coins: [], notes: ['stub'] }) as never,
     perps: async () => ({ assets: [], staleExchanges: ['gate'] }) as never,
   };
+  const liquidations: LiquidationSource = {
+    overview: async () => ({ totals: {}, notes: ['liq'] }) as never,
+    history: async (range, asset) => ({ range, asset, buckets: [] }) as never,
+    levels: async (q) => (q.asset === 'NOPE' ? null : ({ query: q } as never)),
+  };
   app = await buildServer({
     logger: createLogger({ service: 'test', level: 'silent' }),
     auth: { username: 'admin', password: 'correct horse', ttlSeconds: 3600, cookieSecure: false },
@@ -104,6 +110,7 @@ beforeEach(async () => {
     assets,
     terminal,
     overview,
+    liquidations,
   });
 });
 
@@ -146,6 +153,34 @@ describe('API', () => {
     expect(overview.json()).toEqual({ source: 'coingecko', coins: [], notes: ['stub'] });
     const perps = await app.inject({ method: 'GET', url: '/api/overview/perps', headers: { cookie } });
     expect(perps.json()).toEqual({ assets: [], staleExchanges: ['gate'] });
+  });
+
+  it('serves liquidations to a logged-in user only, with validated queries', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/liquidations' })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/api/liquidations/levels?asset=BTC' })).statusCode).toBe(
+      401,
+    );
+    const cookie = sessionCookie(await login());
+    const get = (url: string) => app.inject({ method: 'GET', url, headers: { cookie } });
+    expect((await get('/api/liquidations')).json()).toEqual({ totals: {}, notes: ['liq'] });
+    expect((await get('/api/liquidations/history')).json()).toEqual({
+      range: '24h',
+      asset: null,
+      buckets: [],
+    });
+    expect((await get('/api/liquidations/history?range=7d&asset=ETH')).json()).toMatchObject({
+      range: '7d',
+      asset: 'ETH',
+    });
+    expect((await get('/api/liquidations/history?range=2y')).statusCode).toBe(400);
+    expect((await get('/api/liquidations/levels?asset=BTC&exchanges=gate,bybit,gate')).json()).toEqual({
+      query: { asset: 'BTC', range: '24h', preset: 'mixed', exchanges: ['bybit', 'gate'] },
+    });
+    const bad = await get('/api/liquidations/levels?asset=BTC&range=1y&preset=wild&exchanges=kraken');
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().problems).toHaveLength(3);
+    expect((await get('/api/liquidations/levels')).statusCode).toBe(400);
+    expect((await get('/api/liquidations/levels?asset=NOPE')).statusCode).toBe(404);
   });
 
   it('serves market data per exchange and rejects unknown exchanges', async () => {

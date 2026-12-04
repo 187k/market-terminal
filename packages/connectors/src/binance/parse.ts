@@ -1,5 +1,12 @@
 import { createHmac } from 'node:crypto';
-import { available, unavailable, type InstrumentInfo, type MarketField, type TradeEvent } from '@mip/core';
+import {
+  available,
+  unavailable,
+  type InstrumentInfo,
+  type LiquidationEvent,
+  type MarketField,
+  type TradeEvent,
+} from '@mip/core';
 import { num, putNumbers, splitBase } from '../base/symbols.js';
 
 export interface BinanceSymbol {
@@ -175,4 +182,32 @@ export function parseAggTrade(d: Record<string, unknown>): TradeEvent | null {
   const ts = num(d.T);
   if (price === undefined || size === undefined || ts === undefined || typeof d.m !== 'boolean') return null;
   return { exchange: 'binance', symbol: d.s, ts, price, size, side: d.m ? 'sell' : 'buy' };
+}
+
+/**
+ * `forceOrder` event (`!forceOrder@arr`). `o.S` is the side of the liquidation ORDER: SELL closes
+ * a long position, BUY a short one (not stated in the docs; checked live against Bybit, Bitget
+ * and Gate, whose sides are documented or unambiguous). Size is the filled quantity `z` (base
+ * units) at the average price `ap`. Binance pushes only the latest liquidation per symbol per
+ * second, so this is a sample.
+ */
+export function parseForceOrder(d: Record<string, unknown>): LiquidationEvent | null {
+  if (d.e !== 'forceOrder' || !d.o || typeof d.o !== 'object') return null;
+  const o = d.o as Record<string, unknown>;
+  const avg = num(o.ap);
+  const price = avg !== undefined && avg > 0 ? avg : num(o.p);
+  const size = num(o.z);
+  const ts = num(o.T);
+  const side = o.S === 'SELL' ? 'long' : o.S === 'BUY' ? 'short' : null;
+  if (
+    typeof o.s !== 'string' ||
+    price === undefined ||
+    price <= 0 ||
+    size === undefined ||
+    size <= 0 ||
+    ts === undefined ||
+    !side
+  )
+    return null;
+  return { exchange: 'binance', symbol: o.s, ts, side, price, size, notional: price * size };
 }

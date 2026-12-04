@@ -1,4 +1,10 @@
-import type { ExchangeCapabilities, InstrumentInfo, MarketsBootstrap, MarketUpdate } from '@mip/core';
+import type {
+  ExchangeCapabilities,
+  InstrumentInfo,
+  LiquidationFeedInfo,
+  MarketsBootstrap,
+  MarketUpdate,
+} from '@mip/core';
 import { BaseConnector, type ConnectorContext } from '../base/connector.js';
 import { sharedRateLimiter } from '../base/rate-limiter.js';
 import { RestClient } from '../base/rest-client.js';
@@ -18,6 +24,14 @@ const WS_URL = 'wss://api.hyperliquid.xyz/ws';
 const SUBSCRIPTIONS = ['activeAssetCtx', 'bbo', 'trades'] as const;
 
 const WS_CHANGE = { source: 'ws', refresh: 'change', maxAgeMs: 300_000 } as const;
+
+/** Public trades carry no liquidation flag; liquidations appear only in per-wallet streams (docs). */
+export const HYPERLIQUID_LIQUIDATIONS: LiquidationFeedInfo = {
+  exchange: 'hyperliquid',
+  coverage: 'none',
+  price: null,
+  note: 'No public liquidation feed: public trades have no liquidation flag, and liquidations appear only in per-wallet subscriptions [D].',
+};
 
 export const HYPERLIQUID_CAPABILITIES: ExchangeCapabilities = {
   last: { ...WS_CHANGE, note: 'price of the latest trade' },

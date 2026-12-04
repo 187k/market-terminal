@@ -118,6 +118,10 @@ export const collectorEnvSchema = baseEnvSchema.extend({
   MARKET_SNAPSHOT_RETENTION_DAYS: z.coerce.number().positive().max(365).default(7),
   /** Days of WebSocket / REST connection events kept in PostgreSQL. */
   CONNECTION_EVENT_RETENTION_DAYS: z.coerce.number().positive().max(3650).default(30),
+  /** Record the liquidations the exchanges publish (Bybit, Binance, Bitget, Gate) for the Liquidations page. */
+  LIQUIDATIONS_ENABLED: booleanString.default(true),
+  /** Days of reported liquidations (and feed coverage minutes) kept in PostgreSQL. At least 30: the page shows 30 days. */
+  LIQUIDATION_RETENTION_DAYS: z.coerce.number().min(30).max(3650).default(30),
   /** Host overrides for networks where MEXC's documented hosts are blocked (leave empty normally). */
   MEXC_REST_URL: z.url().optional(),
   MEXC_WS_URL: z.url().optional(),

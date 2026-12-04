@@ -1,0 +1,190 @@
+{
+  "op:subscribe": [
+    {
+      "success": true,
+      "ret_msg": "",
+      "conn_id": "dbqr545k12tqcfs9976g-4y1jy",
+      "req_id": "",
+      "op": "subscribe"
+    }
+  ],
+  "allLiquidation:snapshot": [
+    {
+      "topic": "allLiquidation.ETHUSDT",
+      "type": "snapshot",
+      "ts": 1795349864326,
+      "data": [
+        {
+          "T": 1795349863881,
+          "s": "ETHUSDT",
+          "S": "Sell",
+          "v": "5.39",
+          "p": "1732.15"
+        },
+        {
+          "T": 1795349863979,
+          "s": "ETHUSDT",
+          "S": "Sell",
+          "v": "0.01",
+          "p": "1731.97"
+        }
+      ]
+    },
+    {
+      "topic": "allLiquidation.SOLUSDT",
+      "type": "snapshot",
+      "ts": 1795349864600,
+      "data": [
+        {
+          "T": 1795349864353,
+          "s": "SOLUSDT",
+          "S": "Sell",
+          "v": "26.1",
+          "p": "71.550"
+        },
+        {
+          "T": 1795349864501,
+          "s": "SOLUSDT",
+          "S": "Sell",
+          "v": "14.0",
+          "p": "71.550"
+        }
+      ]
+    },
+    {
+      "topic": "allLiquidation.ETHUSDT",
+      "type": "snapshot",
+      "ts": 1795349864826,
+      "data": [
+        {
+          "T": 1795349864353,
+          "s": "ETHUSDT",
+          "S": "Sell",
+          "v": "1.90",
+          "p": "1732.50"
+        },
+        {
+          "T": 1795349864656,
+          "s": "ETHUSDT",
+          "S": "Sell",
+          "v": "0.04",
+          "p": "1732.75"
+        }
+      ]
+    },
+    {
+      "topic": "allLiquidation.DOGEUSDT",
+      "type": "snapshot",
+      "ts": 1795349865514,
+      "data": [
+        {
+          "T": 1795349865305,
+          "s": "DOGEUSDT",
+          "S": "Sell",
+          "v": "3600",
+          "p": "0.05630"
+        }
+      ]
+    },
+    {
+      "topic": "allLiquidation.SOLUSDT",
+      "type": "snapshot",
+      "ts": 1795349865600,
+      "data": [
+        {
+          "T": 1795349865515,
+          "s": "SOLUSDT",
+          "S": "Sell",
+          "v": "49.1",
+          "p": "71.590"
+        },
+        {
+          "T": 1795349865545,
+          "s": "SOLUSDT",
+          "S": "Sell",
+          "v": "1.7",
+          "p": "71.560"
+        },
+        {
+          "T": 1795349865594,
+          "s": "SOLUSDT",
+          "S": "Sell",
+          "v": "12.0",
+          "p": "71.570"
+        }
+      ]
+    },
+    {
+      "topic": "allLiquidation.BTCUSDT",
+      "type": "snapshot",
+      "ts": 1795349865757,
+      "data": [
+        {
+          "T": 1795349865587,
+          "s": "BTCUSDT",
+          "S": "Sell",
+          "v": "0.003",
+          "p": "61789.50"
+        },
+        {
+          "T": 1795349865616,
+          "s": "BTCUSDT",
+          "S": "Sell",
+          "v": "0.157",
+          "p": "61797.90"
+        },
+        {
+          "T": 1795349865752,
+          "s": "BTCUSDT",
+          "S": "Sell",
+          "v": "0.068",
+          "p": "61795.40"
+        }
+      ]
+    }
+  ],
+  "op:ping": [
+    {
+      "success": true,
+      "ret_msg": "pong",
+      "conn_id": "dbqr545k12tqcfs9976g-4y1jy",
+      "req_id": "",
+      "op": "ping"
+    },
+    {
+      "success": true,
+      "ret_msg": "pong",
+      "conn_id": "dbqr545k12tqcfs9976g-4y1jy",
+      "req_id": "",
+      "op": "ping"
+    },
+    {
+      "success": true,
+      "ret_msg": "pong",
+      "conn_id": "dbqr545k12tqcfs9976g-4y1jy",
+      "req_id": "",
+      "op": "ping"
+    },
+    {
+      "success": true,
+      "ret_msg": "pong",
+      "conn_id": "dbqr545k12tqcfs9976g-4y1jy",
+      "req_id": "",
+      "op": "ping"
+    },
+    {
+      "success": true,
+      "ret_msg": "pong",
+      "conn_id": "dbqr545k12tqcfs9976g-4y1jy",
+      "req_id": "",
+      "op": "ping"
+    },
+    {
+      "success": true,
+      "ret_msg": "pong",
+      "conn_id": "dbqr545k12tqcfs9976g-4y1jy",
+      "req_id": "",
+      "op": "ping"
+    }
+  ]
+}

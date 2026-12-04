@@ -6,6 +6,7 @@ import type {
   ExchangeCapabilities,
   ExchangeId,
   InstrumentInfo,
+  LiquidationEvent,
   Logger,
   MarketsBootstrap,
   MarketUpdate,
@@ -24,6 +25,8 @@ export interface MarketSink {
   instruments(exchange: ExchangeId, list: InstrumentInfo[]): void;
   /** Public trades of tracked symbols (optional: connectors skip trade work without it). */
   trade?(trade: TradeEvent): void;
+  /** Liquidations reported by the exchange for tracked symbols (optional, like trades). */
+  liquidation?(event: LiquidationEvent): void;
 }
 
 /** Read-only API credentials for one exchange (optional; used only for endpoints that require a key). */
@@ -197,6 +200,16 @@ export abstract class BaseConnector extends EventEmitter<ConnectorEvents> implem
 
   protected pushTrade(trade: TradeEvent): void {
     this.sink.trade?.(trade);
+  }
+
+  /** Whether to subscribe to liquidation feeds (only when someone consumes them). */
+  protected get wantsLiquidations(): boolean {
+    return this.sink.liquidation !== undefined;
+  }
+
+  /** Forwards a liquidation of a tracked symbol; all-market feeds are filtered here. */
+  protected pushLiquidation(event: LiquidationEvent): void {
+    if (this.isTracked(event.symbol)) this.sink.liquidation?.(event);
   }
 
   /**

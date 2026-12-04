@@ -1,6 +1,6 @@
 # HANDOFF — current state of the project
 
-Snapshot date: **2026-11-21** (Stage 6 done on the development PC; the server soak is pending. Added after Stage 6: the view-only terminal, the home Proxmox deployment guide, and the home page with a market overview). This file describes where the project stands now. Permanent working rules are in [CLAUDE.md](CLAUDE.md). The full specification is [prompt.md](prompt.md). Design detail is in [README.md](README.md) and [docs/](docs/). Update this file when the state changes.
+Snapshot date: **2026-11-22** (Stage 6 done on the development PC; the server soak is pending. Added after Stage 6: the view-only terminal, the home Proxmox deployment guide, the home page with a market overview, and the Liquidations page). This file describes where the project stands now. Permanent working rules are in [CLAUDE.md](CLAUDE.md). The full specification is [prompt.md](prompt.md). Design detail is in [README.md](README.md) and [docs/](docs/). Update this file when the state changes.
 
 ## 1. Purpose
 
@@ -38,6 +38,7 @@ The project is the "Crypto Market Intelligence Platform" from `prompt.md`:
 | 6     | Final testing: soak, load, Telegram live, production config                                          | Done on the dev PC: [docs/stage-6-testing.md](docs/stage-6-testing.md); 24 h server soak pending |
 | +     | View-only terminal (chart, order book, trades); home Proxmox deployment guide (user request, 2026-11-20) | Done: [docs/terminal.md](docs/terminal.md), [docs/deployment-proxmox.md](docs/deployment-proxmox.md) |
 | +     | Home page: market overview (user request, 2026-11-21; content chosen by the user) | Done: [docs/home.md](docs/home.md) |
+| +     | Liquidations page: reported liquidations, estimated heatmap and level map (user request, 2026-11-22, "like Coinglass") | Done: [docs/liquidations.md](docs/liquidations.md) |
 
 ## 3. Architecture (as built)
 
@@ -91,8 +92,10 @@ Shared packages (npm workspaces, in build order):
 | `signals`            | One row per signal lifecycle                                         |
 | `scanner_settings`   | Per-scanner JSON settings plus `enabled`                             |
 | `market_snapshots`   | 1 row per instrument per minute, fresh values only; retention 7 days |
+| `liquidations`       | Liquidations reported by Bybit, Binance, Bitget and Gate (universe instruments); retention 30 days |
+| `liquidation_feed_minutes` | Minutes in which each liquidation feed was connected throughout (coverage); retention 30 days |
 
-Migrations: `init`, `universe_and_instruments`, `signals_and_settings`, `market_snapshots`.
+Migrations: `init`, `universe_and_instruments`, `signals_and_settings`, `market_snapshots`, `liquidations`.
 
 ## 4. Technology stack (versions in use)
 
@@ -154,7 +157,8 @@ Migrations: `init`, `universe_and_instruments`, `signals_and_settings`, `market_
 - `GET /api/assets/:asset` (coin details)
 - `GET /api/scanners/:id/settings` (with defaults and JSON Schema), `PUT /api/scanners/:id/settings` (nested objects merged)
 - `GET /api/terminal/:exchange/:symbol?interval=`, `GET /api/terminal/:exchange/:symbol/candles?interval=&limit=&before=`
-- `GET /ws` (realtime topics: `status`, `scanners`, `signals`, `events`, `markets:<ex>`, `asset:<code>`, `terminal:<ex>:<symbol>:<interval>`, `overview`, `perps`)
+- `GET /api/liquidations`, `GET /api/liquidations/history?range=&asset=`, `GET /api/liquidations/levels?asset=&range=&preset=&exchanges=`
+- `GET /ws` (realtime topics: `status`, `scanners`, `signals`, `events`, `markets:<ex>`, `asset:<code>`, `terminal:<ex>:<symbol>:<interval>`, `overview`, `perps`, `liquidations`)
 
 **Dashboard (Stage 5).** Details in `docs/stage-5-dashboard.md`.
 
@@ -173,9 +177,17 @@ Migrations: `init`, `universe_and_instruments`, `signals_and_settings`, `market_
 - Header with live values and 24 h figures (last 24 hourly candles), exchange tabs with each exchange's last price, order book (12 levels, cumulative bars, spread), trades of at least `TRADES_MIN_NOTIONAL_USD` with Hyperliquid TWAP slices marked.
 - View only: no order entry; a disclaimer on the page.
 
+**Liquidations page (2026-11-22).** Details in `docs/liquidations.md`. User choices: the Liquidation Level and Heatmap views as a labelled estimate; the 100 monitored coins; 7 days for the estimate and 30 days of reported liquidations; no Telegram alerts for now.
+
+- Top-bar tab **Liquidations** (`#/liquidations`) with three views: Overview (reported), Heatmap (estimate), Level map (estimate).
+- **Reported liquidations:** the collector subscribes to Bybit `allLiquidation.{symbol}` (every liquidation), Binance `!forceOrder@arr` (sampled: latest per symbol per second), Bitget UTA `liquidation` on `wss://ws.bitget.com/v3/ws/public` (sampled: largest per symbol and side per second) and Gate `futures.public_liquidates` (every order). MEXC, BingX and Hyperliquid publish none. Side conventions were checked live on 2026-11-22 (all four agree in rising and falling minutes; Binance and Gate do not document theirs). Stored in `liquidations` in 2 s batches with price and size per asset unit; per-minute feed coverage in `liquidation_feed_minutes` (feed connected at 50+ of 60 samples).
+- Overview: totals 1h / 4h / 12h / 24h with long / short split, largest 24 h, history chart (shorts above, longs below, unrecorded periods hatched; 12h / 24h / 7d / 30d, all coins or one), by exchange (with Recorded % and feed type), latest liquidations (minimum value filter), sortable by-coin table.
+- **Estimate** (`estimateLiquidationMap`, `@mip/analytics`): from per-minute mark and open interest in `market_snapshots`, each OI rise = new long and short positions at that minute's price, split evenly over a leverage preset (low 5/10/20, mixed 10/25/50/100, high 25/50/100; tiers above the instrument maximum dropped), isolated margin, 0.5 % maintenance margin; OI falls close proportionally (also across gaps); levels cleared when the per-minute mark reaches them. Heatmap (canvas, 200 price steps, current levels on the right) and level map (stacked by exchange, cumulative chart below). An "Estimate" banner and the assumptions are shown with the charts.
+- Checked on 2026-11-22: all API routes against the real database (local dev API, throwaway login via curl); the page rendered from saved real responses in a temporary local preview (removed afterwards) at 800 px and 375 px (no horizontal page scroll), heatmap and level-map tooltips, no console errors from the page. Docker collector, api and web rebuilt; the new routes answer 401 without a session through nginx. **Not done:** logging in to the page itself, either on the dev server (the permission check blocked reading the throwaway password) or on `localhost:8080` (the real password was not used).
+
 **Home page (2026-11-21).** Details in `docs/home.md`.
 
-- The dashboard opens on **Home** (`#/`); the scanner windows moved to `#/dashboard`. Top-bar tabs: Home / Dashboard / Terminal.
+- The dashboard opens on **Home** (`#/`); the scanner windows moved to `#/dashboard`. Top-bar tabs: Home / Dashboard / Liquidations / Terminal.
 - Market bar (total cap and 24 h change, volume, BTC / ETH dominance, CoinGecko Fear & Greed [O], perpetual OI, turnover and median funding); 20 coin cards in the style of the user's screenshot (price, 24 h and 7 d change, 7-day area chart, market cap, volume, median funding, OI and its 24 h change, freshness dot and age); top movers (1h / 24h / 7d); scanner states, latest signal updates and exchange states; market map (treemap by market cap, coloured by change); sortable table of all 100 coins with spot and perpetual columns.
 - Checked in the browser on 2026-11-21 (local dev API and web against the rebuilt Docker stack, throwaway test login): desktop 1440 px and phone 375 px (no horizontal scroll), WebSocket `live`, card click opens the coin view, `#/dashboard` unchanged, no console errors after login. Production images rebuilt; `/api/overview` and `/api/overview/perps` answer 401 without a session through nginx. **Not done:** logging in to `localhost:8080` itself (the real password was not used).
 
@@ -183,27 +195,29 @@ Migrations: `init`, `universe_and_instruments`, `signals_and_settings`, `market_
 
 ```
 apps/
-  collector/src/   main.ts, market-state.ts, snapshots.ts, trades.ts, event-writer.ts, overview.ts, universe/{select,service}.ts
+  collector/src/   main.ts, market-state.ts, snapshots.ts, trades.ts, event-writer.ts, overview.ts, liquidations.ts,
+                   universe/{select,service}.ts
   engine/src/      main.ts, runner.ts, signals.ts, notifier.ts, format.ts, store.ts, settings.ts, view.ts,
                    history.ts, trades.ts, hl-twap.ts, scanners/{types,fair-price,open-interest,funding,spread,twap}.ts,
                    fixtures/market-view.json
   api/src/         main.ts, server.ts, auth.ts, sessions.ts, status.ts, markets.ts, scanners.ts, assets.ts, realtime.ts,
-                   terminal.ts, overview.ts
+                   terminal.ts, overview.ts, liquidations.ts
   web/src/         App.tsx, api.ts, hooks.ts, realtime.ts, route.ts, filters.ts, signalView.tsx, format.ts, treemap.ts,
                    styles.css, components/{DashboardPage,HomePage,CoinCard,Heatmap,ScannerWindow,ScannerDrawer,
                    SignalDetails,SettingsForm,FilterBar,AssetDrawer,Drawer,SortableTable,ExchangePanel,MarketPanel,
-                   EventsPanel,LoginPage,Badge,TerminalPage,CandleChart,OrderBook}.tsx
+                   EventsPanel,LoginPage,Badge,TerminalPage,CandleChart,OrderBook,LiquidationsPage,
+                   LiquidationCharts}.tsx
 packages/
   core/src/        config.ts, scanner-settings.ts, logger.ts, backoff.ts, process.ts, time.ts,
                    types/* (signal-data.ts holds the scanner payloads stored in SignalDto.data)
   bus/src/         keys.ts, redis.ts, heartbeat.ts, health.ts, market.ts, signals.ts, trades.ts, trade-feed.ts, overview.ts
-  analytics/src/   basic.ts, fair-price.ts, funding.ts, open-interest.ts, spread.ts, candles.ts, perps.ts
+  analytics/src/   basic.ts, fair-price.ts, funding.ts, open-interest.ts, spread.ts, candles.ts, perps.ts, liquidation.ts
   connectors/src/  base/*, supervisor.ts, registry.ts, public-rest.ts, coingecko/, depth/, klines/, test-support/,
                    {bybit,binance,mexc,hyperliquid,bitget,bingx,gate}/{parse.ts,index.ts,fixtures/,*.test.ts},
-                   live.test.ts (opt-in), trades.test.ts
+                   live.test.ts (opt-in), trades.test.ts, liquidations.test.ts
   db/              prisma/schema.prisma, prisma/migrations/, prisma.config.ts, src/{index,signals}.ts
 tools/             dev.mjs, record.mjs, record-klines.mjs, record-trades.mjs, record-view.mjs, record-coingecko.mjs,
-                   test-live.mjs
+                   record-liquidations.mjs, test-live.mjs
 docker/nginx.conf  serves the web build and proxies /api and /ws to the api service
 docs/              stage-1-analysis.md, stage-3-exchanges.md, stage-4-scanners.md, stage-5-dashboard.md,
                    stage-6-testing.md, deployment.md, deployment-proxmox.md, terminal.md, home.md
@@ -211,15 +225,15 @@ docker-compose.prod.yml, docker/Caddyfile, docker/backup.sh   production overrid
 tools/verify-live.ts, tools/soak.ts   read-only live verification and soak monitor (npm run verify / soak)
 ```
 
-## 7. Current runtime state (checked 2026-11-18 about 05:55 local, UTC+7; Git, Docker and tests updated 2026-11-21 04:25)
+## 7. Current runtime state (checked 2026-11-18 about 05:55 local, UTC+7; Git, Docker and tests updated 2026-11-22 19:50)
 
-- **Git:** `main` has the user's commits ("v1", then two "terminal" commits that include the terminal and the Proxmox guide) and a GitHub remote `origin`. The home page is **uncommitted** in the working tree. `.env` is gitignored. Claude has not committed anything.
-- **Docker stack** (`docker compose --profile app`, local, without the production override): collector, api and web rebuilt with the home page on 2026-11-21 04:18 (the collector's first CoinGecko poll returned 100 coins and the global stats); engine rebuilt with the terminal on 2026-11-20 21:23; postgres and redis unchanged. The `market_snapshots` history starts at 2026-11-20 13:00 UTC, so the home page's OI 24 h change appears from about 13:00 UTC on 2026-11-21. The dashboard is on `http://localhost:8080`. The engine restarted cleanly on the moved `TradeFeed` (251 signals restored, 333k trades replayed). API memory 89 MB.
+- **Git:** `main` has the user's commits ("v1", then two "terminal" commits that include the terminal and the Proxmox guide) and a GitHub remote `origin`. The user committed the home page ("main page"); the **Liquidations page is uncommitted** in the working tree (the migration `20261122122445_liquidations` is already applied to the local database). `.env` is gitignored. Claude has not committed anything.
+- **Docker stack** (`docker compose --profile app`, local, without the production override): collector, api and web rebuilt with the Liquidations page on 2026-11-22 (collector 19:33 local, api and web 19:50); reported liquidations are stored from 12:33 UTC that day, and within minutes all four feeds were recording with full coverage. Before that: collector, api and web rebuilt with the home page on 2026-11-21 04:18 (the collector's first CoinGecko poll returned 100 coins and the global stats); engine rebuilt with the terminal on 2026-11-20 21:23; postgres and redis unchanged. The `market_snapshots` history starts at 2026-11-20 13:00 UTC, so the home page's OI 24 h change appears from about 13:00 UTC on 2026-11-21. The dashboard is on `http://localhost:8080`. The engine restarted cleanly on the moved `TradeFeed` (251 signals restored, 333k trades replayed). API memory 89 MB.
 - **Exchanges:** all seven `ok` and fully fresh, **including MEXC**: the user added WARP split-tunnel host exclusions for `contract.mexc.com` and `api.mexc.com`, and they apply to Docker Desktop containers (verified, 88/88).
   - Binance: the collector was restarted at 04:06 during a 418 ban on the shared WARP IP. It waited, sending nothing, until the ban ended at 05:45:49 and was `ok` again by 05:46:20 (87/87), by itself.
 - **Telegram works.** All five bots are administrators of the forum group "Infinitick". The user replaced the TWAP bot (the old one returned 502 for every call). From 03:56 to about 05:55: 39 messages sent, 0 failed (open interest 10, funding 4, spread 2, TWAP 23). That includes edits after significant changes and "resolved" edits. **Not yet seen:** a fair-price message (no fair-price signal since the fix), so that topic ID is unconfirmed.
 - **`.env`** (names only; values must never be printed): Telegram chat ID (corrected; the old value is kept as a comment), five tokens and five topic IDs. No exchange keys, no CoinGecko key, no MEXC overrides. `POSTGRES_PASSWORD` is the default `mip`, and `COOKIE_SECURE=false`; the API warns about both, which is fine locally.
-- **Tests:** 372 passed and 7 skipped (opt-in live tests), in 45 files. `npm run typecheck` and `prettier --check .` are clean.
+- **Tests:** 400 passed and 7 skipped (opt-in live tests), in 49 files. `npm run typecheck` and `prettier --check .` are clean.
 - **Soak on this PC** (04:09–05:54, `docs/stage-6-testing.md` §5): no sampling gaps; six exchanges `ok` in 210/210 samples; no process restart (except a deliberate API restart); no stalled scanner; `/api/health` p50 6 ms. **Collector memory rose 154 → 318 MB**, at a slowing rate (127 → 44 MB/h with constant instruments). Engine, API and PostgreSQL levelled off. Likely heap warm-up, but this must be confirmed on the 24 h server soak.
 - **Dev network:** Cloudflare WARP (consumer client 2026.7, mode `Warp`); split tunnel excludes the default private ranges plus the two MEXC hosts. The PC slept from 01:03 to 02:43 (100-minute gap in the snapshots). The quirks are listed in CLAUDE.md.
 
@@ -227,6 +241,13 @@ tools/verify-live.ts, tools/soak.ts   read-only live verification and soak monit
 
 | Decision                                                                                                                                             | Reason                                                                                                                                                        |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Liquidation Level / Heatmap are built as a **model estimate** from stored per-minute open interest and mark price, labelled "Estimate" everywhere, with the assumptions listed | No exchange publishes where open positions would be liquidated (Coinglass's maps are models too); user choice 2026-11-22 |
+| Every OI rise counts as the same amount of new longs **and** shorts; leverage tiers split evenly; tiers above the instrument maximum dropped | OI is one side and every contract has both a buyer and a seller, so no long/short split has to be assumed. Maximum leverage is real data where published |
+| A fall in OI is applied across snapshot gaps; a rise is not; columns without snapshots are hatched, never painted | A fall proves at least that much closed; when and where a rise happened during a gap is unknown |
+| Reported liquidations are stored per event in Postgres with per-minute feed coverage (`liquidation_feed_minutes`) | Totals must say how much of a window was actually recorded; a sleeping PC or a dropped feed would otherwise read as "no liquidations" |
+| Binance and Bitget liquidation figures are labelled **sampled** | Both exchanges push at most one liquidation per symbol (and side) per second, so their totals undercount |
+| Bitget liquidations come from its UTA (v3) public socket, one extra connection with one all-market topic | The classic v2 API used for Bitget's market data has no liquidation channel |
+| Liquidation history and coverage use raw SQL (`date_bin`, `FILTER`) through Prisma tagged templates | Bucketing 30 days of events by time is not expressible in Prisma `groupBy`; parameters stay bound |
 | Home page CoinGecko figures are polled by the **collector** (`MarketOverviewPoller`) through the existing CoinGecko client, low priority, no retries, every 120 s, and stored in `mip:overview` | One process and one rate limiter own the keyless CoinGecko budget (≈ 5 calls/min per IP), so the poll can never starve or 429 the universe build; a poll costs 2 calls. |
 | CoinGecko coins are matched to the universe by CoinGecko id; a volume-ranked universe gets no coin figures | Tickers are not unique (the universe already ties assets by id for the same reason). |
 | A failed CoinGecko poll keeps the last figures with their fetch time and records the error; the API marks them stale after 3 missed polls | Old figures shown as old beat a blank page; nothing is presented as current when it is not. |
@@ -283,6 +304,9 @@ tools/verify-live.ts, tools/soak.ts   read-only live verification and soak monit
 6. **BingX candle volume unit is inferred** (base units; not documented). Shown as a note under the terminal chart.
 7. **Home page OI 24 h change needs 24 h of stored snapshots**; until then (and after the PC slept through t − 24 h) it shows a dash and a note. OI totals include Bitget and BingX, whose units are inferred.
 8. **On a phone the 20 coin cards make a long scroll** before the movers and the market map (one card per row at 375 px).
+9. **Liquidations: Binance and Bitget are sampled by the exchange** (one per symbol and side per second), and MEXC, BingX and Hyperliquid publish no liquidations, so totals cover four exchanges and undercount on two. Labelled on the page.
+10. **The liquidation estimate needs history.** It shows only positions opened while snapshots were recorded within the range (up to 7 days); after the PC slept or the collector was down, the gaps are hatched and the estimate is thinner. Levels are cleared by per-minute mark samples, so a wick between samples is missed.
+11. **Liquidations page not checked logged in.** Verified through the API and a temporary preview rendered from real responses, not by logging in to the dashboard (see §5).
 
 ### Fixed in Stage 6
 
@@ -334,7 +358,7 @@ General dev-machine quirks (WARP, Binance 418, sleep, clock offset) are in CLAUD
 ## 10. Pending user actions and requests
 
 1. **Server:** the user's target is a home Proxmox server. Follow docs/deployment-proxmox.md (VM, Docker, git, `.env`, SSH tunnel / LAN / Tailscale / public HTTPS); stop the PC stack first so Telegram messages are not sent twice. Then run `npm run verify` and the 24 h soak there.
-2. **Commit:** the user committed the terminal themselves; the home page is uncommitted. If asked to commit, create a feature branch first (Claude works on a branch when on `main`).
+2. **Commit:** the user committed the terminal and the home page themselves; the Liquidations page is uncommitted. If asked to commit, create a feature branch first (Claude works on a branch when on `main`).
 3. Optional: read-only exchange keys (Binance max leverage; account fee tiers would make spreads non-preliminary); a CoinGecko key (faster universe builds).
 4. Done in Stage 6: MEXC excluded from WARP by the user (verified); Telegram chat ID fixed and the TWAP bot replaced by the user. The user asked Claude to change the WARP setting; Claude does not change system network settings, so the user ran the `warp-cli` commands.
 
@@ -357,7 +381,7 @@ General dev-machine quirks (WARP, Binance 418, sleep, clock offset) are in CLAUD
 
 ## 12. Next steps (suggested order)
 
-1. Ask whether to commit the home page (on a feature branch; `main` is the default branch). Check the home page's OI 24 h column once 24 h of snapshots exist.
+1. Open the Liquidations page on `localhost:8080` (logged in) and check it; ask whether to commit it (on a feature branch; `main` is the default branch). After 24 h of recording, check that the Recorded column reads near 100 % and the 24 h totals look plausible against another source.
 2. Deploy on the home Proxmox server (docs/deployment-proxmox.md), then `npm run verify` and a 24 h soak there; record the results in docs/stage-6-testing.md.
 3. Confirm the fair-price Telegram topic once that scanner opens a signal.
 

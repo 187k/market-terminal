@@ -1,0 +1,244 @@
+{
+  "futures.public_liquidates:subscribe": [
+    {
+      "time": 1795349864,
+      "time_ms": 1795349864244,
+      "conn_id": "9307446bab0a43f3",
+      "trace_id": "5ac50162f1a175674170ff7e98eac179",
+      "channel": "futures.public_liquidates",
+      "event": "subscribe",
+      "payload": [
+        "!all"
+      ],
+      "result": {
+        "status": "success"
+      }
+    }
+  ],
+  "futures.public_liquidates:update": [
+    {
+      "time": 1795349864,
+      "time_ms": 1795349864659,
+      "channel": "futures.public_liquidates",
+      "event": "update",
+      "result": [
+        {
+          "contract": "ETH_USDT",
+          "price": "1729.16",
+          "size": "935.6",
+          "time": 1795349863837
+        }
+      ]
+    },
+    {
+      "time": 1795349865,
+      "time_ms": 1795349865659,
+      "channel": "futures.public_liquidates",
+      "event": "update",
+      "result": [
+        {
+          "contract": "SOL_USDT",
+          "price": "71.53",
+          "size": "50",
+          "time": 1795349865275
+        }
+      ]
+    },
+    {
+      "time": 1795349865,
+      "time_ms": 1795349865660,
+      "channel": "futures.public_liquidates",
+      "event": "update",
+      "result": [
+        {
+          "contract": "UNI_USDT",
+          "price": "4.79",
+          "size": "4",
+          "time": 1795349865285
+        }
+      ]
+    },
+    {
+      "time": 1795349865,
+      "time_ms": 1795349865660,
+      "channel": "futures.public_liquidates",
+      "event": "update",
+      "result": [
+        {
+          "contract": "ETH_USDT",
+          "price": "1731.95",
+          "size": "1196.2",
+          "time": 1795349865133
+        },
+        {
+          "contract": "ETH_USDT",
+          "price": "1731.31",
+          "size": "42.1",
+          "time": 1795349865134
+        },
+        {
+          "contract": "ETH_USDT",
+          "price": "1731.5",
+          "size": "1.7",
+          "time": 1795349865150
+        },
+        {
+          "contract": "ETH_USDT",
+          "price": "1731.55",
+          "size": "70.4",
+          "time": 1795349865185
+        },
+        {
+          "contract": "ETH_USDT",
+          "price": "1731.97",
+          "size": "7.6",
+          "time": 1795349865217
+        },
+        {
+          "contract": "ETH_USDT",
+          "price": "1731.76",
+          "size": "74.4",
+          "time": 1795349865244
+        },
+        {
+          "contract": "ETH_USDT",
+          "price": "1731.23",
+          "size": "1.7",
+          "time": 1795349865257
+        },
+        {
+          "contract": "ETH_USDT",
+          "price": "1731.98",
+          "size": "1.6",
+          "time": 1795349865412
+        },
+        {
+          "contract": "ETH_USDT",
+          "price": "1731.51",
+          "size": "72.1",
+          "time": 1795349865427
+        },
+        {
+          "contract": "ETH_USDT",
+          "price": "1726.91",
+          "size": "-56.6",
+          "time": 1795349865435
+        },
+        {
+          "contract": "ETH_USDT",
+          "price": "1726.91",
+          "size": "56.6",
+          "time": 1795349865435
+        },
+        {
+          "contract": "ETH_USDT",
+          "price": "1731.59",
+          "size": "0.6",
+          "time": 1795349865461
+        },
+        {
+          "contract": "ETH_USDT",
+          "price": "1731.3",
+          "size": "3000",
+          "time": 1795349865482
+        },
+        {
+          "contract": "ETH_USDT",
+          "price": "1731.29",
+          "size": "1.6",
+          "time": 1795349865574
+        }
+      ]
+    },
+    {
+      "time": 1795349866,
+      "time_ms": 1795349866660,
+      "channel": "futures.public_liquidates",
+      "event": "update",
+      "result": [
+        {
+          "contract": "INJ_USDT",
+          "price": "6.348",
+          "size": "247",
+          "time": 1795349865692
+        }
+      ]
+    },
+    {
+      "time": 1795349866,
+      "time_ms": 1795349866660,
+      "channel": "futures.public_liquidates",
+      "event": "update",
+      "result": [
+        {
+          "contract": "BTC_USDT",
+          "price": "61782.8",
+          "size": "53",
+          "time": 1795349866054
+        },
+        {
+          "contract": "BTC_USDT",
+          "price": "61819.8",
+          "size": "501",
+          "time": 1795349866179
+        },
+        {
+          "contract": "BTC_USDT",
+          "price": "61773.7",
+          "size": "550",
+          "time": 1795349866605
+        }
+      ]
+    }
+  ],
+  "futures.pong:": [
+    {
+      "time": 1795349879,
+      "time_ms": 1795349879249,
+      "conn_id": "9307446bab0a43f3",
+      "channel": "futures.pong",
+      "event": "",
+      "result": null
+    },
+    {
+      "time": 1795349894,
+      "time_ms": 1795349894259,
+      "conn_id": "9307446bab0a43f3",
+      "channel": "futures.pong",
+      "event": "",
+      "result": null
+    },
+    {
+      "time": 1795349909,
+      "time_ms": 1795349909267,
+      "conn_id": "9307446bab0a43f3",
+      "channel": "futures.pong",
+      "event": "",
+      "result": null
+    },
+    {
+      "time": 1795349924,
+      "time_ms": 1795349924276,
+      "conn_id": "9307446bab0a43f3",
+      "channel": "futures.pong",
+      "event": "",
+      "result": null
+    },
+    {
+      "time": 1795349939,
+      "time_ms": 1795349939276,
+      "conn_id": "9307446bab0a43f3",
+      "channel": "futures.pong",
+      "event": "",
+      "result": null
+    },
+    {
+      "time": 1795349954,
+      "time_ms": 1795349954294,
+      "conn_id": "9307446bab0a43f3",
+      "channel": "futures.pong",
+      "event": "",
+      "result": null
+    }
+  ]
+}

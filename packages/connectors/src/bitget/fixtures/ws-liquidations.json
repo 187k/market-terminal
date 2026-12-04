@@ -1,0 +1,291 @@
+{
+  "event:subscribe": [
+    {
+      "event": "subscribe",
+      "arg": {
+        "instType": "usdt-futures",
+        "topic": "liquidation"
+      },
+      "connId": "0ac601fffe2331d1-00002099-00884453-d5266963f2ba409f-14f5c6cb"
+    }
+  ],
+  "liquidation:update": [
+    {
+      "action": "update",
+      "arg": {
+        "instType": "usdt-futures",
+        "topic": "liquidation"
+      },
+      "data": [
+        {
+          "symbol": "ETHUSDT",
+          "side": "sell",
+          "price": "1734.1765764112960138",
+          "amount": "242.7847206975814419",
+          "ts": "1795349865255"
+        },
+        {
+          "symbol": "PUMPUSDT",
+          "side": "sell",
+          "price": "0.002539",
+          "amount": "220.418207",
+          "ts": "1795349865019"
+        },
+        {
+          "symbol": "BTCUSDT",
+          "side": "sell",
+          "price": "61828.1611652091180747",
+          "amount": "11339.2847576993522548",
+          "ts": "1795349864975"
+        }
+      ],
+      "ts": 1795349865274
+    },
+    {
+      "action": "update",
+      "arg": {
+        "instType": "usdt-futures",
+        "topic": "liquidation"
+      },
+      "data": [
+        {
+          "symbol": "SOLUSDT",
+          "side": "sell",
+          "price": "71.593454825692",
+          "amount": "486.835492814705",
+          "ts": "1795349865697"
+        },
+        {
+          "symbol": "BTCUSDT",
+          "side": "sell",
+          "price": "61859.4",
+          "amount": "12891.49896",
+          "ts": "1795349865634"
+        },
+        {
+          "symbol": "ETHUSDT",
+          "side": "sell",
+          "price": "1734.99",
+          "amount": "21756.7746",
+          "ts": "1795349865606"
+        },
+        {
+          "symbol": "HYPEUSDT",
+          "side": "sell",
+          "price": "63.911827238269",
+          "amount": "39.625332887726",
+          "ts": "1795349865596"
+        }
+      ],
+      "ts": 1795349866725
+    },
+    {
+      "action": "update",
+      "arg": {
+        "instType": "usdt-futures",
+        "topic": "liquidation"
+      },
+      "data": [
+        {
+          "symbol": "BTCUSDT",
+          "side": "sell",
+          "price": "61871.5",
+          "amount": "123743",
+          "ts": "1795349867761"
+        },
+        {
+          "symbol": "ETHUSDT",
+          "side": "sell",
+          "price": "1736.72",
+          "amount": "16620.4104",
+          "ts": "1795349867647"
+        },
+        {
+          "symbol": "SOLUSDT",
+          "side": "sell",
+          "price": "71.629",
+          "amount": "11883.2511",
+          "ts": "1795349867644"
+        },
+        {
+          "symbol": "BCHUSDT",
+          "side": "sell",
+          "price": "202.35",
+          "amount": "12.141",
+          "ts": "1795349867628"
+        },
+        {
+          "symbol": "UNIUSDT",
+          "side": "sell",
+          "price": "4.7939926632238302",
+          "amount": "162.9957505496102268",
+          "ts": "1795349867615"
+        },
+        {
+          "symbol": "MSTRUSDT",
+          "side": "sell",
+          "price": "84.569558928078",
+          "amount": "60.044386838935",
+          "ts": "1795349867612"
+        },
+        {
+          "symbol": "DOGEUSDT",
+          "side": "sell",
+          "price": "0.056277704750652",
+          "amount": "3420.84028326838182",
+          "ts": "1795349867145"
+        },
+        {
+          "symbol": "SUIUSDT",
+          "side": "sell",
+          "price": "0.671940080651",
+          "amount": "856.186050765504",
+          "ts": "1795349867104"
+        },
+        {
+          "symbol": "ARBUSDT",
+          "side": "sell",
+          "price": "0.116664004123",
+          "amount": "875.192359410003",
+          "ts": "1795349866869"
+        },
+        {
+          "symbol": "PIEVERSEUSDT",
+          "side": "sell",
+          "price": "4.02622",
+          "amount": "8.05244",
+          "ts": "1795349866863"
+        },
+        {
+          "symbol": "HYPEUSDT",
+          "side": "sell",
+          "price": "63.926100422745",
+          "amount": "59.451273393152",
+          "ts": "1795349866783"
+        }
+      ],
+      "ts": 1795349867846
+    },
+    {
+      "action": "update",
+      "arg": {
+        "instType": "usdt-futures",
+        "topic": "liquidation"
+      },
+      "data": [
+        {
+          "symbol": "FARTCOINUSDT",
+          "side": "sell",
+          "price": "0.080440225494",
+          "amount": "216.311810375915",
+          "ts": "1795349868929"
+        },
+        {
+          "symbol": "NEARUSDT",
+          "side": "sell",
+          "price": "3.0455",
+          "amount": "39.5915",
+          "ts": "1795349868291"
+        },
+        {
+          "symbol": "SOLUSDT",
+          "side": "sell",
+          "price": "71.61",
+          "amount": "28.644",
+          "ts": "1795349868281"
+        },
+        {
+          "symbol": "CRVUSDT",
+          "side": "sell",
+          "price": "0.1886",
+          "amount": "725.5442",
+          "ts": "1795349868293"
+        },
+        {
+          "symbol": "ETHUSDT",
+          "side": "sell",
+          "price": "1737.06",
+          "amount": "196861.0098",
+          "ts": "1795349868269"
+        },
+        {
+          "symbol": "BTCUSDT",
+          "side": "sell",
+          "price": "61877.212349862807",
+          "amount": "2518.402542639416",
+          "ts": "1795349868235"
+        },
+        {
+          "symbol": "PEPEUSDT",
+          "side": "sell",
+          "price": "0.00000348139",
+          "amount": "8287.18430936",
+          "ts": "1795349868222"
+        },
+        {
+          "symbol": "XRPUSDT",
+          "side": "sell",
+          "price": "0.9401145363796566",
+          "amount": "427.752114052743753",
+          "ts": "1795349867885"
+        }
+      ],
+      "ts": 1795349868954
+    },
+    {
+      "action": "update",
+      "arg": {
+        "instType": "usdt-futures",
+        "topic": "liquidation"
+      },
+      "data": [
+        {
+          "symbol": "EVAAUSDT",
+          "side": "sell",
+          "price": "3.9625",
+          "amount": "202.0875",
+          "ts": "1795349869610"
+        },
+        {
+          "symbol": "ETHUSDT",
+          "side": "sell",
+          "price": "1738.45",
+          "amount": "1981.833",
+          "ts": "1795349869607"
+        },
+        {
+          "symbol": "ADAUSDT",
+          "side": "sell",
+          "price": "0.14845824223",
+          "amount": "19.59648797436",
+          "ts": "1795349869594"
+        },
+        {
+          "symbol": "BTCUSDT",
+          "side": "sell",
+          "price": "61850.6",
+          "amount": "1014.34984",
+          "ts": "1795349869550"
+        }
+      ],
+      "ts": 1795349870847
+    },
+    {
+      "action": "update",
+      "arg": {
+        "instType": "usdt-futures",
+        "topic": "liquidation"
+      },
+      "data": [
+        {
+          "symbol": "BTCUSDT",
+          "side": "sell",
+          "price": "61884.8462585602308871",
+          "amount": "241.3509004083849004",
+          "ts": "1795349870908"
+        }
+      ],
+      "ts": 1795349872848
+    }
+  ]
+}

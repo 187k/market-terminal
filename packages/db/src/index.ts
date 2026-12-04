@@ -10,6 +10,8 @@ export type {
   Signal,
   ScannerSetting,
   MarketSnapshot,
+  Liquidation,
+  LiquidationFeedMinute,
   Prisma,
 } from './generated/prisma/client.js';
 

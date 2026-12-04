@@ -1,4 +1,4 @@
-import type { ExchangeCapabilities, MarketsBootstrap, MarketUpdate } from '@mip/core';
+import type { ExchangeCapabilities, LiquidationFeedInfo, MarketsBootstrap, MarketUpdate } from '@mip/core';
 import { BaseConnector, type ConnectorContext } from '../base/connector.js';
 import { sharedRateLimiter } from '../base/rate-limiter.js';
 import { RestClient } from '../base/rest-client.js';
@@ -8,6 +8,7 @@ import {
   isCryptoUsdtPerp,
   parseBookTicker,
   parseContractFunding,
+  parseLiquidates,
   parseTicker,
   parseTrades,
   toInstrument,
@@ -19,7 +20,12 @@ const WS_URL = 'wss://fx-ws.gateio.ws/v4/ws/usdt';
 /** Without this header, sizes of contracts with `enable_decimal` are rounded down to integers (Gate docs). */
 const DECIMAL_HEADER = { 'X-Gate-Size-Decimal': '1' };
 
-const CHANNELS = ['futures.tickers', 'futures.book_ticker', 'futures.trades'] as const;
+const CHANNELS = [
+  'futures.tickers',
+  'futures.book_ticker',
+  'futures.trades',
+  'futures.public_liquidates',
+] as const;
 const WS_CHANGE = { source: 'ws', refresh: 'change', maxAgeMs: 300_000 } as const;
 
 export const GATE_CAPABILITIES: ExchangeCapabilities = {
@@ -35,6 +41,14 @@ export const GATE_CAPABILITIES: ExchangeCapabilities = {
   fundingIntervalHours: WS_CHANGE,
   nextFundingTime: WS_CHANGE,
   turnover24h: WS_CHANGE,
+};
+
+/** Every liquidation order, batched per contract each second (Gate docs, futures.public_liquidates). */
+export const GATE_LIQUIDATIONS: LiquidationFeedInfo = {
+  exchange: 'gate',
+  coverage: 'all',
+  price: 'liquidation order price',
+  note: 'futures.public_liquidates: every liquidation order, batched per contract each second [D]. The docs define no side; the sign of size is the order direction (negative closes a long) [L].',
 };
 
 /**
@@ -121,7 +135,11 @@ export class GateConnector extends BaseConnector {
   }
 
   #topics(symbols: string[]): string[] {
-    const channels = CHANNELS.filter((c) => c !== 'futures.trades' || this.wantsTrades);
+    const channels = CHANNELS.filter(
+      (c) =>
+        (c !== 'futures.trades' || this.wantsTrades) &&
+        (c !== 'futures.public_liquidates' || this.wantsLiquidations),
+    );
     return symbols.flatMap((s) => channels.map((c) => `${c}|${s}`));
   }
 
@@ -193,6 +211,10 @@ export class GateConnector extends BaseConnector {
     }
     if (msg.event === 'update' && msg.channel === 'futures.trades') {
       for (const t of parseTrades(msg.result, (s) => this.#sizes.get(s))) this.pushTrade(t);
+      return;
+    }
+    if (msg.event === 'update' && msg.channel === 'futures.public_liquidates') {
+      for (const l of parseLiquidates(msg.result, (s) => this.#sizes.get(s))) this.pushLiquidation(l);
       return;
     }
     if (msg.event === 'subscribe' && msg.error) {

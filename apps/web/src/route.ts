@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import { isCandleInterval, isExchangeId, type CandleInterval, type ExchangeId } from '@mip/core/types';
+import {
+  isCandleInterval,
+  isExchangeId,
+  isLiquidationModelRange,
+  type CandleInterval,
+  type ExchangeId,
+  type LiquidationModelRange,
+} from '@mip/core/types';
 
 /**
  * The dashboard's pages live in the URL hash, so links can be shared and the browser's
@@ -7,15 +14,30 @@ import { isCandleInterval, isExchangeId, type CandleInterval, type ExchangeId } 
  *   #/                                          home (market overview)
  *   #/dashboard                                 scanner dashboard
  *   #/terminal/<exchange>/<symbol>/<interval>   terminal (each part optional)
+ *   #/liquidations                              liquidations overview (reported by exchanges)
+ *   #/liquidations/<heatmap|map>/<asset>/<range>  estimated heatmap / level map
  */
 export type Route =
   | { page: 'home' }
   | { page: 'dashboard' }
-  | { page: 'terminal'; exchange?: ExchangeId; symbol?: string; interval?: CandleInterval };
+  | { page: 'terminal'; exchange?: ExchangeId; symbol?: string; interval?: CandleInterval }
+  | { page: 'liquidations'; tab: LiquidationTab; asset?: string; range?: LiquidationModelRange };
+
+export type LiquidationTab = 'overview' | 'heatmap' | 'map';
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   if (parts[0] === 'dashboard') return { page: 'dashboard' };
+  if (parts[0] === 'liquidations') {
+    const [, tab, asset, range] = parts;
+    if (tab !== 'heatmap' && tab !== 'map') return { page: 'liquidations', tab: 'overview' };
+    return {
+      page: 'liquidations',
+      tab,
+      ...(asset && /^[A-Za-z0-9._-]{1,30}$/.test(asset) ? { asset } : {}),
+      ...(range && isLiquidationModelRange(range) ? { range } : {}),
+    };
+  }
   if (parts[0] !== 'terminal') return { page: 'home' };
   const [, exchange, symbol, interval] = parts;
   return {
@@ -29,6 +51,13 @@ export function parseRoute(hash: string): Route {
 export function routeHash(route: Route): string {
   if (route.page === 'home') return '#/';
   if (route.page === 'dashboard') return '#/dashboard';
+  if (route.page === 'liquidations') {
+    if (route.tab === 'overview') return '#/liquidations';
+    const parts = ['liquidations', route.tab, route.asset, route.asset ? route.range : undefined].filter(
+      (p): p is string => p !== undefined,
+    );
+    return `#/${parts.map(encodeURIComponent).join('/')}`;
+  }
   const parts = ['terminal', route.exchange, route.symbol, route.interval].filter(
     (p): p is string => p !== undefined,
   );

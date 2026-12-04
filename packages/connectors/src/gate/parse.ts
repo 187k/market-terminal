@@ -1,4 +1,11 @@
-import { available, unavailable, type InstrumentInfo, type MarketField, type TradeEvent } from '@mip/core';
+import {
+  available,
+  unavailable,
+  type InstrumentInfo,
+  type LiquidationEvent,
+  type MarketField,
+  type TradeEvent,
+} from '@mip/core';
 import { num, putNumbers, splitBase } from '../base/symbols.js';
 
 /** Gate API v4 `/futures/usdt/contracts` row (fields we use). */
@@ -140,6 +147,49 @@ export function parseTrades(
       price,
       size: Math.abs(size) * cs,
       side: size > 0 ? 'buy' : 'sell',
+    });
+  }
+  return out;
+}
+
+/**
+ * `futures.public_liquidates` items: contract, price (the liquidation order's price), size
+ * (order quantity in contracts), time (ms). The docs define no side field; the sign of `size`
+ * is the order's direction, as in Gate's trade channel: negative = sell order = a long position
+ * was liquidated (checked live against Bybit, Binance and Bitget). Sizes are converted with
+ * the contract's `quanto_multiplier`.
+ */
+export function parseLiquidates(
+  items: unknown,
+  contractSizeOf: (symbol: string) => number | undefined,
+): LiquidationEvent[] {
+  if (!Array.isArray(items)) return [];
+  const out: LiquidationEvent[] = [];
+  for (const t of items as Record<string, unknown>[]) {
+    const symbol = typeof t.contract === 'string' ? t.contract : null;
+    const cs = symbol ? contractSizeOf(symbol) : undefined;
+    const price = num(t.price);
+    const contracts = num(t.size);
+    const ts = num(t.time);
+    if (
+      !symbol ||
+      cs === undefined ||
+      price === undefined ||
+      price <= 0 ||
+      contracts === undefined ||
+      contracts === 0 ||
+      ts === undefined
+    )
+      continue;
+    const size = Math.abs(contracts) * cs;
+    out.push({
+      exchange: 'gate',
+      symbol,
+      ts,
+      side: contracts < 0 ? 'long' : 'short',
+      price,
+      size,
+      notional: price * size,
     });
   }
   return out;

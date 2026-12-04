@@ -1,4 +1,4 @@
-import type { ExchangeCapabilities, MarketsBootstrap, MarketUpdate } from '@mip/core';
+import type { ExchangeCapabilities, LiquidationFeedInfo, MarketsBootstrap, MarketUpdate } from '@mip/core';
 import { BaseConnector, type ConnectorContext } from '../base/connector.js';
 import { sharedRateLimiter } from '../base/rate-limiter.js';
 import { RestClient } from '../base/rest-client.js';
@@ -30,6 +30,13 @@ const PREMIUM = {
   maxAgeMs: 30_000,
   note: `REST premiumIndex every ${PREMIUM_POLL_MS / 1000} s`,
 } as const;
+
+export const BINGX_LIQUIDATIONS: LiquidationFeedInfo = {
+  exchange: 'bingx',
+  coverage: 'none',
+  price: null,
+  note: 'No public liquidation feed in the swap API documentation (checked 2026-11-22) [?].',
+};
 
 export const BINGX_CAPABILITIES: ExchangeCapabilities = {
   last: WS_CHANGE,

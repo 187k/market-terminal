@@ -142,6 +142,7 @@ export type RealtimeTopic =
   | 'events'
   | 'overview'
   | 'perps'
+  | 'liquidations'
   | `markets:${ExchangeId}`
   | `asset:${string}`
   | `terminal:${ExchangeId}:${string}:${string}`;

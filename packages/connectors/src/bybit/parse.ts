@@ -1,4 +1,10 @@
-import { available, type InstrumentInfo, type MarketField, type TradeEvent } from '@mip/core';
+import {
+  available,
+  type InstrumentInfo,
+  type LiquidationEvent,
+  type MarketField,
+  type TradeEvent,
+} from '@mip/core';
 import { num, putNumbers, splitBase } from '../base/symbols.js';
 
 /** Bybit V5 `instruments-info` row (linear). Only the fields we use. */
@@ -91,6 +97,34 @@ export function parseTrades(items: unknown): TradeEvent[] {
     if (price === undefined || size === undefined || ts === undefined || !side || typeof t.s !== 'string')
       continue;
     out.push({ exchange: 'bybit', symbol: t.s, ts, price, size, side });
+  }
+  return out;
+}
+
+/**
+ * `allLiquidation.{symbol}` items (Bybit docs, All Liquidation): T time, s symbol, S the
+ * liquidated position's side ("Buy" = a long position was liquidated), v executed size (base
+ * units for linear contracts), p bankruptcy price.
+ */
+export function parseLiquidations(items: unknown): LiquidationEvent[] {
+  if (!Array.isArray(items)) return [];
+  const out: LiquidationEvent[] = [];
+  for (const t of items as Record<string, unknown>[]) {
+    const price = num(t.p);
+    const size = num(t.v);
+    const ts = num(t.T);
+    const side = t.S === 'Buy' ? 'long' : t.S === 'Sell' ? 'short' : null;
+    if (
+      typeof t.s !== 'string' ||
+      price === undefined ||
+      price <= 0 ||
+      size === undefined ||
+      size <= 0 ||
+      ts === undefined ||
+      !side
+    )
+      continue;
+    out.push({ exchange: 'bybit', symbol: t.s, ts, side, price, size, notional: price * size });
   }
   return out;
 }

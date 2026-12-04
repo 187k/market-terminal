@@ -11,6 +11,7 @@ import {
 } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
 import { createAssetSource } from './assets.js';
+import { createLiquidationSource } from './liquidations.js';
 import { createMarketSource } from './markets.js';
 import { createOverviewSource } from './overview.js';
 import { createScannerSource } from './scanners.js';
@@ -68,6 +69,7 @@ async function main(): Promise<void> {
     scanners,
     assets: createAssetSource(redis, prisma, scanners),
     overview: createOverviewSource(redis, prisma),
+    liquidations: createLiquidationSource(redis, prisma),
     terminal: createTerminalSource({
       ...redisTerminalReaders(redis),
       klines,

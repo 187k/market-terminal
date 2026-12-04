@@ -1,4 +1,4 @@
-import type { ExchangeCapabilities, MarketsBootstrap, MarketUpdate } from '@mip/core';
+import type { ExchangeCapabilities, LiquidationFeedInfo, MarketsBootstrap, MarketUpdate } from '@mip/core';
 import { BaseConnector, type ConnectorContext } from '../base/connector.js';
 import { sharedRateLimiter } from '../base/rate-limiter.js';
 import { RestClient } from '../base/rest-client.js';
@@ -7,6 +7,7 @@ import type { WsMessage } from '../base/ws-client.js';
 import {
   isCryptoUsdtPerp,
   parseFundRate,
+  parseLiquidations,
   parseTicker,
   parseTrades,
   toInstrument,
@@ -15,6 +16,9 @@ import {
 
 const REST_URL = 'https://api.bitget.com';
 const WS_URL = 'wss://ws.bitget.com/v2/ws/public';
+/** Liquidations exist only in the UTA (v3) public API; the classic v2 API has no such channel. */
+const UTA_WS_URL = 'wss://ws.bitget.com/v3/ws/public';
+const LIQUIDATION_TOPIC = 'liquidation';
 const PRODUCT = 'USDT-FUTURES';
 
 const WS_CHANGE = { source: 'ws', refresh: 'change', maxAgeMs: 300_000 } as const;
@@ -39,6 +43,14 @@ export const BITGET_CAPABILITIES: ExchangeCapabilities = {
   turnover24h: WS_CHANGE,
 };
 
+/** Largest liquidation per symbol and side each second (Bitget docs, UTA Liquidation Channel). */
+export const BITGET_LIQUIDATIONS: LiquidationFeedInfo = {
+  exchange: 'bitget',
+  coverage: 'sampled',
+  price: 'liquidation price',
+  note: 'UTA liquidation channel: once per second, only the largest liquidation per symbol and side [D], so totals undercount. Value is reported in USDT [D]; side is the liquidated position [D].',
+};
+
 interface BitgetResponse<T> {
   code: string;
   msg: string;
@@ -57,11 +69,16 @@ export class BitgetConnector extends BaseConnector {
   readonly capabilities = BITGET_CAPABILITIES;
   readonly #rest: RestClient;
   readonly #wsUrl: string;
+  readonly #utaWsUrl: string;
   #stream: SubscriptionManager | null = null;
 
-  constructor(ctx: ConnectorContext, endpoints: { restUrl?: string; wsUrl?: string } = {}) {
+  constructor(
+    ctx: ConnectorContext,
+    endpoints: { restUrl?: string; wsUrl?: string; utaWsUrl?: string } = {},
+  ) {
     super(ctx, 'bitget');
     this.#wsUrl = endpoints.wsUrl ?? WS_URL;
+    this.#utaWsUrl = endpoints.utaWsUrl ?? UTA_WS_URL;
     this.#rest = this.registerRest(
       new RestClient({
         exchange: 'bitget',
@@ -147,6 +164,54 @@ export class BitgetConnector extends BaseConnector {
     this.#stream = this.registerStream(stream);
     stream.add(this.#topics(this.tracked()));
     stream.start();
+    if (this.wantsLiquidations) this.#startLiquidations();
+  }
+
+  /** One all-market subscription on the UTA public socket; events are filtered to tracked symbols. */
+  #startLiquidations(): void {
+    const encode = (op: string) => (topics: readonly string[]) =>
+      topics.length === 0
+        ? []
+        : [JSON.stringify({ op, args: topics.map((topic) => ({ instType: 'usdt-futures', topic })) })];
+    const uta = new SubscriptionManager({
+      name: 'bitget/uta',
+      url: this.#utaWsUrl,
+      maxTopicsPerConnection: 1,
+      maxConnections: 1,
+      logger: this.log,
+      protocol: { subscribe: encode('subscribe'), unsubscribe: encode('unsubscribe') },
+      socket: { heartbeat: { intervalMs: 25_000, message: () => 'ping' } },
+    });
+    uta.on('message', (m) => this.#onUtaMessage(m));
+    this.registerStream(uta);
+    uta.add([LIQUIDATION_TOPIC]);
+    uta.start();
+  }
+
+  #onUtaMessage(m: WsMessage): void {
+    if (m.text === 'pong') return;
+    let msg: {
+      arg?: { topic?: string };
+      action?: string;
+      data?: unknown;
+      event?: string;
+      code?: unknown;
+      msg?: string;
+    };
+    try {
+      msg = JSON.parse(m.text);
+    } catch {
+      this.log.warn({ connection: m.connection }, 'non-JSON message');
+      return;
+    }
+    if (msg.arg?.topic === LIQUIDATION_TOPIC && msg.data) {
+      for (const l of parseLiquidations(msg.data)) this.pushLiquidation(l);
+      return;
+    }
+    if (msg.event === 'error') {
+      this.log.warn({ code: msg.code, msg: msg.msg }, 'liquidation subscription rejected');
+      this.setDetail(`liquidation subscription rejected: ${msg.msg ?? String(msg.code ?? 'unknown')}`);
+    }
   }
 
   protected onTrackedChanged(added: string[], removed: string[]): void {

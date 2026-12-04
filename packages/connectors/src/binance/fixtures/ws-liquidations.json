@@ -1,0 +1,136 @@
+{
+  "!forceOrder@arr": [
+    {
+      "stream": "!forceOrder@arr",
+      "data": {
+        "e": "forceOrder",
+        "E": 1795349864106,
+        "o": {
+          "s": "ETHUSDT",
+          "S": "BUY",
+          "o": "LIMIT",
+          "f": "IOC",
+          "q": "6.000",
+          "p": "1732.03",
+          "ap": "1726.96",
+          "X": "FILLED",
+          "l": "0.520",
+          "z": "6.000",
+          "T": 1795349863205,
+          "ps": "ETHUSDT",
+          "st": 1
+        }
+      }
+    },
+    {
+      "stream": "!forceOrder@arr",
+      "data": {
+        "e": "forceOrder",
+        "E": 1795349864112,
+        "o": {
+          "s": "ANTUSDT",
+          "S": "BUY",
+          "o": "LIMIT",
+          "f": "IOC",
+          "q": "0.32",
+          "p": "93.03000",
+          "ap": "90.82000",
+          "X": "FILLED",
+          "l": "0.32",
+          "z": "0.32",
+          "T": 1795349863105,
+          "ps": "ANTUSDT",
+          "st": 1
+        }
+      }
+    },
+    {
+      "stream": "!forceOrder@arr",
+      "data": {
+        "e": "forceOrder",
+        "E": 1795349864134,
+        "o": {
+          "s": "BTCUSDT",
+          "S": "BUY",
+          "o": "LIMIT",
+          "f": "IOC",
+          "q": "0.001",
+          "p": "61798.70",
+          "ap": "61570.00",
+          "X": "FILLED",
+          "l": "0.001",
+          "z": "0.001",
+          "T": 1795349863127,
+          "ps": "BTCUSDT",
+          "st": 1
+        }
+      }
+    },
+    {
+      "stream": "!forceOrder@arr",
+      "data": {
+        "e": "forceOrder",
+        "E": 1795349865123,
+        "o": {
+          "s": "ETHUSDT",
+          "S": "BUY",
+          "o": "LIMIT",
+          "f": "IOC",
+          "q": "15.598",
+          "p": "1732.84",
+          "ap": "1728.76",
+          "X": "FILLED",
+          "l": "1.567",
+          "z": "15.598",
+          "T": 1795349865077,
+          "ps": "ETHUSDT",
+          "st": 1
+        }
+      }
+    },
+    {
+      "stream": "!forceOrder@arr",
+      "data": {
+        "e": "forceOrder",
+        "E": 1795349865178,
+        "o": {
+          "s": "XMRUSDT",
+          "S": "BUY",
+          "o": "LIMIT",
+          "f": "IOC",
+          "q": "2.796",
+          "p": "493.61",
+          "ap": "489.05",
+          "X": "FILLED",
+          "l": "0.055",
+          "z": "2.796",
+          "T": 1795349864174,
+          "ps": "XMRUSDT",
+          "st": 1
+        }
+      }
+    },
+    {
+      "stream": "!forceOrder@arr",
+      "data": {
+        "e": "forceOrder",
+        "E": 1795349865178,
+        "o": {
+          "s": "NEARUSDT",
+          "S": "BUY",
+          "o": "LIMIT",
+          "f": "IOC",
+          "q": "373",
+          "p": "3.0530",
+          "ap": "3.0250",
+          "X": "FILLED",
+          "l": "373",
+          "z": "373",
+          "T": 1795349864174,
+          "ps": "NEARUSDT",
+          "st": 1
+        }
+      }
+    }
+  ]
+}
