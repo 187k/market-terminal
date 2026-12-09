@@ -23,6 +23,7 @@ import { EventsPanel } from './EventsPanel';
 import { ExchangePanel } from './ExchangePanel';
 import { HomePage } from './HomePage';
 import { LiquidationsPage } from './LiquidationsPage';
+import { PerformancePage } from './PerformancePage';
 import { MarketPanel } from './MarketPanel';
 import { ScannerDrawer, type ScannerTab } from './ScannerDrawer';
 import { ScannerWindow } from './ScannerWindow';
@@ -128,6 +129,13 @@ function Dashboard({ user, onLoggedOut }: { user: SessionUser; onLoggedOut: () =
             Liquidations
           </a>
           <a
+            href={routeHash({ page: 'performance' })}
+            className={`tab ${route.page === 'performance' ? 'tab-active' : ''}`}
+            aria-current={route.page === 'performance' ? 'page' : undefined}
+          >
+            Performance
+          </a>
+          <a
             href={routeHash({ page: 'terminal' })}
             className={`tab ${route.page === 'terminal' ? 'tab-active' : ''}`}
             aria-current={route.page === 'terminal' ? 'page' : undefined}
@@ -168,6 +176,8 @@ function Dashboard({ user, onLoggedOut }: { user: SessionUser; onLoggedOut: () =
         <TerminalPage route={route} onUnauthorized={onLoggedOut} onAsset={openAsset} />
       ) : route.page === 'liquidations' ? (
         <LiquidationsPage route={route} onUnauthorized={onLoggedOut} onAsset={openAsset} />
+      ) : route.page === 'performance' ? (
+        <PerformancePage route={route} onUnauthorized={onLoggedOut} />
       ) : route.page === 'home' ? (
         <HomePage
           status={status.data}

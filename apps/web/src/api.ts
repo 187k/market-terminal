@@ -22,6 +22,8 @@ import type {
   SystemStatus,
   TerminalLiveResponse,
   UniverseResponse,
+  PerformanceDto,
+  PerformanceGroupBy,
 } from '@mip/core/types';
 
 export class ApiError extends Error {
@@ -110,6 +112,25 @@ export const api = {
     if (q.asset) params.set('asset', q.asset);
     if (q.before) params.set('before', String(q.before));
     return request<SignalsResponse>(`/api/signals?${params}`);
+  },
+  /** Outcome statistics of one scanner (Stage 7). Times are Unix ms. */
+  performance: (q: {
+    scanner: ScannerId;
+    from: number;
+    to: number;
+    groupBy: PerformanceGroupBy;
+    exchange?: ExchangeId;
+    asset?: string;
+  }) => {
+    const params = new URLSearchParams({
+      scanner: q.scanner,
+      from: String(q.from),
+      to: String(q.to),
+      groupBy: q.groupBy,
+    });
+    if (q.exchange) params.set('exchange', q.exchange);
+    if (q.asset) params.set('asset', q.asset);
+    return request<PerformanceDto>(`/api/performance?${params}`);
   },
   settings: (id: ScannerId) => request<ScannerSettingsDto>(`/api/scanners/${id}/settings`),
   saveSettings: (id: ScannerId, body: { enabled?: boolean; settings?: Record<string, unknown> }) =>

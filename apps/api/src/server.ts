@@ -7,6 +7,7 @@ import {
   isLeveragePreset,
   isLiquidationHistoryRange,
   isLiquidationModelRange,
+  PERFORMANCE_GROUPS,
   type AssetDetailResponse,
   type CandleInterval,
   type CandlesResponse,
@@ -15,15 +16,20 @@ import {
   type LiquidationHistoryResponse,
   type LiquidationLevelsResponse,
   type Logger,
+  type PerformanceDto,
+  type PerformanceGroupBy,
   type SignalsResponse,
   type TerminalLiveResponse,
   type UniverseResponse,
 } from '@mip/core';
 import { isAssetCode, type AssetSource } from './assets.js';
+
+const DAY_MS = 86_400_000;
 import { registerAuth, requireAuth, type AuthConfig } from './auth.js';
 import type { LiquidationSource } from './liquidations.js';
 import type { MarketSource } from './markets.js';
 import type { OverviewSource } from './overview.js';
+import type { PerformanceSource } from './performance.js';
 import { RealtimeHub, registerRealtime, type TopicResolver } from './realtime.js';
 import { isScannerId, type ScannerSource } from './scanners.js';
 import type { SessionStore } from './sessions.js';
@@ -42,6 +48,7 @@ export interface ServerDeps {
   terminal: TerminalSource;
   overview: OverviewSource;
   liquidations: LiquidationSource;
+  performance: PerformanceSource;
 }
 
 /** Realtime topics and how often each is re-read (the collector publishes once per second). */
@@ -231,6 +238,50 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     });
     return { signals };
   });
+
+  app.get<{
+    Querystring: {
+      scanner?: string;
+      from?: string;
+      to?: string;
+      groupBy?: string;
+      exchange?: string;
+      asset?: string;
+    };
+  }>(
+    '/api/performance',
+    { preHandler: requireAuth },
+    async (request, reply): Promise<PerformanceDto | void> => {
+      const { scanner, from, to, groupBy, exchange, asset } = request.query;
+      if (scanner === undefined || !isScannerId(scanner))
+        return reply
+          .code(400)
+          .send({ error: 'bad_request', message: `Unknown scanner: ${scanner ?? '(none)'}` });
+      const by = groupBy ?? 'none';
+      if (!(PERFORMANCE_GROUPS as readonly string[]).includes(by))
+        return reply
+          .code(400)
+          .send({ error: 'bad_request', message: `groupBy must be one of ${PERFORMANCE_GROUPS.join(', ')}` });
+      if (asset !== undefined && !isAssetCode(asset))
+        return reply.code(400).send({ error: 'bad_request', message: `Invalid asset code: ${asset}` });
+      if (exchange !== undefined && !isExchangeId(exchange))
+        return reply.code(400).send({ error: 'bad_request', message: `Unknown exchange: ${exchange}` });
+      const now = Date.now();
+      const end = Number(to) > 0 ? Math.min(Number(to), now) : now;
+      // At most 90 days per request; 7 days by default.
+      const start = Math.max(Number(from) > 0 ? Number(from) : end - 7 * DAY_MS, end - 90 * DAY_MS);
+      if (start >= end)
+        return reply.code(400).send({ error: 'bad_request', message: 'from must be before to' });
+      return deps.performance.performance({
+        scanner,
+        from: start,
+        to: end,
+        groupBy: by as PerformanceGroupBy,
+        ...(exchange ? { exchange } : {}),
+        ...(asset ? { asset } : {}),
+      });
+    },
+  );
 
   app.get<{ Params: { asset: string } }>(
     '/api/assets/:asset',

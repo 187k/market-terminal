@@ -3,9 +3,11 @@ import {
   isCandleInterval,
   isExchangeId,
   isLiquidationModelRange,
+  SCANNER_IDS,
   type CandleInterval,
   type ExchangeId,
   type LiquidationModelRange,
+  type ScannerId,
 } from '@mip/core/types';
 
 /**
@@ -16,10 +18,12 @@ import {
  *   #/terminal/<exchange>/<symbol>/<interval>   terminal (each part optional)
  *   #/liquidations                              liquidations overview (reported by exchanges)
  *   #/liquidations/<heatmap|map>/<asset>/<range>  estimated heatmap / level map
+ *   #/performance/<scanner>                     signal outcomes per scanner
  */
 export type Route =
   | { page: 'home' }
   | { page: 'dashboard' }
+  | { page: 'performance'; scanner?: ScannerId }
   | { page: 'terminal'; exchange?: ExchangeId; symbol?: string; interval?: CandleInterval }
   | { page: 'liquidations'; tab: LiquidationTab; asset?: string; range?: LiquidationModelRange };
 
@@ -28,6 +32,13 @@ export type LiquidationTab = 'overview' | 'heatmap' | 'map';
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   if (parts[0] === 'dashboard') return { page: 'dashboard' };
+  if (parts[0] === 'performance') {
+    const id = parts[1];
+    return {
+      page: 'performance',
+      ...(id && SCANNER_IDS.includes(id as ScannerId) ? { scanner: id as ScannerId } : {}),
+    };
+  }
   if (parts[0] === 'liquidations') {
     const [, tab, asset, range] = parts;
     if (tab !== 'heatmap' && tab !== 'map') return { page: 'liquidations', tab: 'overview' };
@@ -51,6 +62,8 @@ export function parseRoute(hash: string): Route {
 export function routeHash(route: Route): string {
   if (route.page === 'home') return '#/';
   if (route.page === 'dashboard') return '#/dashboard';
+  if (route.page === 'performance')
+    return route.scanner ? `#/performance/${encodeURIComponent(route.scanner)}` : '#/performance';
   if (route.page === 'liquidations') {
     if (route.tab === 'overview') return '#/liquidations';
     const parts = ['liquidations', route.tab, route.asset, route.asset ? route.range : undefined].filter(

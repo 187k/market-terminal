@@ -39,7 +39,7 @@ The project is the "Crypto Market Intelligence Platform" from `prompt.md`:
 | +     | View-only terminal (chart, order book, trades); home Proxmox deployment guide (user request, 2026-11-20) | Done: [docs/terminal.md](docs/terminal.md), [docs/deployment-proxmox.md](docs/deployment-proxmox.md) |
 | +     | Home page: market overview (user request, 2026-11-21; content chosen by the user) | Done: [docs/home.md](docs/home.md) |
 | +     | Liquidations page: reported liquidations, estimated heatmap and level map (user request, 2026-11-22, "like Coinglass") | Done: [docs/liquidations.md](docs/liquidations.md) |
-| 7     | Improvements (implementation prompt 2026-12-09): noise reduction, outcome tracking, bot accuracy, new data and bots; phases 0–4 | Phase 0 done (committed by the owner). Phase 1A (noise controls) done on the dev PC, uncommitted on branch `stage-7/phase-1-noise-outcomes`; 1B (outcomes, Performance) and 1C (backfill, settlements, candles) next: [docs/stage-7-improvements.md](docs/stage-7-improvements.md) |
+| 7     | Improvements (implementation prompt 2026-12-09): noise reduction, outcome tracking, bot accuracy, new data and bots; phases 0–4 | All work on branch `stage-7`. Phase 0 and 1A (noise controls) committed by the owner; 1B (outcome tracking, Spread paper P&L, `/api/performance`, Performance tab) done on the dev PC, uncommitted; 1C (backfill, settlements, candles) next: [docs/stage-7-improvements.md](docs/stage-7-improvements.md) |
 
 ## 3. Architecture (as built)
 
@@ -297,8 +297,9 @@ tools/verify-live.ts, tools/soak.ts   read-only live verification and soak monit
 
 - The live system runs only on the dev PC; Phase 1 starts without waiting for the server soak.
 - Default `positionUsd` becomes $1,000 (Phase 1/2).
-- Claude does not commit; one branch per phase, committed by the owner.
-- Phase 1A noise controls (branch `stage-7/phase-1-noise-outcomes`, uncommitted): hysteresis, one signal per coin and direction, importance (high = own message with sound), hourly digest for normal signals, 20 own messages per bot per 24 h. Defaults and rules in [docs/stage-7-improvements.md](docs/stage-7-improvements.md#1a-noise-controls). Old per-exchange signal keys are adopted into the coin key on the first run, so the deploy re-announced nothing.
+- Claude does not commit; the owner commits. One branch `stage-7` for all of Stage 7 (owner, 2026-12-10). Origin still has the old `stage-7/phase-0-foundation` and `stage-7/phase-1-noise-outcomes` branches, which must be deleted before `stage-7` can be pushed (Git cannot hold `stage-7` next to `stage-7/…`).
+- Phase 1A noise controls (branch `stage-7/phase-1-noise-outcomes`, uncommitted): hysteresis, one signal per coin and direction, importance (high = own message with sound), hourly digest for normal signals, 20 own messages per bot per 24 h. Defaults and rules in [docs/stage-7-improvements.md](docs/stage-7-improvements.md#1a-noise-controls). Old per-exchange signal keys are adopted into the coin key on the first run. The first deploy re-sent 7 already-announced signals that became high importance; fixed the same day (an announced signal is now edited, never re-sent).
+- Phase 1B outcome tracking: `signal_outcomes` (7 horizons per signal, reasons instead of guesses), `paper_trades` for Spread, `GET /api/performance`, dashboard tab **Performance**. Signals opened before the 1B deploy (2026-12-09 17:25 UTC) are untracked.
 - Bitget `holdingAmount` counts both sides (live evidence) and is now halved; stored Bitget snapshots were halved by a migration. BingX OI is USDT notional (confirmed), sides unknown: left out of cross-exchange OI sums.
 
 ## 9. Known bugs, issues and limitations

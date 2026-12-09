@@ -6,6 +6,7 @@ export * from './api.js';
 export * from './scanners.js';
 export * from './market.js';
 export * from './signals.js';
+export * from './performance.js';
 export * from './signal-data.js';
 export * from './terminal.js';
 export * from './overview.js';

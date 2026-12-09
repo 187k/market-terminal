@@ -66,6 +66,8 @@ export interface SignalDto {
   importanceReason: string | null;
   /** Other findings merged into this signal by the cooldown scope, at the last update. */
   related: RelatedFinding[];
+  /** Strength at opening: the scanner's figure ÷ its open threshold (null for older signals). */
+  strength: number | null;
   /** Scanner-specific details (rendered by the dashboard and the Telegram formatter). */
   data: Record<string, unknown>;
   telegram: { state: TelegramState; messageId: number | null; detail: string | null };

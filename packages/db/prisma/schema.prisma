@@ -69,7 +69,7 @@ model Instrument {
 /// One detected market situation per scanner, from first detection until it resolves.
 /// Active rows are reloaded after an engine restart so nothing is announced twice.
 model Signal {
-  id                BigInt    @id @default(autoincrement())
+  id                BigInt          @id @default(autoincrement())
   scanner           String
   /// Deduplication key, unique among active signals of a scanner.
   key               String
@@ -82,25 +82,112 @@ model Signal {
   peakValue         Float
   /// "active" | "resolved"
   status            String
-  firstSeenAt       DateTime  @db.Timestamptz(3)
-  lastSeenAt        DateTime  @db.Timestamptz(3)
-  resolvedAt        DateTime? @db.Timestamptz(3)
-  updates           Int       @default(0)
+  firstSeenAt       DateTime        @db.Timestamptz(3)
+  lastSeenAt        DateTime        @db.Timestamptz(3)
+  resolvedAt        DateTime?       @db.Timestamptz(3)
+  updates           Int             @default(0)
   /// Times the signal reappeared within its cooldown and was reopened (same row and message).
-  reopens           Int       @default(0)
+  reopens           Int             @default(0)
   /// "normal" | "high" (Stage 7): high signals get their own Telegram message with a notification.
-  importance        String    @default("normal")
+  importance        String          @default("normal")
   importanceReason  String?
   /// Other findings merged into this signal by the scanner's cooldown scope (JSON array).
-  related           Json      @default("[]")
+  related           Json            @default("[]")
   data              Json
   telegramState     String
   telegramMessageId Int?
   telegramDetail    String?
+  /// Strength at opening: the scanner's figure ÷ its open threshold (Stage 7; null before).
+  strength          Float?
+  /// Outcome tracking state (Stage 7): subject, entry prices, running MFE / MAE. Null when the
+  /// signal is not tracked (opened before outcome tracking, or no fresh price at opening).
+  outcome           Json?
+  outcomes          SignalOutcome[]
+  paperTrade        PaperTrade?
 
   @@index([scanner, firstSeenAt(sort: Desc)])
   @@index([status, scanner])
   @@map("signals")
+}
+
+/// What happened after a signal opened, one row per horizon (Stage 7, task 1.7). Values come only
+/// from fresh data; when the data was stale or missing at the horizon, `reason` says why.
+model SignalOutcome {
+  id               BigInt    @id @default(autoincrement())
+  signalId         BigInt
+  signal           Signal    @relation(fields: [signalId], references: [id], onDelete: Cascade)
+  /// "1m" | "5m" | "15m" | "1h" | "4h" | "24h" | "funding" (just after the next settlement)
+  horizon          String
+  dueAt            DateTime  @db.Timestamptz(3)
+  /// "pending" | "done" | "missing"
+  status           String
+  observedAt       DateTime? @db.Timestamptz(3)
+  /// Last and mark of the signal's instrument (pair signals: the long leg).
+  last             Float?
+  mark             Float?
+  fundingRate      Float?
+  /// Open interest in base units (one side).
+  openInterest     Float?
+  /// The scanner's key figure at the horizon (deviation %, OI change %, funding 24 h %, gross spread %).
+  metric           Float?
+  /// Move since opening in the signal's direction, percent (pairs: long-leg return − short-leg return).
+  movePct          Float?
+  maxFavourablePct Float?
+  maxAdversePct    Float?
+  /// False when the engine was not sampling for part of the period (restart, sleep).
+  pathComplete     Boolean   @default(true)
+  reason           String?
+
+  @@unique([signalId, horizon])
+  @@index([status, dueAt])
+  @@map("signal_outcomes")
+}
+
+/// Paper trade of a Spread signal (Stage 7, task 1.9): entry and exit at order-book VWAP for the
+/// configured position, both taker fees on four fills, funding between entry and exit. Analytical
+/// record only; nothing is ever sent to an exchange.
+model PaperTrade {
+  id                BigInt    @id @default(autoincrement())
+  signalId          BigInt    @unique
+  signal            Signal    @relation(fields: [signalId], references: [id], onDelete: Cascade)
+  scanner           String
+  asset             String
+  /// Long leg (bought at the cheaper venue) and short leg (sold at the dearer venue).
+  longExchange      String
+  longSymbol        String
+  longMultiplier    Float
+  longContractSize  Float
+  shortExchange     String
+  shortSymbol       String
+  shortMultiplier   Float
+  shortContractSize Float
+  /// Asset units per leg.
+  qty               Float
+  positionUsd       Float
+  longFeeRate       Float
+  shortFeeRate      Float
+  entryAt           DateTime  @db.Timestamptz(3)
+  /// Prices per asset unit.
+  entryLong         Float
+  entryShort        Float
+  /// "open" | "closed" | "failed"
+  status            String
+  exitAt            DateTime? @db.Timestamptz(3)
+  exitLong          Float?
+  exitShort         Float?
+  /// "resolved" | "max_hold"
+  exitReason        String?
+  grossUsd          Float?
+  feesUsd           Float?
+  /// Funding paid (positive) or received (negative) by the two legs together, USD.
+  fundingUsd        Float?
+  netUsd            Float?
+  netPct            Float?
+  /// Why the result is preliminary (top-of-book instead of VWAP, funding gaps, …).
+  notes             Json      @default("[]")
+
+  @@index([scanner, entryAt(sort: Desc)])
+  @@map("paper_trades")
 }
 
 /// One snapshot per instrument per minute, written by the collector: the history behind the

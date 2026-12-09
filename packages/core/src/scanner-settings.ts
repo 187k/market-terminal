@@ -170,6 +170,11 @@ export const spreadSettingsSchema = z.object({
   positionUsd: z.number().positive().default(1_000),
   /** Funding is charged / credited over this holding period, hours (0 = ignore funding). */
   holdingHours: z.number().min(0).max(720).default(8),
+  /**
+   * Paper trades (outcome tracking): a spread signal's paper position is closed when the signal
+   * resolves, or after this many hours at the latest.
+   */
+  paperMaxHoldingHours: z.number().min(0.1).max(720).default(24),
   /** Larger gaps are treated as a probable instrument-mapping problem, never as a signal. */
   maxPlausibleSpreadPct: z.number().min(0).max(1000).default(5),
   /** Both quotes must have been confirmed within this many ms of each other. */

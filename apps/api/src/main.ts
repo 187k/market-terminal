@@ -14,6 +14,7 @@ import { createAssetSource } from './assets.js';
 import { createLiquidationSource } from './liquidations.js';
 import { createMarketSource } from './markets.js';
 import { createOverviewSource } from './overview.js';
+import { createPerformanceSource } from './performance.js';
 import { createScannerSource } from './scanners.js';
 import { buildServer } from './server.js';
 import { RedisSessionStore } from './sessions.js';
@@ -70,6 +71,7 @@ async function main(): Promise<void> {
     assets: createAssetSource(redis, prisma, scanners),
     overview: createOverviewSource(redis, prisma),
     liquidations: createLiquidationSource(redis, prisma),
+    performance: createPerformanceSource(prisma),
     terminal: createTerminalSource({
       ...redisTerminalReaders(redis),
       klines,

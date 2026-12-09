@@ -22,6 +22,7 @@ export function signalRowToDto(r: Signal): SignalDto {
     reopens: r.reopens,
     importance: r.importance === 'high' ? 'high' : 'normal',
     importanceReason: r.importanceReason,
+    strength: r.strength,
     related: Array.isArray(r.related) ? (r.related as unknown as RelatedFinding[]) : [],
     data: (r.data ?? {}) as Record<string, unknown>,
     telegram: {

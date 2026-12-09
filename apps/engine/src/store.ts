@@ -36,6 +36,7 @@ export class PrismaSignalStore implements SignalStore {
       data: {
         scanner: s.scanner,
         asset: s.asset,
+        strength: s.strength,
         firstSeenAt: new Date(s.firstSeenAt),
         ...columns(s),
       },

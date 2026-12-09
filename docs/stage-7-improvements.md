@@ -2,13 +2,13 @@
 
 Stage 7 follows the implementation prompt of 2026-12-09 ("Market Terminal — Implementation Prompt"). Its goals: cut signal noise, measure whether signals work, make the five bots find real inefficiencies, and add free data sources and bots. Work goes phase by phase (0 → 4); this file has one section per phase.
 
-Owner answers that shape the work (2026-12-09): the live system runs only on the development PC for now (no server yet), so Phase 1 starts without waiting for the 24 h server soak; the default position size becomes $1,000; Claude does not commit (one branch per phase, `stage-7/phase-N-<name>`, committed by the owner).
+Owner answers that shape the work (2026-12-09): the live system runs only on the development PC for now (no server yet), so Phase 1 starts without waiting for the 24 h server soak; the default position size becomes $1,000; Claude does not commit (the owner commits). Git: one branch `stage-7` for all phases (owner, 2026-12-10), replacing the prompt's per-phase branches.
 
 Evidence tags as elsewhere: [L] live, [D] documented, [O] observed but undocumented, [?] unverified.
 
 ## Phase 0 — Foundation
 
-Branch `stage-7/phase-0-foundation`.
+Committed by the owner as `58b3a2f` (now on `stage-7`).
 
 ### Already in place before Stage 7 (not redone)
 
@@ -101,7 +101,7 @@ Change: `parseTicker` stores `holdingAmount / 2` (`packages/connectors/src/bitge
 
 ## Phase 1 — Noise reduction and outcome tracking
 
-Branch `stage-7/phase-1-noise-outcomes`. Part A (noise controls) is below; outcome tracking (1B) and data backfill (1C) follow.
+Part A (noise controls, committed by the owner as `5dcd92f`) and B (outcome tracking) are below; data backfill (1C) follows.
 
 ### 1A Noise controls
 
@@ -150,3 +150,66 @@ Tests: `signals.test.ts` (flapping ±10 % around the threshold for an hour gives
 - The 24 h budget was rebuilt from the database: OI, Funding and TWAP had already sent 41, 65 and 40 messages in the last 24 h, so until those roll off, only high-importance signals get their own message there.
 - **Not checked in the browser:** the settings labels, the importance column, the "Sent 24h" metric and the merged findings in the details (logging in needs the dashboard password, which Claude does not use). They are covered by typecheck; the data behind them was read from Redis (`mip:scanners`) and Postgres.
 - A day of live data is needed to judge the new volume properly; `npm run audit:signals -- --days 1` tomorrow gives the comparison.
+
+### 1B Outcome tracking and Performance
+
+Branch: all Stage 7 work is on the single branch `stage-7` from 2026-12-10 (owner decision; the per-phase branches were folded into it).
+
+**What is recorded** (engine, `apps/engine/src/outcomes.ts`; migration `20261210090000_signal_outcomes`):
+
+- When a signal opens, the engine takes the **entry** from the first fresh observation of its instrument(s), normally on the next tick (≤ 1 s). If there is no fresh price within 30 s, the signal is not tracked and every horizon row says why.
+- `signal_outcomes`: one row per signal and horizon: +1m, +5m, +15m, +1h, +4h, +24h, and **funding** (1 minute after the next settlement known at opening). Each row holds last, mark, funding rate, OI (base units), the scanner's key figure, the move in the signal's direction, and MFE / MAE up to the horizon.
+- **No guessing:** a horizon is observed only with fresh data within a grace period (10 % of the horizon, 10 s to 5 min). Otherwise the row is `missing` with the reason (`no fresh data from mexc`, `engine was not running at the horizon`, …). A value seen after the grace period is never used for an earlier horizon.
+- **Restarts:** tracking state (entry, running MFE / MAE, written at most every 2 minutes) lives in `signals.outcome`. Pending rows are reloaded at start-up. A sampling gap over 1 minute sets `pathComplete = false`, because the excursions may have missed an extreme.
+- `signals.strength` stores the strength at opening for grouping by threshold.
+- Retention: both new tables are deleted with their signal (`ON DELETE CASCADE`, `SIGNAL_RETENTION_DAYS`).
+
+**Direction for the hit rate** (also shown in the window):
+
+| Scanner | Measured on | "In the signal's direction" |
+| --- | --- | --- |
+| Fair Price | last of the instrument | LONG up, SHORT down |
+| Open Interest | last of the instrument | price continues in the direction it moved during the OI change (trend-continuation reading; OI has no price direction of its own; no direction when price did not move) |
+| Funding, extreme | last of the instrument | in favour of the side that receives funding (short when funding is positive) |
+| Funding, arbitrage | both legs | long-leg return − short-leg return > 0 |
+| Spread | both legs | long leg (cheaper venue) gains against the short leg (dearer venue), before fees |
+| TWAP | last of the instrument | BUY up, SELL down |
+
+Key figure at each horizon: Fair Price the deviation of last from mark; OI the change since opening; Funding the 24 h rate (arbitrage: short − long); Spread the gross spread between the two venues; TWAP none.
+
+**Paper P&L for Spread** (`apps/engine/src/paper.ts`, table `paper_trades`):
+
+- Entry is the signal's own execution at opening: order-book VWAP for `positionUsd`, or top of book when the book was missing (noted).
+- Exit happens when the signal resolves or after **`paperMaxHoldingHours`** (new Spread setting, default 24). The long leg is sold into the bids and the short leg bought back from the asks, at VWAP through the shared `DepthFetcher`. It fails fast during a ban, with top of book as the fallback (noted). With no usable price for 15 minutes the trade is `failed` with no result.
+- Fees: the configured taker rate on all four fills. Funding: settlements inferred from stored per-minute snapshots between entry and exit, per leg in asset units (`mark ÷ multiplier`). The live rate is assumed to be the rate settled ([O], until 1.13 stores exchange settlement history). Snapshot gaps over 10 minutes are noted.
+- Any note other than the standard funding note makes the result **preliminary** in the statistics. Analytical record only; no order code.
+
+**API:** `GET /api/performance?scanner=&from=&to=&groupBy=none|exchange|asset|threshold&exchange=&asset=`.
+
+- Defaults to 7 days; at most 90 days per request.
+- Per horizon it returns recorded / missing (with the most common reason) / pending counts, hit rate, mean and median move, median MFE / MAE and the median key figure. Per group it returns signals, tracked, resolved and the median lifetime ("time until the edge disappears" = opening to resolution).
+- For Spread it adds paper statistics: trades, win rate, net total, mean and median net %, fees, funding, preliminary count.
+- Grouping by exchange uses the signal's venue; pairs are grouped as "long/short".
+
+**Dashboard:** new **Performance** tab (`#/performance/<scanner>`). It has scanner tabs, a period selector (24h / 7d / 30d / 90d), grouping, exchange and asset filters, the horizon table, paper-trade figures for Spread and a group table. Every number comes from the API.
+
+Tests:
+
+- `outcomes.test.ts` in analytics covers moves, pair moves, excursions, inferred settlements, leg funding with multipliers, the paper round trip and the statistics.
+- `outcomes.test.ts` in the engine covers:
+  - subjects per scanner
+  - horizon recording with MFE / MAE
+  - the grace period, and the reason when data is stale
+  - signals that are not tracked
+  - restart with missed horizons and an incomplete path
+  - pair moves and the gross spread
+  - paper trades: VWAP exit with funding, max hold with top-of-book fallback, give-up, restore
+- `performance.test.ts` (aggregation, grouping, filters, paper statistics), `server.test.ts` (validation and clamping), `signals.test.ts` (`onOpened` fires once per new signal, not on reopen).
+
+### 1B deployment and live check (dev PC, 2026-12-09)
+
+- `npm run db:deploy` (migration `20261210090000_signal_outcomes`), then `docker compose --profile app up -d --build engine api web` at 17:25 UTC. No engine warnings or errors in the first 15 minutes.
+- By 17:40 UTC: 6 signals tracked (5 OI, 1 TWAP), each with an entry, running MFE / MAE and its funding horizon scheduled. All 1m and 5m horizons were recorded with fresh values, with no `missing` rows.
+- The API's aggregation (`createPerformanceSource`, run read-only against the live database) matched direct SQL averages: OI 1m mean move −0.147 % over 5 signals. Signals opened before the deploy count as untracked (OI over 24 h: 52 signals, 5 tracked).
+- No Spread signal opened during the check, so **paper trading is not yet seen live**; it is covered by tests.
+- **Not checked in the browser:** the Performance tab (logging in needs the dashboard password, which Claude does not use). It typechecks and shows only API values.

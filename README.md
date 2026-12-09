@@ -12,6 +12,7 @@ Design documents:
 - [docs/stage-5-dashboard.md](docs/stage-5-dashboard.md): the dashboard: realtime protocol, windows, filters, detailed views, settings editor, coin details, API.
 - [docs/home.md](docs/home.md): the home page: market overview, data sources (CoinGecko and the exchanges), formulas, refresh rates.
 - [docs/terminal.md](docs/terminal.md): the view-only terminal: chart, order book, trades, data sources and refresh rates.
+- [docs/stage-7-improvements.md](docs/stage-7-improvements.md): Stage 7: latency and clock, signal noise controls (hysteresis, one signal per coin, importance, digest, daily budget), outcome tracking, Spread paper P&L and the Performance tab.
 - [docs/liquidations.md](docs/liquidations.md): the Liquidations page: liquidations reported by Bybit, Binance, Bitget and Gate, and the estimated liquidation heatmap and level map (model and assumptions).
 - [docs/stage-6-testing.md](docs/stage-6-testing.md): final testing: what was verified, measured performance, open items.
 - [docs/deployment.md](docs/deployment.md): **production deployment**: HTTPS, backups, restore, updates, retention.

@@ -32,6 +32,9 @@ import { TradeBuffer, TradeFeed } from './trades.js';
 import { SettingsStore } from './settings.js';
 import { SignalEngine } from './signals.js';
 import { PrismaSignalStore } from './store.js';
+import { OutcomeTracker } from './outcomes.js';
+import { PaperTrader } from './paper.js';
+import { PrismaOutcomeStore, PrismaPaperStore, prismaFundingHistory } from './outcome-store.js';
 import { readView } from './view.js';
 
 const TICK_MS = 1_000;
@@ -79,10 +82,24 @@ async function main(): Promise<void> {
     createSpreadScanner(depth),
     createTwapScanner(tradeBuffer, twapWatcher),
   ];
-  const engine = new SignalEngine({ store, notifier, logger });
+  // Outcome tracking and Spread paper trades (Stage 7, Phase 1B) start when a signal opens.
+  const outcomes = new OutcomeTracker(new PrismaOutcomeStore(prisma), logger);
+  const paper = new PaperTrader(new PrismaPaperStore(prisma), depth, prismaFundingHistory(prisma), logger);
+  const engine = new SignalEngine({
+    store,
+    notifier,
+    logger,
+    onOpened: (s) => {
+      outcomes.onOpened(s);
+      paper.onOpened(s);
+    },
+  });
   for (const s of scanners) engine.register(s);
   const restored = await engine.restore(Date.now(), RESTORE_WINDOW_MS);
   if (restored > 0) logger.info({ restored }, 'restored open and cooling signals');
+  const tracking = await outcomes.restore(Date.now());
+  const paperOpen = await paper.restore();
+  logger.info({ tracking, paperOpen }, 'outcome tracking restored');
 
   const runner = new ScannerRunner({
     scanners,
@@ -147,6 +164,13 @@ async function main(): Promise<void> {
       }
       const view = await readView(redis, now);
       await runner.tick(view, now);
+      outcomes.tick(view, now);
+      paper.tick(
+        view,
+        now,
+        new Set(engine.active('spread').map((s) => s.id)),
+        Number(settings.get('spread').settings.paperMaxHoldingHours ?? 24),
+      );
       for (const def of runner.scanners) {
         if (engine.takeDirty(def.id)) {
           await writeSignals(redis, def.id, {
@@ -178,6 +202,8 @@ async function main(): Promise<void> {
     tradeFeed.stop();
     await twapWatcher.stop();
     await engine.settle();
+    await outcomes.settle();
+    await paper.settle();
     tradeRedis.disconnect();
     await stopHeartbeat();
     await subscriber.quit();

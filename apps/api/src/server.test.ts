@@ -111,6 +111,7 @@ beforeEach(async () => {
     terminal,
     overview,
     liquidations,
+    performance: { performance: async (q) => ({ query: q }) as never },
   });
 });
 
@@ -191,6 +192,40 @@ describe('API', () => {
     expect(bad.statusCode).toBe(400);
     const uni = await app.inject({ method: 'GET', url: '/api/universe', headers: { cookie } });
     expect(uni.json()).toEqual({ universe: null });
+  });
+
+  it('serves performance with validated, clamped parameters', async () => {
+    const cookie = sessionCookie(await login());
+    const get = (q: string) =>
+      app.inject({ method: 'GET', url: `/api/performance?${q}`, headers: { cookie } });
+    const ok = await get('scanner=spread&groupBy=exchange&exchange=gate&asset=BTC&from=1&to=1000000');
+    expect(ok.statusCode).toBe(200);
+    const q = ok.json().query;
+    expect(q).toMatchObject({
+      scanner: 'spread',
+      groupBy: 'exchange',
+      exchange: 'gate',
+      asset: 'BTC',
+      to: 1_000_000,
+    });
+    expect(q.from).toBe(1); // within 90 days of `to`
+    const now = Date.now();
+    const def = (await get('scanner=twap')).json().query;
+    expect(def.groupBy).toBe('none');
+    expect(def.to - def.from).toBe(7 * 86_400_000);
+    expect(def.to).toBeLessThanOrEqual(Date.now());
+    expect(def.to).toBeGreaterThanOrEqual(now);
+    const wide = (await get(`scanner=twap&from=1&to=${now}`)).json().query;
+    expect(wide.to - wide.from).toBe(90 * 86_400_000);
+    for (const bad of [
+      '',
+      'scanner=nope',
+      'scanner=twap&groupBy=wallet',
+      'scanner=twap&exchange=okx',
+      'scanner=twap&asset=b%20c',
+    ])
+      expect((await get(bad)).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/api/performance?scanner=twap' })).statusCode).toBe(401);
   });
 
   it('serves signals with validated filters', async () => {

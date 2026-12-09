@@ -471,4 +471,26 @@ describe('SignalEngine noise controls (Stage 7)', () => {
     ]);
     expect(t.notifier.sent).toHaveLength(1);
   });
+
+  it('calls onOpened once per new signal with its opening data, not on reopen', async () => {
+    const opened: { data: unknown; strength: number | null; id: () => string }[] = [];
+    const store = new MemoryStore();
+    const engine = new SignalEngine({
+      store,
+      notifier: new FakeNotifier(),
+      logger,
+      onOpened: (s) => opened.push({ data: s.data, strength: s.strength, id: () => s.id }),
+    });
+    engine.register(def);
+    const s = { ...stage7, cooldownScope: 'signal' as const };
+    engine.process('fair-price', s, [c({ value: -1, strength: 1.4 })], 1_000);
+    engine.process('fair-price', s, [c({ value: -2, strength: 1.4 })], 2_000);
+    await engine.settle();
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatchObject({ data: { v: -1 }, strength: 1.4 });
+    expect(opened[0]!.id()).toBe('1'); // filled in once stored
+    engine.process('fair-price', s, [], 200_000); // resolves
+    engine.process('fair-price', s, [c({ value: -1 })], 300_000); // reopens within cooldown
+    expect(opened).toHaveLength(1);
+  });
 });

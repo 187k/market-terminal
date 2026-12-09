@@ -89,6 +89,11 @@ export interface SignalEngineOptions {
   store: SignalStore;
   notifier: SignalNotifier;
   logger: Logger;
+  /**
+   * Called synchronously when a signal opens (not on reopen), with the live DTO: `data` is the
+   * opening state and `id` is filled in once the row is stored. Outcome tracking hooks in here.
+   */
+  onOpened?: (signal: SignalDto) => void;
 }
 
 /** A candidate after merging by cooldown scope. */
@@ -334,6 +339,7 @@ export class SignalEngine {
       importance,
       importanceReason: reason,
       related: c.related,
+      strength: c.strength,
       data: c.data,
       telegram: { state: 'queued', messageId: null, detail: null },
     };
@@ -349,6 +355,11 @@ export class SignalEngine {
     st.active.set(c.key, t);
     st.dirty = true;
     this.#log.info({ scanner: def.id, key: c.key, value: c.value, importance }, 'signal opened');
+    try {
+      this.#opts.onOpened?.(dto);
+    } catch (err) {
+      this.#log.error({ scanner: def.id, key: c.key, err: (err as Error).message }, 'onOpened hook failed');
+    }
     this.#enqueue(t, async () => {
       dto.id = await this.#opts.store.insert(dto);
     });

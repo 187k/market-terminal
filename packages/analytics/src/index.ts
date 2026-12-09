@@ -8,3 +8,4 @@ export * from './candles.js';
 export * from './perps.js';
 export * from './liquidation.js';
 export * from './clock.js';
+export * from './outcomes.js';
