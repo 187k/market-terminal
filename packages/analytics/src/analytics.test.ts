@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coefficientOfVariation, mean, median, pctDiff, stdev } from './basic.js';
+import { coefficientOfVariation, mean, median, pctDiff, quantile, stdev } from './basic.js';
 import { fairPriceMetrics } from './fair-price.js';
 import { bestFundingPair, funding24h } from './funding.js';
 import { oiChange, oiScenario, sampleAt } from './open-interest.js';
@@ -18,6 +18,14 @@ describe('basic', () => {
     expect(median([4, 1, 3, 2])).toBe(2.5);
     expect(stdev([2, 4, 4, 4, 5, 5, 7, 9])).toBeCloseTo(2.138, 3);
     expect(coefficientOfVariation([10, 10, 10])).toBe(0);
+    expect(quantile([5, 1, 3], 0.5)).toBe(3);
+    expect(quantile([1, 2, 3, 4], 0.5)).toBe(2.5);
+    expect(quantile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 0.95)).toBeCloseTo(10.5, 12);
+    expect(quantile([7], 0.95)).toBe(7);
+    expect(quantile([1, 2], 0)).toBe(1);
+    expect(quantile([1, 2], 1)).toBe(2);
+    expect(quantile([], 0.5)).toBeNull();
+    expect(quantile([1], 1.5)).toBeNull();
     expect(mean([])).toBeNull();
     expect(stdev([1])).toBeNull();
   });

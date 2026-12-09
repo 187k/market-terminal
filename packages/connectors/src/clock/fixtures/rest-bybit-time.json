@@ -1,0 +1,11 @@
+{
+  "retCode": 0,
+  "retMsg": "OK",
+  "result": {
+    "timeSecond": "1796831128",
+    "timeNano": "1796831128923148532",
+    "timeMicro": "1796831128923148"
+  },
+  "retExtInfo": {},
+  "time": 1796831128923
+}

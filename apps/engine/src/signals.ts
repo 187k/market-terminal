@@ -211,6 +211,7 @@ export class SignalEngine {
       lastSeenAt: now,
       resolvedAt: null,
       updates: 0,
+      reopens: 0,
       data: c.data,
       telegram: { state: reason ? 'disabled' : 'queued', messageId: null, detail: reason },
     };
@@ -294,6 +295,7 @@ export class SignalEngine {
       data: c.data,
     });
     dto.peakValue = Math.max(dto.peakValue, Math.abs(c.value));
+    dto.reopens++;
     t.candidate = c;
     t.notifiedValue = c.value;
     t.notifiedAt = now;

@@ -1,4 +1,4 @@
-import { EXCHANGE_NAMES, type ConnectorHealth } from '@mip/core/types';
+import { EXCHANGE_NAMES, type ClockOffsetHealth, type ConnectorHealth } from '@mip/core/types';
 import { formatAge, formatClock } from '../format';
 import { useNow } from '../hooks';
 import { StateBadge } from './Badge';
@@ -18,6 +18,30 @@ function problemsOf(ex: ConnectorHealth, now: number): string[] {
   return out;
 }
 
+/** Offsets above this are worth fixing (Stage 7 target: < 50 ms to Bybit). */
+const CLOCK_WARN_MS = 50;
+
+/** One line: how far the server's clock is from the reference exchange. */
+function ClockLine({ clock, now }: { clock: ClockOffsetHealth; now: number }) {
+  const ref = EXCHANGE_NAMES[clock.reference];
+  if (clock.offsetMs === null)
+    return (
+      <p className="small muted">
+        Clock vs {ref}: not measured yet{clock.error ? ` (${clock.error})` : ''}
+      </p>
+    );
+  const abs = Math.abs(clock.offsetMs);
+  const side = clock.offsetMs > 0 ? 'behind' : 'ahead of';
+  return (
+    <p className={`small ${abs > CLOCK_WARN_MS ? 'warn' : 'muted'}`}>
+      Clock: this server is {abs} ms {side} {ref} (± {Math.round((clock.rttMs ?? 0) / 2)} ms, measured{' '}
+      {clock.measuredAt ? formatAge(clock.measuredAt, now) : '—'})
+      {abs > CLOCK_WARN_MS ? ' — enable NTP / chrony, see docs/deployment-proxmox.md' : ''}
+      {clock.error ? ` · last probe failed: ${clock.error}` : ''}
+    </p>
+  );
+}
+
 export function ExchangePanel({
   exchanges,
   updatedAt,
@@ -30,6 +54,7 @@ export function ExchangePanel({
 }) {
   const now = useNow();
   const problems = exchanges.flatMap((ex) => problemsOf(ex, now).map((p) => ({ ex: ex.exchange, p })));
+  const clock = exchanges.find((ex) => ex.clock)?.clock ?? null;
   return (
     <section className="panel" aria-labelledby="exchanges-title">
       <header className="panel-head">
@@ -61,7 +86,7 @@ export function ExchangePanel({
                   </th>
                   <th
                     className="num"
-                    title="Exchange event time to local receive time (includes clock offset)"
+                    title="Exchange event time to local receive time over the last 60 s: median / 95th percentile (includes clock offset)"
                   >
                     Delay
                   </th>
@@ -95,7 +120,12 @@ export function ExchangePanel({
                         {ex.connections.length ? `${open}/${ex.connections.length}` : '—'}
                       </td>
                       <td className="num">{d && d.tracked > 0 ? d.updatesPerSec : '—'}</td>
-                      <td className="num">{d?.latencyMs != null ? `${d.latencyMs} ms` : '—'}</td>
+                      <td
+                        className="num"
+                        title={d ? `${d.latencySamples} samples in the last 60 s` : undefined}
+                      >
+                        {d?.latencyMs != null ? `${d.latencyMs} / ${d.latencyP95Ms ?? '—'} ms` : '—'}
+                      </td>
                       <td className="num">{formatAge(lastMsg, now)}</td>
                       <td className={`num ${reconnects > 0 ? 'warn' : ''}`}>
                         {ex.connections.length ? reconnects : '—'}
@@ -106,6 +136,7 @@ export function ExchangePanel({
               </tbody>
             </table>
           </div>
+          {clock && <ClockLine clock={clock} now={now} />}
           {problems.length > 0 && (
             <ul className="problems small" aria-label="API and WebSocket problems">
               {problems.map(({ ex, p }) => (

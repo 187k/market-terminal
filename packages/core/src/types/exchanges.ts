@@ -16,3 +16,11 @@ export const EXCHANGE_NAMES: Readonly<Record<ExchangeId, string>> = {
 export function isExchangeId(value: string): value is ExchangeId {
   return (EXCHANGE_IDS as readonly string[]).includes(value);
 }
+
+/**
+ * Exchanges whose open interest is not yet confirmed to count one side (Stage 7, task 0.5,
+ * docs/stage-7-improvements.md). Their absolute OI is shown per exchange but never added to
+ * other exchanges' OI; percentage changes of their own OI are unaffected.
+ * BingX: unit confirmed as USDT notional [L], one side vs both sides unknown [?].
+ */
+export const OI_SIDES_UNCONFIRMED: readonly ExchangeId[] = ['bingx'];

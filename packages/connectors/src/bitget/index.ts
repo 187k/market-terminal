@@ -31,7 +31,7 @@ export const BITGET_CAPABILITIES: ExchangeCapabilities = {
   ask: WS_CHANGE,
   bidSize: WS_CHANGE,
   askSize: WS_CHANGE,
-  openInterest: { ...WS_CHANGE, note: 'holdingAmount, base coin' },
+  openInterest: { ...WS_CHANGE, note: 'holdingAmount ÷ 2 (Bitget counts both sides [L]), base coin' },
   fundingRate: WS_CHANGE,
   fundingIntervalHours: {
     source: 'rest',

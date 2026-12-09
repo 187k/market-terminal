@@ -44,6 +44,21 @@ export type ConnectorState =
   | 'down'
   | 'stopped';
 
+/**
+ * Offset of the collector's clock to an exchange's server time (Stage 7, task 0.2), measured
+ * once a minute NTP-style from the server-time endpoint.
+ */
+export interface ClockOffsetHealth {
+  reference: ExchangeId;
+  /** Server time − local time, ms. Positive: the local clock is behind. Null until measured. */
+  offsetMs: number | null;
+  /** Round trip of the sample used; the offset is accurate to about ± rttMs / 2. */
+  rttMs: number | null;
+  measuredAt: number | null;
+  /** Why the last probe failed, or null. */
+  error: string | null;
+}
+
 export interface ConnectorHealth {
   exchange: ExchangeId;
   state: ConnectorState;
@@ -52,6 +67,8 @@ export interface ConnectorHealth {
   rest: RestHealth | null;
   /** Data quality, filled in by the collector from the live market state. */
   data?: ExchangeDataHealth | null;
+  /** Local clock vs this exchange's server time; only on the reference exchange (Bybit). */
+  clock?: ClockOffsetHealth | null;
   updatedAt: number;
 }
 

@@ -1,3 +1,4 @@
+import { quantile } from '@mip/analytics';
 import {
   available,
   MARKET_FIELDS,
@@ -42,9 +43,44 @@ interface Book {
   instruments: number;
   updates: number;
   invalid: number;
-  latency: number | null;
+  latency: LatencyWindow;
   lastUpdateAt: number | null;
   rate: { at: number; updates: number; perSec: number };
+}
+
+/** Delay samples (receive time − exchange event time) are kept for this long. */
+export const LATENCY_WINDOW_MS = 60_000;
+/** At most one delay sample per exchange per this many ms, so a busy feed does not crowd out time. */
+const LATENCY_SAMPLE_EVERY_MS = 50;
+const LATENCY_CAPACITY = Math.ceil(LATENCY_WINDOW_MS / LATENCY_SAMPLE_EVERY_MS);
+
+/**
+ * Ring buffer of recent delay samples for one exchange. Recording is O(1) on the hot path;
+ * the median and p95 are computed only when health is read (once per second).
+ */
+class LatencyWindow {
+  readonly #at = new Float64Array(LATENCY_CAPACITY);
+  readonly #delay = new Float64Array(LATENCY_CAPACITY);
+  #next = 0;
+  #size = 0;
+  #lastAt = -Infinity;
+
+  record(at: number, delay: number): void {
+    if (at - this.#lastAt < LATENCY_SAMPLE_EVERY_MS) return;
+    this.#lastAt = at;
+    this.#at[this.#next] = at;
+    this.#delay[this.#next] = delay;
+    this.#next = (this.#next + 1) % LATENCY_CAPACITY;
+    if (this.#size < LATENCY_CAPACITY) this.#size++;
+  }
+
+  /** Samples newer than `now − LATENCY_WINDOW_MS`. */
+  recent(now: number): number[] {
+    const out: number[] = [];
+    for (let i = 0; i < this.#size; i++)
+      if (now - this.#at[i]! <= LATENCY_WINDOW_MS) out.push(this.#delay[i]!);
+    return out;
+  }
 }
 
 const PRICE_FIELDS = new Set<MarketField>(['last', 'mark', 'index', 'bid', 'ask']);
@@ -103,7 +139,7 @@ export class MarketState {
       instruments: 0,
       updates: 0,
       invalid: 0,
-      latency: null,
+      latency: new LatencyWindow(),
       lastUpdateAt: null,
       rate: { at: this.#now(), updates: 0, perSec: 0 },
     });
@@ -139,10 +175,7 @@ export class MarketState {
     book.lastUpdateAt = u.receivedAt;
     if (u.connection) {
       row.seenAt[u.connection] = u.receivedAt;
-      if (u.exchangeTs !== null) {
-        const delay = u.receivedAt - u.exchangeTs;
-        book.latency = book.latency === null ? delay : book.latency * 0.98 + delay * 0.02;
-      }
+      if (u.exchangeTs !== null) book.latency.record(u.receivedAt, u.receivedAt - u.exchangeTs);
     }
     for (const key in u.values) {
       const field = key as MarketField;
@@ -228,13 +261,18 @@ export class MarketState {
         perSec: ((book.updates - book.rate.updates) * 1000) / elapsed,
       };
     }
+    const delays = book.latency.recent(now);
+    const p50 = quantile(delays, 0.5);
+    const p95 = quantile(delays, 0.95);
     return {
       instruments: book.instruments,
       tracked: book.rows.size,
       fresh,
       updatesPerSec: Math.round(book.rate.perSec),
       invalid: book.invalid,
-      latencyMs: book.latency === null ? null : Math.round(book.latency),
+      latencyMs: p50 === null ? null : Math.round(p50),
+      latencyP95Ms: p95 === null ? null : Math.round(p95),
+      latencySamples: delays.length,
       lastUpdateAt: book.lastUpdateAt,
     };
   }

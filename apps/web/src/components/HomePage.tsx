@@ -446,7 +446,13 @@ function tableColumns(onAsset: (a: string) => void): Column<Row>[] {
       sortValue: (r) => r.perps?.openInterestUsd ?? null,
       render: (r) =>
         r.perps?.openInterestUsd != null ? (
-          <span title={`${r.perps.oiVenues.map(exName).join(', ')}`}>
+          <span
+            title={`${r.perps.oiVenues.map(exName).join(', ')}${
+              r.perps.oiExcludedVenues?.length
+                ? ` (not added: ${r.perps.oiExcludedVenues.map(exName).join(', ')}, one side not confirmed)`
+                : ''
+            }`}
+          >
             {formatUsdCompact(r.perps.openInterestUsd)}
           </span>
         ) : (

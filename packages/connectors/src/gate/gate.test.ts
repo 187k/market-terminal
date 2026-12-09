@@ -12,6 +12,7 @@ import {
   parseBookTicker,
   parseContractFunding,
   parseTicker,
+  parseTrades,
   toInstrument,
   type GateContract,
 } from './parse.js';
@@ -20,6 +21,10 @@ import {
 const contracts: GateContract[] = loadFixture(import.meta.url, 'rest-contracts');
 const tickers: Record<string, unknown>[] = loadFixture(import.meta.url, 'rest-tickers');
 const wsFx: Record<string, any[]> = loadFixture(import.meta.url, 'ws-0');
+
+// Recorded with tools/record-gate-decimal.mjs (2026-12-09): the same contracts over two sockets,
+// one with the `X-Gate-Size-Decimal: 1` handshake header and one without.
+const decimalFx = loadFixture(import.meta.url, 'ws-decimal');
 
 const byName = (n: string) => contracts.find((c) => c.name === n)!;
 
@@ -129,6 +134,8 @@ describe('GateConnector against a local replay of recorded traffic', () => {
     connector.setTracked(['ETH_USDT', 'PEPE_USDT']);
     await connector.start();
     await waitFor(() => subs.length === 2, 3_000, 'two channel subscriptions');
+    // The socket handshake carries the header too, so WS sizes are not rounded (ws-decimal.json).
+    expect(ex.ws.handshakes[0]!['x-gate-size-decimal']).toBe('1');
     expect(subs.map((s) => s.channel).sort()).toEqual(['futures.book_ticker', 'futures.tickers']);
     expect(subs[0]!.payload).toEqual(['ETH_USDT', 'PEPE_USDT']);
     await waitFor(
@@ -140,5 +147,47 @@ describe('GateConnector against a local replay of recorded traffic', () => {
       (u) => u.connection && u.symbol === 'ETH_USDT' && u.values.bidSize !== undefined,
     )!;
     expect(book.values.bidSize).toBeCloseTo(2457 * 0.01, 9);
+  });
+});
+
+describe('Gate fractional sizes on the WebSocket (X-Gate-Size-Decimal)', () => {
+  const sizeOf = (name: string) =>
+    Number(decimalFx.contracts.find((c: { name: string }) => c.name === name).quanto_multiplier);
+  const isFraction = (v: string) => !Number.isInteger(Number(v));
+
+  it('without the header Gate rounds book and trade sizes to whole contracts', () => {
+    const counts = decimalFx.withoutHeader.counts;
+    expect(counts['futures.book_ticker'].messages).toBeGreaterThan(0);
+    expect(counts['futures.book_ticker'].fractional).toBe(0);
+    expect(counts['futures.trades'].messages).toBeGreaterThan(0);
+    expect(counts['futures.trades'].fractional).toBe(0);
+  });
+
+  it('with the header fractional book sizes arrive and are kept unrounded', () => {
+    const counts = decimalFx.withHeader.counts;
+    expect(counts['futures.book_ticker'].fractional).toBeGreaterThan(0);
+    const msgs: any[] = decimalFx.withHeader.messages['futures.book_ticker'];
+    expect(msgs.length).toBeGreaterThan(0);
+    for (const m of msgs) {
+      const r = m.result;
+      expect(isFraction(r.B) || isFraction(r.A)).toBe(true);
+      const out = parseBookTicker(r, sizeOf(r.s));
+      expect(out.bidSize).toBe(Number(r.B) * sizeOf(r.s));
+      expect(out.askSize).toBe(Number(r.A) * sizeOf(r.s));
+    }
+  });
+
+  it('with the header fractional trade sizes arrive and are kept unrounded', () => {
+    expect(decimalFx.withHeader.counts['futures.trades'].fractional).toBeGreaterThan(0);
+    const msgs: any[] = decimalFx.withHeader.messages['futures.trades'];
+    expect(msgs.length).toBeGreaterThan(0);
+    for (const m of msgs) {
+      const trades = parseTrades(m.result, sizeOf);
+      expect(trades).toHaveLength(m.result.length);
+      m.result.forEach((raw: { size: string; contract: string }, i: number) => {
+        expect(trades[i]!.size).toBe(Math.abs(Number(raw.size)) * sizeOf(raw.contract));
+      });
+      expect(m.result.some((raw: { size: string }) => isFraction(raw.size))).toBe(true);
+    }
   });
 });

@@ -69,6 +69,17 @@ describe('perpAggregate', () => {
     expect(a.oiChangePct).toBeCloseTo(3.3333333, 5);
   });
 
+  it('leaves exchanges with an unconfirmed side convention out of OI sums', () => {
+    const a = perpAggregate([
+      leg('bybit', { openInterest: 100, openInterestBefore: 90, mark: 2, multiplier: 1 }),
+      leg('bingx', { openInterest: 50, openInterestBefore: 10, mark: 2, multiplier: 1, oiOneSide: false }),
+    ]);
+    expect(a.openInterestUsd).toBe(200);
+    expect(a.oiKeys).toEqual(['bybit']);
+    expect(a.oiExcludedKeys).toEqual(['bingx']);
+    expect(a.oiChangePct).toBeCloseTo(11.111111, 5);
+  });
+
   it('returns nulls, not zeros, when nothing is known', () => {
     expect(perpAggregate([leg('a'), leg('b')])).toEqual({
       premiumPct: null,
@@ -77,6 +88,7 @@ describe('perpAggregate', () => {
       fundingHigh: null,
       openInterestUsd: null,
       oiKeys: [],
+      oiExcludedKeys: [],
       oiChangePct: null,
       turnover24h: null,
     });

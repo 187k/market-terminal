@@ -151,6 +151,7 @@ describe('SignalEngine', () => {
     expect(t.engine.active('fair-price')).toHaveLength(1);
     expect(t.notifier.sent).toHaveLength(1); // no second message
     expect(t.notifier.edits.at(-1)).toEqual({ messageId: 101, html: 'active:-0.9' });
+    expect(t.engine.active('fair-price')[0]!.reopens).toBe(1);
 
     await t.step(61_000); // resolved again
     await t.step(31 * 60_000); // cooldown over

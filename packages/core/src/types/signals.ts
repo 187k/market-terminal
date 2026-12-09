@@ -36,6 +36,8 @@ export interface SignalDto {
   resolvedAt: number | null;
   /** How many times the signal changed significantly after it opened. */
   updates: number;
+  /** How many times it reappeared within its cooldown and was reopened (same message). */
+  reopens: number;
   /** Scanner-specific details (rendered by the dashboard and the Telegram formatter). */
   data: Record<string, unknown>;
   telegram: { state: TelegramState; messageId: number | null; detail: string | null };

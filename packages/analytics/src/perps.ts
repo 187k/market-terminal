@@ -19,6 +19,11 @@ export interface PerpLeg {
   multiplier: number | null;
   /** 24 h traded value, quote currency. */
   turnover24h: number | null;
+  /**
+   * False when it is not known whether this exchange's OI counts one side or both: the leg is
+   * then left out of the cross-exchange OI sum and change. Omitted = confirmed one side.
+   */
+  oiOneSide?: boolean;
 }
 
 export interface PerpAggregate {
@@ -33,6 +38,8 @@ export interface PerpAggregate {
   openInterestUsd: number | null;
   /** Legs included in `openInterestUsd`. */
   oiKeys: string[];
+  /** Legs with open interest left out because their side convention is unconfirmed. */
+  oiExcludedKeys: string[];
   /**
    * Change of the summed open interest in asset units (base units × multiplier), over the legs
    * that have both values and a multiplier, so price moves and contract units do not count.
@@ -50,6 +57,7 @@ export function perpAggregate(legs: readonly PerpLeg[]): PerpAggregate {
   const funding: { key: string; rate24hPct: number }[] = [];
   const notionals: number[] = [];
   const oiKeys: string[] = [];
+  const oiExcludedKeys: string[] = [];
   let oiNow = 0;
   let oiBefore = 0;
   let oiPairs = 0;
@@ -64,11 +72,14 @@ export function perpAggregate(legs: readonly PerpLeg[]): PerpAggregate {
       const f = funding24h(l.fundingRate, l.fundingIntervalHours);
       if (f !== null) funding.push({ key: l.key, rate24hPct: f * 100 });
     }
-    if (l.openInterest !== null && l.openInterest >= 0 && l.mark !== null && l.mark > 0) {
+    if (l.oiOneSide === false) {
+      if (l.openInterest !== null) oiExcludedKeys.push(l.key);
+    } else if (l.openInterest !== null && l.openInterest >= 0 && l.mark !== null && l.mark > 0) {
       notionals.push(l.openInterest * l.mark);
       oiKeys.push(l.key);
     }
     if (
+      l.oiOneSide !== false &&
       l.openInterest !== null &&
       l.openInterestBefore !== null &&
       l.openInterestBefore > 0 &&
@@ -98,6 +109,7 @@ export function perpAggregate(legs: readonly PerpLeg[]): PerpAggregate {
     fundingHigh: high,
     openInterestUsd: sum(notionals),
     oiKeys,
+    oiExcludedKeys,
     oiChangePct: oiPairs > 0 ? pctDiff(oiNow, oiBefore) : null,
     turnover24h: sum(turnovers),
   };

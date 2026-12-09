@@ -52,20 +52,21 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile app up
 
 ## Scripts
 
-| Command                           | What it does                                                                                                  |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `npm run dev`                     | Run all processes in watch mode                                                                               |
-| `npm test`                        | Run all tests (Vitest)                                                                                        |
-| `npm run typecheck`               | Type-check every workspace                                                                                    |
-| `npm run build`                   | Compile every workspace to `dist/`                                                                            |
-| `npm run infra:up` / `infra:down` | Start / stop PostgreSQL and Redis containers                                                                  |
-| `npm run db:migrate`              | Create and apply a migration after editing `schema.prisma` (dev)                                              |
-| `npm run db:deploy`               | Apply pending migrations                                                                                      |
-| `npm run db:generate`             | Regenerate the Prisma client                                                                                  |
-| `npm run format`                  | Format with Prettier                                                                                          |
-| `npm run verify`                  | Check the running system: freshness, cross-exchange prices, field sanity, every signal recomputed (read-only) |
-| `npm run soak -- --minutes 1440`  | Sample health, resources and Telegram outcomes over time; writes `soak/*-summary.md`                          |
-| `npm run test:live`               | Opt-in tests against the real exchanges (public endpoints)                                                    |
+| Command                             | What it does                                                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `npm run dev`                       | Run all processes in watch mode                                                                                          |
+| `npm test`                          | Run all tests (Vitest)                                                                                                   |
+| `npm run typecheck`                 | Type-check every workspace                                                                                               |
+| `npm run build`                     | Compile every workspace to `dist/`                                                                                       |
+| `npm run infra:up` / `infra:down`   | Start / stop PostgreSQL and Redis containers                                                                             |
+| `npm run db:migrate`                | Create and apply a migration after editing `schema.prisma` (dev)                                                         |
+| `npm run db:deploy`                 | Apply pending migrations                                                                                                 |
+| `npm run db:generate`               | Regenerate the Prisma client                                                                                             |
+| `npm run format`                    | Format with Prettier                                                                                                     |
+| `npm run verify`                    | Check the running system: freshness, cross-exchange prices, field sanity, every signal recomputed (read-only)            |
+| `npm run soak -- --minutes 1440`    | Sample health, resources and Telegram outcomes over time; writes `soak/*-summary.md`                                     |
+| `npm run test:live`                 | Opt-in tests against the real exchanges (public endpoints)                                                               |
+| `npm run audit:signals -- --days 7` | Signal history per scanner: new signals, reopens, edits, lifetimes, repeats (read-only); writes `soak/signal-audit-*.md` |
 
 ## Architecture
 

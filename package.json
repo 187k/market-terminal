@@ -28,6 +28,7 @@
     "record": "node tools/record.mjs",
     "verify": "node --conditions=source --import tsx tools/verify-live.ts",
     "soak": "node --conditions=source --import tsx tools/soak.ts",
+    "audit:signals": "node --conditions=source --import tsx tools/signal-audit.ts",
     "dev": "node tools/dev.mjs",
     "dev:collector": "npm run dev -w @mip/collector",
     "dev:engine": "npm run dev -w @mip/engine",

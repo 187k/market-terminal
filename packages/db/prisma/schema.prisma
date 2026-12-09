@@ -86,6 +86,8 @@ model Signal {
   lastSeenAt        DateTime  @db.Timestamptz(3)
   resolvedAt        DateTime? @db.Timestamptz(3)
   updates           Int       @default(0)
+  /// Times the signal reappeared within its cooldown and was reopened (same row and message).
+  reopens           Int       @default(0)
   data              Json
   telegramState     String
   telegramMessageId Int?

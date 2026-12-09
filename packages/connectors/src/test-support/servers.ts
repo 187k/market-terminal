@@ -31,6 +31,8 @@ export interface TestWsServer {
   /** Every server-side socket in connection order (closed ones included). */
   connections: WebSocket[];
   received: Received[];
+  /** Handshake request headers per connection, in connection order. */
+  handshakes: http.IncomingHttpHeaders[];
   close(): Promise<void>;
 }
 
@@ -46,8 +48,10 @@ export async function startWsServer(
   const { port } = wss.address() as AddressInfo;
   const connections: WebSocket[] = [];
   const received: Received[] = [];
-  wss.on('connection', (ws) => {
+  const handshakes: http.IncomingHttpHeaders[] = [];
+  wss.on('connection', (ws, req) => {
     const conn = connections.push(ws) - 1;
+    handshakes.push(req.headers);
     ws.on('message', (data) => received.push({ conn, text: data.toString() }));
   });
   return {
@@ -55,6 +59,7 @@ export async function startWsServer(
     wss,
     connections,
     received,
+    handshakes,
     close: () =>
       new Promise((resolve) => {
         for (const c of wss.clients) c.terminate();

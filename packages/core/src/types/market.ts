@@ -156,8 +156,16 @@ export interface ExchangeDataHealth {
   updatesPerSec: number;
   /** Values rejected by validation since start. */
   invalid: number;
-  /** Typical delay between the exchange's event time and our receive time. */
+  /**
+   * Delay between the exchange's event time and our receive time: median over the last 60 s of
+   * WebSocket messages that carry an event time (at most one sample per 50 ms). Includes the
+   * local clock offset (see `clockOffsetMs` in the exchange health). Null without samples.
+   */
   latencyMs: number | null;
+  /** 95th percentile of the same samples. */
+  latencyP95Ms: number | null;
+  /** Number of samples behind the median and p95. */
+  latencySamples: number;
   lastUpdateAt: number | null;
 }
 

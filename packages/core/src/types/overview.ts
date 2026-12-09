@@ -110,6 +110,11 @@ export interface PerpSummary {
   /** Exchanges included in `openInterestUsd`. */
   oiVenues: ExchangeId[];
   /**
+   * Exchanges with open interest that is left out of the sum because it is not confirmed to count
+   * one side (`OI_SIDES_UNCONFIRMED`).
+   */
+  oiExcludedVenues: ExchangeId[];
+  /**
    * Change of open interest in asset units against the minute snapshot nearest 24 h ago,
    * summed over the exchanges that have both values. Null while that history is missing.
    */

@@ -1,0 +1,594 @@
+{
+  "recordedAt": "2026-12-09T16:04:29.093Z",
+  "symbols": [
+    "ETH_USDT",
+    "SOL_USDT",
+    "XRP_USDT",
+    "PEPE_USDT",
+    "TRX_USDT"
+  ],
+  "contracts": [
+    {
+      "name": "ETH_USDT",
+      "quanto_multiplier": "0.01",
+      "order_size_min": "0.1",
+      "enable_decimal": true
+    },
+    {
+      "name": "PEPE_USDT",
+      "quanto_multiplier": "10000000",
+      "order_size_min": "0.1",
+      "enable_decimal": true
+    },
+    {
+      "name": "SOL_USDT",
+      "quanto_multiplier": "1",
+      "order_size_min": "0.1",
+      "enable_decimal": true
+    },
+    {
+      "name": "TRX_USDT",
+      "quanto_multiplier": "100",
+      "order_size_min": "0.1",
+      "enable_decimal": true
+    },
+    {
+      "name": "XRP_USDT",
+      "quanto_multiplier": "10",
+      "order_size_min": "0.1",
+      "enable_decimal": true
+    }
+  ],
+  "withHeader": {
+    "messages": {
+      "futures.book_ticker": [
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229558,
+          "channel": "futures.book_ticker",
+          "event": "update",
+          "result": {
+            "t": 1796832229556,
+            "u": 119659409399,
+            "s": "ETH_USDT",
+            "b": "1524.59",
+            "B": "4923.6",
+            "a": "1524.6",
+            "A": "7617.9"
+          }
+        },
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229568,
+          "channel": "futures.book_ticker",
+          "event": "update",
+          "result": {
+            "t": 1796832229564,
+            "u": 45342384310,
+            "s": "SOL_USDT",
+            "b": "62.68",
+            "B": "28.7",
+            "a": "62.69",
+            "A": "63.4"
+          }
+        },
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229569,
+          "channel": "futures.book_ticker",
+          "event": "update",
+          "result": {
+            "t": 1796832229564,
+            "u": 119659409432,
+            "s": "ETH_USDT",
+            "b": "1524.59",
+            "B": "5659.6",
+            "a": "1524.6",
+            "A": "8392.9"
+          }
+        },
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229579,
+          "channel": "futures.book_ticker",
+          "event": "update",
+          "result": {
+            "t": 1796832229575,
+            "u": 119659409455,
+            "s": "ETH_USDT",
+            "b": "1524.59",
+            "B": "7312",
+            "a": "1524.6",
+            "A": "7617.9"
+          }
+        }
+      ],
+      "futures.trades": [
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229756,
+          "channel": "futures.trades",
+          "event": "update",
+          "result": [
+            {
+              "id": 1021849749,
+              "size": "96.3",
+              "create_time": 1796832229,
+              "create_time_ms": 1796832229755,
+              "price": "1524.6",
+              "contract": "ETH_USDT"
+            }
+          ]
+        },
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229759,
+          "channel": "futures.trades",
+          "event": "update",
+          "result": [
+            {
+              "id": 1021849750,
+              "size": "237.7",
+              "create_time": 1796832229,
+              "create_time_ms": 1796832229755,
+              "price": "1524.6",
+              "contract": "ETH_USDT"
+            }
+          ]
+        },
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229980,
+          "channel": "futures.trades",
+          "event": "update",
+          "result": [
+            {
+              "id": 1021849751,
+              "size": "-13.1",
+              "create_time": 1796832229,
+              "create_time_ms": 1796832229980,
+              "price": "1524.59",
+              "contract": "ETH_USDT"
+            }
+          ]
+        },
+        {
+          "time": 1796832230,
+          "time_ms": 1796832230006,
+          "channel": "futures.trades",
+          "event": "update",
+          "result": [
+            {
+              "id": 1021849752,
+              "size": "498.3",
+              "create_time": 1796832230,
+              "create_time_ms": 1796832230005,
+              "price": "1524.6",
+              "contract": "ETH_USDT"
+            }
+          ]
+        }
+      ],
+      "futures.tickers": [
+        {
+          "time": 1796832230,
+          "time_ms": 1796832230085,
+          "channel": "futures.tickers",
+          "event": "update",
+          "result": [
+            {
+              "contract": "ETH_USDT",
+              "last": "1524.64",
+              "change_percentage": "8.2895",
+              "total_size": "75989572.6",
+              "volume_24h": "213145853.6",
+              "volume_24h_base": "2131458.536",
+              "volume_24h_quote": "3249706942",
+              "volume_24h_settle": "3249706942",
+              "mark_price": "1524.61",
+              "funding_rate": "0.0000972",
+              "funding_rate_indicative": "0.0000972",
+              "funding_interval": 28800,
+              "funding_offset": 0,
+              "funding_next_apply": 1796860800,
+              "index_price": "1525.27",
+              "quanto_base_rate": "",
+              "low_24h": "1401.52",
+              "high_24h": "1541.15",
+              "price_type": "last",
+              "change_from": "24h",
+              "change_price": "116.71",
+              "t": 1796832230040
+            }
+          ]
+        },
+        {
+          "time": 1796832231,
+          "time_ms": 1796832231134,
+          "channel": "futures.tickers",
+          "event": "update",
+          "result": [
+            {
+              "contract": "ETH_USDT",
+              "last": "1524.61",
+              "change_percentage": "8.2873",
+              "total_size": "76005074.8",
+              "volume_24h": "213161355.8",
+              "volume_24h_base": "2131613.558",
+              "volume_24h_quote": "3249879346",
+              "volume_24h_settle": "3249879346",
+              "mark_price": "1524.61",
+              "funding_rate": "0.0000972",
+              "funding_rate_indicative": "0.0000972",
+              "funding_interval": 28800,
+              "funding_offset": 0,
+              "funding_next_apply": 1796860800,
+              "index_price": "1525.27",
+              "quanto_base_rate": "",
+              "low_24h": "1401.52",
+              "high_24h": "1541.15",
+              "price_type": "last",
+              "change_from": "24h",
+              "change_price": "116.68",
+              "t": 1796832230526
+            }
+          ]
+        },
+        {
+          "time": 1796832232,
+          "time_ms": 1796832232226,
+          "channel": "futures.tickers",
+          "event": "update",
+          "result": [
+            {
+              "contract": "SOL_USDT",
+              "last": "62.69",
+              "change_percentage": "6.7791",
+              "total_size": "7449362.2",
+              "volume_24h": "5324961.2",
+              "volume_24h_base": "5324961.2",
+              "volume_24h_quote": "333821816",
+              "volume_24h_settle": "333821816",
+              "mark_price": "62.68",
+              "funding_rate": "-0.0002971",
+              "funding_rate_indicative": "-0.0002971",
+              "funding_interval": 28800,
+              "funding_offset": 0,
+              "funding_next_apply": 1796860800,
+              "index_price": "62.72",
+              "quanto_base_rate": "",
+              "low_24h": "58.58",
+              "high_24h": "63.22",
+              "price_type": "last",
+              "change_from": "24h",
+              "change_price": "3.98",
+              "t": 1796832231544
+            }
+          ]
+        },
+        {
+          "time": 1796832232,
+          "time_ms": 1796832232419,
+          "channel": "futures.tickers",
+          "event": "update",
+          "result": [
+            {
+              "contract": "ETH_USDT",
+              "last": "1524.74",
+              "change_percentage": "8.2966",
+              "total_size": "76008231.4",
+              "volume_24h": "213164512.4",
+              "volume_24h_base": "2131645.124",
+              "volume_24h_quote": "3250204586",
+              "volume_24h_settle": "3250204586",
+              "mark_price": "1524.74",
+              "funding_rate": "0.0000972",
+              "funding_rate_indicative": "0.0000972",
+              "funding_interval": 28800,
+              "funding_offset": 0,
+              "funding_next_apply": 1796860800,
+              "index_price": "1525.27",
+              "quanto_base_rate": "",
+              "low_24h": "1401.52",
+              "high_24h": "1541.15",
+              "price_type": "last",
+              "change_from": "24h",
+              "change_price": "116.81",
+              "t": 1796832232057
+            }
+          ]
+        }
+      ]
+    },
+    "counts": {
+      "futures.book_ticker": {
+        "messages": 4169,
+        "fractional": 4122
+      },
+      "futures.trades": {
+        "messages": 875,
+        "fractional": 495
+      },
+      "futures.tickers": {
+        "messages": 87,
+        "fractional": 78
+      }
+    }
+  },
+  "withoutHeader": {
+    "messages": {
+      "futures.book_ticker": [
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229574,
+          "channel": "futures.book_ticker",
+          "event": "update",
+          "result": {
+            "t": 1796832229564,
+            "u": 45342384310,
+            "s": "SOL_USDT",
+            "b": "62.68",
+            "B": 28,
+            "a": "62.69",
+            "A": 63
+          }
+        },
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229574,
+          "channel": "futures.book_ticker",
+          "event": "update",
+          "result": {
+            "t": 1796832229572,
+            "u": 119659409442,
+            "s": "ETH_USDT",
+            "b": "1524.59",
+            "B": 7312,
+            "a": "1524.6",
+            "A": 8392
+          }
+        },
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229584,
+          "channel": "futures.book_ticker",
+          "event": "update",
+          "result": {
+            "t": 1796832229575,
+            "u": 119659409455,
+            "s": "ETH_USDT",
+            "b": "1524.59",
+            "B": 7312,
+            "a": "1524.6",
+            "A": 7617
+          }
+        },
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229594,
+          "channel": "futures.book_ticker",
+          "event": "update",
+          "result": {
+            "t": 1796832229591,
+            "u": 119659409466,
+            "s": "ETH_USDT",
+            "b": "1524.59",
+            "B": 8087,
+            "a": "1524.6",
+            "A": 6362
+          }
+        }
+      ],
+      "futures.trades": [
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229756,
+          "channel": "futures.trades",
+          "event": "update",
+          "result": [
+            {
+              "id": 1021849749,
+              "size": 96,
+              "create_time": 1796832229,
+              "create_time_ms": 1796832229755,
+              "price": "1524.6",
+              "contract": "ETH_USDT"
+            }
+          ]
+        },
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229759,
+          "channel": "futures.trades",
+          "event": "update",
+          "result": [
+            {
+              "id": 1021849750,
+              "size": 237,
+              "create_time": 1796832229,
+              "create_time_ms": 1796832229755,
+              "price": "1524.6",
+              "contract": "ETH_USDT"
+            }
+          ]
+        },
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229980,
+          "channel": "futures.trades",
+          "event": "update",
+          "result": [
+            {
+              "id": 1021849751,
+              "size": -13,
+              "create_time": 1796832229,
+              "create_time_ms": 1796832229980,
+              "price": "1524.59",
+              "contract": "ETH_USDT"
+            }
+          ]
+        },
+        {
+          "time": 1796832230,
+          "time_ms": 1796832230005,
+          "channel": "futures.trades",
+          "event": "update",
+          "result": [
+            {
+              "id": 1021849752,
+              "size": 498,
+              "create_time": 1796832230,
+              "create_time_ms": 1796832230005,
+              "price": "1524.6",
+              "contract": "ETH_USDT"
+            }
+          ]
+        }
+      ],
+      "futures.tickers": [
+        {
+          "time": 1796832229,
+          "time_ms": 1796832229853,
+          "channel": "futures.tickers",
+          "event": "update",
+          "result": [
+            {
+              "contract": "ETH_USDT",
+              "last": "1524.60",
+              "change_percentage": "8.2820",
+              "total_size": "75960310.8",
+              "volume_24h": "213117671.8",
+              "volume_24h_base": "2131176.718",
+              "volume_24h_quote": "3249192024",
+              "volume_24h_settle": "3249192024",
+              "mark_price": "1524.61",
+              "funding_rate": "0.0000972",
+              "funding_rate_indicative": "0.0000972",
+              "funding_interval": 28800,
+              "funding_offset": 0,
+              "funding_next_apply": 1796860800,
+              "index_price": "1525.27",
+              "quanto_base_rate": "",
+              "low_24h": "1401.52",
+              "high_24h": "1541.15",
+              "price_type": "last",
+              "change_from": "24h",
+              "change_price": "116.61",
+              "t": 1796832229755
+            }
+          ]
+        },
+        {
+          "time": 1796832230,
+          "time_ms": 1796832230869,
+          "channel": "futures.tickers",
+          "event": "update",
+          "result": [
+            {
+              "contract": "ETH_USDT",
+              "last": "1524.61",
+              "change_percentage": "8.2827",
+              "total_size": "76003994.8",
+              "volume_24h": "213161355.8",
+              "volume_24h_base": "2131613.558",
+              "volume_24h_quote": "3249879346",
+              "volume_24h_settle": "3249879346",
+              "mark_price": "1524.61",
+              "funding_rate": "0.0000972",
+              "funding_rate_indicative": "0.0000972",
+              "funding_interval": 28800,
+              "funding_offset": 0,
+              "funding_next_apply": 1796860800,
+              "index_price": "1525.27",
+              "quanto_base_rate": "",
+              "low_24h": "1401.52",
+              "high_24h": "1541.15",
+              "price_type": "last",
+              "change_from": "24h",
+              "change_price": "116.62",
+              "t": 1796832230526
+            }
+          ]
+        },
+        {
+          "time": 1796832231,
+          "time_ms": 1796832231869,
+          "channel": "futures.tickers",
+          "event": "update",
+          "result": [
+            {
+              "contract": "ETH_USDT",
+              "last": "1524.74",
+              "change_percentage": "8.2920",
+              "total_size": "76007146.8",
+              "volume_24h": "213164507.8",
+              "volume_24h_base": "2131645.078",
+              "volume_24h_quote": "3250204516",
+              "volume_24h_settle": "3250204516",
+              "mark_price": "1524.74",
+              "funding_rate": "0.0000972",
+              "funding_rate_indicative": "0.0000972",
+              "funding_interval": 28800,
+              "funding_offset": 0,
+              "funding_next_apply": 1796860800,
+              "index_price": "1525.27",
+              "quanto_base_rate": "",
+              "low_24h": "1401.52",
+              "high_24h": "1541.15",
+              "price_type": "last",
+              "change_from": "24h",
+              "change_price": "116.75",
+              "t": 1796832231482
+            }
+          ]
+        },
+        {
+          "time": 1796832231,
+          "time_ms": 1796832231928,
+          "channel": "futures.tickers",
+          "event": "update",
+          "result": [
+            {
+              "contract": "SOL_USDT",
+              "last": "62.69",
+              "change_percentage": "6.7791",
+              "total_size": "7448093.4",
+              "volume_24h": "5323742.4",
+              "volume_24h_base": "5323742.4",
+              "volume_24h_quote": "333745410",
+              "volume_24h_settle": "333745410",
+              "mark_price": "62.68",
+              "funding_rate": "-0.0002971",
+              "funding_rate_indicative": "-0.0002971",
+              "funding_interval": 28800,
+              "funding_offset": 0,
+              "funding_next_apply": 1796860800,
+              "index_price": "62.72",
+              "quanto_base_rate": "",
+              "low_24h": "58.58",
+              "high_24h": "63.22",
+              "price_type": "last",
+              "change_from": "24h",
+              "change_price": "3.98",
+              "t": 1796832231544
+            }
+          ]
+        }
+      ]
+    },
+    "counts": {
+      "futures.book_ticker": {
+        "messages": 4139,
+        "fractional": 0
+      },
+      "futures.trades": {
+        "messages": 874,
+        "fractional": 0
+      },
+      "futures.tickers": {
+        "messages": 90,
+        "fractional": 83
+      }
+    }
+  }
+}

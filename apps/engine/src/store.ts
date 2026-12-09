@@ -11,6 +11,7 @@ function columns(s: SignalDto) {
     lastSeenAt: new Date(s.lastSeenAt),
     resolvedAt: s.resolvedAt === null ? null : new Date(s.resolvedAt),
     updates: s.updates,
+    reopens: s.reopens,
     data: s.data as Prisma.InputJsonValue,
     telegramState: s.telegram.state,
     telegramMessageId: s.telegram.messageId,

@@ -39,6 +39,7 @@ The project is the "Crypto Market Intelligence Platform" from `prompt.md`:
 | +     | View-only terminal (chart, order book, trades); home Proxmox deployment guide (user request, 2026-11-20) | Done: [docs/terminal.md](docs/terminal.md), [docs/deployment-proxmox.md](docs/deployment-proxmox.md) |
 | +     | Home page: market overview (user request, 2026-11-21; content chosen by the user) | Done: [docs/home.md](docs/home.md) |
 | +     | Liquidations page: reported liquidations, estimated heatmap and level map (user request, 2026-11-22, "like Coinglass") | Done: [docs/liquidations.md](docs/liquidations.md) |
+| 7     | Improvements (implementation prompt 2026-12-09): noise reduction, outcome tracking, bot accuracy, new data and bots; phases 0–4 | Phase 0 done on the dev PC, uncommitted on branch `stage-7/phase-0-foundation`: [docs/stage-7-improvements.md](docs/stage-7-improvements.md). Phase 1 next |
 
 ## 3. Architecture (as built)
 
@@ -291,6 +292,13 @@ tools/verify-live.ts, tools/soak.ts   read-only live verification and soak monit
 | Hand-written parsers on the hot path; zod only for config, settings and REST                                                                         | About 2,500 updates/s.                                                                                                                                        |
 | Signals are processed per evaluation, with deduplication by `key`                                                                                    | One open signal per key; cooldown reopens the same message.                                                                                                   |
 | Spread fees are base-tier defaults, so every spread is labelled _preliminary_                                                                        | Account fee tiers are unknown (no keys).                                                                                                                      |
+
+### Stage 7 decisions (owner, 2026-12-09)
+
+- The live system runs only on the dev PC; Phase 1 starts without waiting for the server soak.
+- Default `positionUsd` becomes $1,000 (Phase 1/2).
+- Claude does not commit; one branch per phase, committed by the owner.
+- Bitget `holdingAmount` counts both sides (live evidence) and is now halved; stored Bitget snapshots were halved by a migration. BingX OI is USDT notional (confirmed), sides unknown: left out of cross-exchange OI sums.
 
 ## 9. Known bugs, issues and limitations
 

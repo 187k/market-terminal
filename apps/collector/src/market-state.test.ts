@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExchangeCapabilities, MarketUpdate } from '@mip/core';
-import { MarketState, validate } from './market-state.js';
+import { LATENCY_WINDOW_MS, MarketState, validate } from './market-state.js';
 
 const CHANGE = { source: 'ws', refresh: 'change', maxAgeMs: 60_000 } as const;
 const caps: ExchangeCapabilities = {
@@ -223,7 +223,45 @@ describe('MarketState', () => {
       fresh: 1,
       invalid: 0,
       latencyMs: 40,
+      latencyP95Ms: 40,
+      latencySamples: 1,
       lastUpdateAt: t.now,
+    });
+  });
+});
+
+describe('MarketState latency window', () => {
+  it('reports the rolling median and p95 of the exchange delay', () => {
+    const t = setup();
+    // 100 samples 100 ms apart: delays 1..100 ms (MEXC-style lag would show the same way).
+    for (let d = 1; d <= 100; d++) {
+      t.tick(100);
+      t.apply({ mark: 100 }, { exchangeTs: t.now - d });
+    }
+    const h = t.state.dataHealth('bybit')!;
+    expect(h.latencySamples).toBe(100);
+    expect(h.latencyMs).toBe(51); // 50.5 rounded
+    expect(h.latencyP95Ms).toBe(95); // 95.05 rounded
+  });
+
+  it('keeps at most one sample per 50 ms and ignores messages without an event time', () => {
+    const t = setup();
+    t.apply({ mark: 100 }, { exchangeTs: t.now - 10 });
+    t.apply({ mark: 100 }, { exchangeTs: t.now - 5000 }); // same instant: dropped
+    t.tick(10);
+    t.apply({ mark: 100 }, { exchangeTs: t.now - 5000 }); // 10 ms later: dropped
+    t.apply({ mark: 100 }); // REST / no event time
+    expect(t.state.dataHealth('bybit')).toMatchObject({ latencyMs: 10, latencySamples: 1 });
+  });
+
+  it('forgets samples older than the window', () => {
+    const t = setup();
+    t.apply({ mark: 100 }, { exchangeTs: t.now - 2400 });
+    t.tick(LATENCY_WINDOW_MS + 1);
+    expect(t.state.dataHealth('bybit')).toMatchObject({
+      latencyMs: null,
+      latencyP95Ms: null,
+      latencySamples: 0,
     });
   });
 });

@@ -92,7 +92,9 @@ const rows = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 /**
  * Public candle endpoints (documented; payloads recorded 2026-11-20 in `fixtures/`). Volume is
  * converted to base units: MEXC and Gate report contracts. BingX's v3 `volume` unit is not
- * stated in its docs; it matches base units in the recorded data [?].
+ * stated in its docs; it matches base units for BTC, but on 2026-12-09 ETHFI showed ~100 per
+ * minute against a 24 h ticker volume of 22 M (≈ 15 k per minute), so it is not base units for
+ * every symbol [O].
  */
 const ENDPOINTS: Readonly<Record<ExchangeId, KlineEndpoint>> = {
   bybit: {
@@ -225,7 +227,7 @@ const ENDPOINTS: Readonly<Record<ExchangeId, KlineEndpoint>> = {
 /** Caveats about an exchange's candles, shown under the terminal chart. */
 export const KLINE_NOTES: Readonly<Partial<Record<ExchangeId, readonly string[]>>> = {
   bingx: [
-    'BingX does not document the unit of candle volume; it is shown as base units because it matches them in recorded data.',
+    'BingX does not document the unit of candle volume. It matches base units for BTC, but for smaller coins it is far below the 24 h volume (checked 2026-12-09), so treat the volume bars as unreliable.',
   ],
 };
 

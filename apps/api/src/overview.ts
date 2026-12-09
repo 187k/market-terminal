@@ -11,6 +11,7 @@ import {
 import { median, perpAggregate, sampleAt, type PerpLeg, type Sample } from '@mip/analytics';
 import {
   EXCHANGE_IDS,
+  OI_SIDES_UNCONFIRMED,
   type ExchangeId,
   type ExchangeMarketSnapshot,
   type Field,
@@ -145,6 +146,7 @@ export function buildPerpOverview(
         openInterestBefore: baseline.oi.get(key) ?? null,
         multiplier: multipliers.get(key) ?? null,
         turnover24h: fresh(f.turnover24h),
+        oiOneSide: !OI_SIDES_UNCONFIRMED.includes(inst.exchange),
       };
       if (
         leg.mark !== null ||
@@ -169,6 +171,7 @@ export function buildPerpOverview(
         : null,
       openInterestUsd: agg.openInterestUsd,
       oiVenues: EXCHANGE_IDS.filter((ex) => agg.oiKeys.includes(ex)),
+      oiExcludedVenues: EXCHANGE_IDS.filter((ex) => agg.oiExcludedKeys.includes(ex)),
       oiChange24hPct: agg.oiChangePct,
       turnover24hUsd: agg.turnover24h,
     });

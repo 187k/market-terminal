@@ -36,6 +36,7 @@ import {
   type UniverseInfo,
 } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
+import { ClockProbe } from './clock.js';
 import { ConnectionEventWriter } from './event-writer.js';
 import { instrumentRefs, LiquidationRecorder } from './liquidations.js';
 import { MarketState } from './market-state.js';
@@ -46,6 +47,8 @@ import { TradeForwarder } from './trades.js';
 import { UniverseService } from './universe/service.js';
 
 const PUBLISH_MS = 1_000;
+/** Clock offset to Bybit server time is measured this often (one light public request). */
+const CLOCK_PROBE_MS = 60_000;
 
 /** Read-only keys from the environment; an exchange gets credentials only when key and secret are both set. */
 function credentialsFromEnv(env: CollectorEnv): Partial<Record<ExchangeId, Credentials>> {
@@ -187,6 +190,11 @@ async function main(): Promise<void> {
     void publishConnectionEvent(redis, event).catch(() => undefined);
   });
 
+  // Clock offset to Bybit server time, shown on Bybit's health row (Stage 7, task 0.2).
+  const clock = startable.includes('bybit') ? new ClockProbe(logger) : null;
+  const probeClock = () => void clock?.probe();
+  let clockTimer: NodeJS.Timeout | undefined;
+
   const publish = async () => {
     const now = Date.now();
     const exchanges = state.exchanges().filter((ex) => state.tracked(ex).length > 0);
@@ -194,7 +202,11 @@ async function main(): Promise<void> {
       redis,
       exchanges.map((ex) => state.snapshot(ex, now)),
     );
-    const health = supervisor.health().map((h) => ({ ...h, data: state.dataHealth(h.exchange, now) }));
+    const health = supervisor.health().map((h) => ({
+      ...h,
+      data: state.dataHealth(h.exchange, now),
+      ...(clock && h.exchange === clock.reference ? { clock: clock.health() } : {}),
+    }));
     liquidations?.sample(health, now);
     await writeExchangeHealth(redis, health);
     // Remember bans / rate-limit pauses so a restarted collector keeps honouring them.
@@ -264,6 +276,7 @@ async function main(): Promise<void> {
     await liquidations?.close();
     clearInterval(publishTimer);
     clearInterval(refreshTimer);
+    clearInterval(clockTimer);
     universe.stop();
     await supervisor.stop();
     await events.close();
@@ -290,6 +303,9 @@ async function main(): Promise<void> {
       'exchange paused us before the restart; holding its REST requests until then',
     );
   }
+  // After the persisted bans are applied, so the first probe honours them.
+  probeClock();
+  clockTimer = setInterval(probeClock, CLOCK_PROBE_MS);
   await publish();
   overview.start();
   await supervisor.start();

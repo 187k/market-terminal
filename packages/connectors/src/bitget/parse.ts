@@ -54,7 +54,12 @@ export function toInstrument(c: BitgetContract): InstrumentInfo {
 
 /**
  * Ticker: REST `/market/tickers` row or WS `ticker` channel item (same field names).
- * `holdingAmount` is open interest in base coin.
+ *
+ * `holdingAmount` is open interest in base coin counting **both sides** (long + short) [L]:
+ * on 2026-12-09 its one-minute and five-minute changes reached exactly 2.0× the traded volume
+ * of the same window on many symbols (one-sided OI cannot exceed 1×; Bybit's documented
+ * one-sided figure stayed below 1×), and its OI/turnover ratio was twice Bybit's. Halved here
+ * so it is one side like every other exchange (docs/stage-7-improvements.md, task 0.5).
  */
 export function parseTicker(t: Record<string, unknown>): Partial<Record<MarketField, number>> {
   return putNumbers<MarketField>({}, [
@@ -65,11 +70,17 @@ export function parseTicker(t: Record<string, unknown>): Partial<Record<MarketFi
     ['ask', t.askPr],
     ['bidSize', t.bidSz],
     ['askSize', t.askSz],
-    ['openInterest', t.holdingAmount],
+    ['openInterest', halve(t.holdingAmount)],
     ['fundingRate', t.fundingRate],
     ['nextFundingTime', t.nextFundingTime],
     ['turnover24h', t.quoteVolume],
   ]);
+}
+
+/** Half of a numeric value (string or number); undefined when it is not a finite number. */
+function halve(raw: unknown): number | undefined {
+  const n = num(raw);
+  return n === undefined ? undefined : n / 2;
 }
 
 /** `/market/current-fund-rate` row: funding interval (hours) and next settlement. */

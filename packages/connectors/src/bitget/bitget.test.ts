@@ -50,7 +50,7 @@ describe('Bitget normalisation (recorded payloads)', () => {
       ask: Number(btc.askPr),
       bidSize: Number(btc.bidSz),
       askSize: Number(btc.askSz),
-      openInterest: Number(btc.holdingAmount),
+      openInterest: Number(btc.holdingAmount) / 2, // both sides → one side
       fundingRate: Number(btc.fundingRate),
       turnover24h: Number(btc.quoteVolume),
     });

@@ -30,3 +30,17 @@ export function coefficientOfVariation(values: readonly number[]): number | null
   if (m === null || sd === null || m === 0) return null;
   return sd / Math.abs(m);
 }
+
+/**
+ * The q-quantile (0 ≤ q ≤ 1) with linear interpolation between closest ranks (the usual
+ * "type 7" definition: q = 0.5 is the median, q = 0.95 the 95th percentile). Null when empty
+ * or q is out of range.
+ */
+export function quantile(values: readonly number[], q: number): number | null {
+  if (values.length === 0 || !(q >= 0 && q <= 1)) return null;
+  const s = [...values].sort((a, b) => a - b);
+  const pos = (s.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return s[lo]! + (s[hi]! - s[lo]!) * (pos - lo);
+}

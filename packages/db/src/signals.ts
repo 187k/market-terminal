@@ -19,6 +19,7 @@ export function signalRowToDto(r: Signal): SignalDto {
     lastSeenAt: r.lastSeenAt.getTime(),
     resolvedAt: r.resolvedAt?.getTime() ?? null,
     updates: r.updates,
+    reopens: r.reopens,
     data: (r.data ?? {}) as Record<string, unknown>,
     telegram: {
       state: r.telegramState as TelegramState,

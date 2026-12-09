@@ -99,6 +99,21 @@ sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin d
 sudo usermod -aG docker mip
 ```
 
+### Time sync (chrony)
+
+Latency figures, the spread scanner's quote-age checks and the outcome tracker compare exchange timestamps with this machine's clock, so keep it within a few milliseconds. Debian's default `systemd-timesyncd` steps the clock coarsely; `chrony` slews it continuously and is the better choice here:
+
+```bash
+sudo apt install -y chrony          # replaces systemd-timesyncd
+sudo systemctl enable --now chrony
+chronyc tracking                    # "System time" should be well under 0.005 seconds
+chronyc sources -v                  # at least one source marked '*'
+```
+
+If the VM drifts after host suspends, add `makestep 1 -1` to `/etc/chrony/chrony.conf` and `sudo systemctl restart chrony`. Inside a VM, also keep the Proxmox host itself synchronised (it runs chrony by default).
+
+Check it in the dashboard: **Exchange connections** shows "Clock: this server is N ms behind/ahead of Bybit", measured once a minute from Bybit's public server-time endpoint (accurate to ± half the round trip). The target is under 50 ms; above that the line turns amber.
+
 Log out and in again so the `docker` group applies, then check `docker compose version` (2.24 or later is needed).
 
 Note: Docker publishes container ports past `ufw`. That is why every port in this project's compose files is bound to `127.0.0.1` unless you change it on purpose (§6.2).
