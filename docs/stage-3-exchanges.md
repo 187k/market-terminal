@@ -105,6 +105,14 @@ Non-crypto contracts that slip through a filter (MEXC) cannot enter the universe
 ## 7. Live findings on this development machine
 
 - **Network:** outbound traffic goes through Cloudflare WARP (`warp=on`, Singapore exit). Binance had banned two WARP exit IPs with HTTP 418 (about 3.4 h) because of other users' traffic; our own requests were a few hundred weight. MEXC refuses `contract.mexc.com` (REST 403 "Access Denied", WS 403) from these exits; `api.mexc.com` (REST) and `contract.mexc.co` (WS, not documented as an API host) work. A server with its own IP will not have these problems. `MEXC_REST_URL` / `MEXC_WS_URL` exist only for such networks.
+```bash
+warp-cli tunnel host add contract.mexc.com
+warp-cli tunnel host add api.mexc.com
+warp-cli tunnel host list
+
+curl.exe -s -o NUL -w "%{http_code}`n" https://api.mexc.com/api/v1/contract/ping
+curl.exe -s -o NUL -w "%{http_code}`n" https://contract.mexc.com/api/v1/contract/ping
+```
 - **Bans are respected, also across restarts:** REST limiters are shared per exchange across connector restarts; after a ban the supervisor waits for the exchange's Retry-After before trying again; and the ban end is stored in Redis (`mip:pause:<exchange>`), so a restarted collector sends nothing until it has passed. This last part was added after the soak: Binance extended a WARP ban from 81 minutes to about 5.7 hours after several process restarts each sent one request into the active ban.
 - **Clock:** this PC's clock is ~0.25 s behind the exchanges (measured against Bybit server time). Freshness uses local receive times only, so validity is unaffected; the dashboard's "Delay" column includes the offset. Enable time synchronisation on the server.
 - **Recovery:** `npm run test:live` cut every connection of every exchange; all reconnected, re-subscribed and delivered every promised field again within 0.8–2.9 s. The collector also recovered on its own from two sleep/wake cycles of this PC.
