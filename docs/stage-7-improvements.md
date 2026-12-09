@@ -2,13 +2,13 @@
 
 Stage 7 follows the implementation prompt of 2026-12-09 ("Market Terminal — Implementation Prompt"). Its goals: cut signal noise, measure whether signals work, make the five bots find real inefficiencies, and add free data sources and bots. Work goes phase by phase (0 → 4); this file has one section per phase.
 
-Owner answers that shape the work (2026-12-09): the live system runs only on the development PC for now (no server yet), so Phase 1 starts without waiting for the 24 h server soak; the default position size becomes $1,000; Claude does not commit (the owner commits). Git: one branch `stage-7` for all phases (owner, 2026-12-10), replacing the prompt's per-phase branches.
+Owner answers that shape the work (2026-12-09): the live system runs only on the development PC for now (no server yet), so Phase 1 starts without waiting for the 24 h server soak; the default position size becomes $1,000; Claude does not commit (the owner commits). Git: one branch for all phases (owner, 2026-12-10), replacing the prompt's per-phase branches; it is `stage-7/main` (local and on origin).
 
 Evidence tags as elsewhere: [L] live, [D] documented, [O] observed but undocumented, [?] unverified.
 
 ## Phase 0 — Foundation
 
-Committed by the owner as `58b3a2f` (now on `stage-7`).
+Committed by the owner as `58b3a2f` (now on `stage-7/main`).
 
 ### Already in place before Stage 7 (not redone)
 
@@ -153,7 +153,7 @@ Tests: `signals.test.ts` (flapping ±10 % around the threshold for an hour gives
 
 ### 1B Outcome tracking and Performance
 
-Branch: all Stage 7 work is on the single branch `stage-7` from 2026-12-10 (owner decision; the per-phase branches were folded into it).
+Branch: all Stage 7 work is on the single branch `stage-7/main` from 2026-12-10 (owner decision; the per-phase branches were folded into it). Committed by the owner as `2158a84`.
 
 **What is recorded** (engine, `apps/engine/src/outcomes.ts`; migration `20261210090000_signal_outcomes`):
 
@@ -213,3 +213,116 @@ Tests:
 - The API's aggregation (`createPerformanceSource`, run read-only against the live database) matched direct SQL averages: OI 1m mean move −0.147 % over 5 signals. Signals opened before the deploy count as untracked (OI over 24 h: 52 signals, 5 tracked).
 - No Spread signal opened during the check, so **paper trading is not yet seen live**; it is covered by tests.
 - **Not checked in the browser:** the Performance tab (logging in needs the dashboard password, which Claude does not use). It typechecks and shows only API values.
+
+### 1C History and storage
+
+All of 1C runs in the collector (it owns the exchange connections, the rate limiters and the tables it writes). Code: `packages/connectors/src/history/` (endpoints and parsers), `apps/collector/src/history/` (jobs). Migration `20261210100000_history_storage`. History requests go one at a time per exchange through a pacer (`pacer.ts`: Binance 0.7 s, Hyperliquid 2.5 s, MEXC 0.3 s, others 0.2 s between tasks) at low priority on the shared limiters. They fail fast during a ban, so the live connectors keep their budget.
+
+**1.12 Open-interest backfill on start.**
+
+- **What it does:** for every tracked instrument on Bybit, Binance and Gate, the collector loads the last `OI_BACKFILL_HOURS` (default 24) of the exchange's 5-minute OI history into `market_snapshots`, with the mark price at each point.
+- **Gaps only:** where the collector already stored a minute, only a NULL `openInterest` / `mark` is filled; live values are never overwritten. The last 2 minutes are skipped, because they belong to the snapshot writer.
+- **Engine reload:** when an exchange is done, the collector publishes `mip:events:history` (`CHANNELS.historyBackfilled`), and the engine re-reads that exchange's 9 h window (`SnapshotHistory.reloadExchange`).
+- **Endpoints and units [D], verified [L] 2026-12-09:**
+  - Bybit `/v5/market/open-interest`: `singleOpenInterest` (one side; `openInterest` counts both sides, as on the ticker); mark price from `/v5/market/mark-price-kline` (open of the 5-minute candle).
+  - Binance `/futures/data/openInterestHist`: `sumOpenInterest` (one side, same as `/fapi/v1/openInterest`); last 30 days only; mark price from `/fapi/v1/markPriceKlines`.
+  - Gate `/futures/usdt/contract_stats`: `open_interest` counts both sides in contracts (same as the ticker's `total_size`), so ÷ 2 × `quanto_multiplier`; `mark_price` is in the row.
+- **Live check:** backfilled points next to the collector's own rows one minute later have a median OI ratio of 1.0003 (Binance), 1.0000 (Bybit) and 1.0000 (Gate), and a mark ratio within 0.1 % (60–188 pairs per exchange).
+- **Coverage is per exchange now:** the OI scanner reports "warming up" from each exchange's own history, and its warning names the exchanges whose history is shorter than 4 h. MEXC, Hyperliquid, Bitget and BingX have no documented OI history endpoint and still warm up from own snapshots.
+- **Price change in the OI windows:** a backfilled point carries the exchange's mark price, so the price change during the window (and the OI scenario) is available for backfilled windows too.
+
+**1.13 Funding settlements** (`funding_settlements`: exchange, symbol, settlement time, rate, and the mark where the exchange reports one).
+
+- **Endpoints [D]:**
+  - Bybit `/v5/market/funding/history`
+  - Binance `/fapi/v1/fundingRate` (shares 500 requests / 5 min / IP with `fundingInfo`; paced)
+  - MEXC `/api/v1/contract/funding_rate/history`
+  - Hyperliquid `fundingHistory` (hourly)
+  - Bitget `/api/v2/mix/market/history-fund-rate`
+  - BingX `/openApi/swap/v2/quote/fundingRate`
+  - Gate `/futures/usdt/funding_rate`
+- **Timestamps:** settlement times are rounded to the second (Binance and Hyperliquid add a few milliseconds).
+- **Schedule:**
+  - An instrument with nothing stored gets `FUNDING_HISTORY_DAYS` (default 30) at once.
+  - After that, every 5 minutes each instrument is checked. A request goes out when a settlement is due since the newest stored one (live funding interval + 2 minutes), and at most every 30 minutes while the exchange has not published it yet.
+  - Steady state is one request per instrument per funding interval (≈ 300 requests per 8 h for the seven exchanges, plus Hyperliquid hourly).
+- **Retention:** `FUNDING_SETTLEMENT_RETENTION_DAYS`, default 0 = keep forever (a few thousand rows a day).
+- **Paper trades use them:** Spread paper P&L now uses the settled rates. A settlement the history does not hold yet (the collector fetches it a few minutes after it happens) is still inferred from snapshots, and the trade's note says how many were inferred. The mark comes from the exchange (Binance, BingX) or from the snapshot just before the settlement. Pure function `mergeSettlements` in `@mip/analytics`.
+- **Is the live rate the estimate for the next settlement?** (Stage 3 open question; `npm run check:funding`, read-only) [L], 2026-12-09:
+  - For each settlement, the check compares the last snapshot in the 5 minutes before it, whose next funding time is that settlement, with the settled rate. The table is below.
+  - **Answer:** yes, the live rate is the running estimate for the upcoming settlement. The sign agrees 98–100 % of the time. But the settled value moves again in the last minute on most exchanges, typically a few percent of the rate (one Gate contract differed by 28 %). It is equal on Bitget and usually on BingX.
+  - **Consequences:**
+    - Inferring settlements from snapshots is approximately right but not exact, which is why paper trades now prefer the exchange history.
+    - The Funding scanner's "settles in X" figures stay an estimate.
+  - Sample so far: one 8 h settlement per instrument (16:00 UTC, the only one with snapshots on both sides) and six hours of Hyperliquid. Re-run after a few days for a larger sample.
+
+| Exchange | Pairs | Live = settled | Same sign | Median \|live − settled\| |
+| --- | ---: | ---: | ---: | ---: |
+| Bybit | 92 | 30 % | 100 % | 0.00006 % |
+| Binance | 87 | 21 % | 99 % | 0.00009 % |
+| MEXC | 86 | 66 % | 100 % | 0.00000 % |
+| Hyperliquid | 144 | 24 % | 100 % | 0.00001 % |
+| Bitget | 91 | 100 % | 100 % | 0 |
+| BingX | 87 | 91 % | 100 % | 0.00000 % |
+| Gate | 95 | 26 % | 98 % | 0.00016 % |
+
+**1.14 One-minute candles** (`candles_1m`).
+
+- **Source: the exchanges' own candles (existing `KlineFetcher`), not candles built from the trade stream.** The stream drops trades below `TRADES_MIN_NOTIONAL_USD` (500 by default) and has gaps while a socket reconnects, so its OHLCV would be wrong. REST candles are complete and refill any gap after a restart.
+- **Schedule:** every `CANDLE_SYNC_MINUTES` (default 5), one request per instrument fetches the closed candles since the newest stored one (a candle counts as closed 10 s after its minute ends). A new instrument, or one after a long gap, gets up to `CANDLE_BACKFILL_HOURS` (default 24; up to 500 candles per request).
+- **Request budget:** about 640 requests per 5 minutes for all seven exchanges, roughly 18 a minute per exchange; Hyperliquid is paced to stay well inside its weight limit.
+- **Units:** prices per contract base unit, like the snapshots; volume in base units (MEXC and Gate contracts converted); turnover in the quote currency.
+- **Missing values:**
+  - BingX volume is stored as **NULL**: its candle volume unit is undocumented and is not base units for every symbol ([O], docs/terminal.md).
+  - Hyperliquid and BingX send no turnover, so it is NULL.
+
+**1.15 Retention and downsampling.**
+
+- **Daily partitions:**
+  - `market_snapshots` (rebuilt as a partitioned table by the migration, rows copied) and `candles_1m` are partitioned by UTC day.
+  - Partitions live in the schema `partitions`, which Prisma does not inspect, so creating and dropping them is not schema drift. Checked: `prisma migrate diff` and `migrate dev` both see no change.
+  - A DEFAULT partition catches rows outside the created days.
+  - The collector (`partitions.ts`) runs hourly and at start, before anything is written. It creates the partitions for every retained day up to 2 days ahead, and drops a day's partition once the whole day is older than the retention, so up to one extra day is kept.
+  - This replaces the hourly `DELETE` of old snapshots.
+- **Roll-up** (`rollup.ts`, hourly check, "daily job"):
+  - Each complete UTC day still fully kept in the minute tables is rolled up into `market_bars` at 5 and 60 minutes.
+  - **OHLCV** comes from the candles: first open, max high, min low, last close, summed volume and turnover.
+  - **Last values:** mark, last, OI (one side), funding rate and interval, and 24 h turnover are the last non-NULL snapshot value in the bar.
+  - `candleMinutes` and `snapshotMinutes` say how complete each bar is.
+  - A day is rolled up once after it ends, and once more after the backfill horizon (`max(OI_BACKFILL_HOURS, CANDLE_BACKFILL_HOURS)` + 1 h), because backfills may still add rows to it. Upserts make reruns safe.
+  - `rollup_days` records what is done.
+- **Retention:**
+
+| Data | Setting | Default |
+| --- | --- | --- |
+| Per-minute snapshots | `MARKET_SNAPSHOT_RETENTION_DAYS` | 7 days |
+| One-minute candles | `CANDLE_RETENTION_DAYS` | 7 days |
+| 5-minute bars | `BAR_5M_RETENTION_DAYS` | 180 days |
+| Hourly bars | `BAR_1H_RETENTION_DAYS` | 0 = forever |
+| Funding settlements | `FUNDING_SETTLEMENT_RETENTION_DAYS` | 0 = forever |
+
+- **Bars are not partitioned:** deleting one day of 5-minute bars a day (about 180 k rows) is cheap.
+
+**Names that differ from the proposal:**
+
+- One `market_bars` table with a `resolution` column (5 or 60) instead of separate 5-minute and hourly tables.
+- `candles_1m` for the minute candles.
+- Settings: `OI_BACKFILL_HOURS`, `FUNDING_HISTORY_*`, `CANDLE_*`, `BAR_*_RETENTION_DAYS`.
+
+**Tests:**
+
+- `history.test.ts` in connectors: recorded payloads of every endpoint (`node tools/record-history.mjs`), units, paging backwards and by page number, joining the mark price, failing fast during a ban.
+- `history.test.ts` in the collector: pacer; backfill cutoff, once per instrument and retry; funding due rules and sync; candle range, BingX volume and paging; partition plan; roll-up day selection.
+- `history.test.ts` in the engine: per-exchange reload and coverage.
+- `funding-history.test.ts` in analytics: merging and the live-vs-settled statistics.
+- `outcomes.test.ts`: paper funding from the settlement history.
+
+### 1C deployment and live check (dev PC, 2026-12-09)
+
+- `docker compose --profile app up -d --build` at 18:15 UTC. The `migrate` service applied `20261210100000_history_storage`; all 126,800 snapshot rows were copied into day partitions (the migration was tried first on a copy of the live database, with `prisma migrate diff` showing no drift).
+- **OI backfill:** Bybit 92 instruments (22,724 rows filled), Gate 95 (23,182), Binance 87 (21,576), no failures, done within 100 s of the start. The engine reloaded each exchange and its 4 h windows covered the full 9 h history at once. The OI scanner's warning now lists only Hyperliquid, Bitget and BingX.
+- **Funding settlements:** 30 days for every tracked instrument on all seven exchanges (about 12 k rows per 8 h exchange, 54 k on Hyperliquid) within 15 minutes.
+- **Candles:** 24 h for every tracked instrument within about 15 minutes (Hyperliquid last, paced). Candle close vs the collector's `last` one minute later: median ratio 1.00000 on every exchange, 99th percentile within 0.2 %.
+- **Roll-up:** the first run rolled 2026-12-03 … 12-08 (31 k 5-minute bars, 2.9 k hourly bars). Days that lacked candles at that time get their final pass 25 h after they end.
+- `npm run verify`: all hard checks passed.
+- **Collector resources:** during the start-up history load the collector rose to 1.3 GB (lazy garbage collection under load). It settled at about 450–470 MB and 13–16 % CPU once the load finished, with no warnings in the following 15 minutes. That is above the earlier 150–320 MB; watch it in the next soak.

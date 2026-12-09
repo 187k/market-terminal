@@ -1,0 +1,57 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1796839091626,
+  "data": [
+    {
+      "symbol": "ETHUSDT",
+      "fundingRate": "0.000013",
+      "fundingTime": "1796832000000"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "fundingRate": "-0.000015",
+      "fundingTime": "1796803200000"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "fundingRate": "0.000018",
+      "fundingTime": "1796774400000"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "fundingRate": "0.000042",
+      "fundingTime": "1796745600000"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "fundingRate": "0.000016",
+      "fundingTime": "1796716800000"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "fundingRate": "-0.000006",
+      "fundingTime": "1796688000000"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "fundingRate": "-0.000022",
+      "fundingTime": "1796659200000"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "fundingRate": "-0.00008",
+      "fundingTime": "1796630400000"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "fundingRate": "-0.000045",
+      "fundingTime": "1796601600000"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "fundingRate": "-0.000052",
+      "fundingTime": "1796572800000"
+    }
+  ]
+}

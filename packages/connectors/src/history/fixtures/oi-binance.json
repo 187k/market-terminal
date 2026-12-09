@@ -1,0 +1,86 @@
+[
+  {
+    "symbol": "ETHUSDT",
+    "sumOpenInterest": "2664561.52800000",
+    "sumOpenInterestValue": "4017146250.84336000",
+    "CMCCirculatingSupply": "122285142.23828807",
+    "timestamp": 1796835600000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "sumOpenInterest": "2664182.69500000",
+    "sumOpenInterestValue": "4024674230.02870000",
+    "CMCCirculatingSupply": "122285142.23828807",
+    "timestamp": 1796835900000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "sumOpenInterest": "2662575.90400000",
+    "sumOpenInterestValue": "4017588067.78321900",
+    "CMCCirculatingSupply": "122285142.23828807",
+    "timestamp": 1796836200000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "sumOpenInterest": "2659475.48400000",
+    "sumOpenInterestValue": "4017749397.94332000",
+    "CMCCirculatingSupply": "122285142.23828807",
+    "timestamp": 1796836500000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "sumOpenInterest": "2659117.92400000",
+    "sumOpenInterestValue": "4005402737.74196000",
+    "CMCCirculatingSupply": "122285142.23828807",
+    "timestamp": 1796836800000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "sumOpenInterest": "2659977.11500000",
+    "sumOpenInterestValue": "3998929795.37755000",
+    "CMCCirculatingSupply": "122285142.23828807",
+    "timestamp": 1796837100000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "sumOpenInterest": "2660173.61700000",
+    "sumOpenInterestValue": "3989021135.15215730",
+    "CMCCirculatingSupply": "122285142.23828807",
+    "timestamp": 1796837400000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "sumOpenInterest": "2661698.05100000",
+    "sumOpenInterestValue": "3977566544.66004940",
+    "CMCCirculatingSupply": "122285142.23828807",
+    "timestamp": 1796837700000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "sumOpenInterest": "2664019.16600000",
+    "sumOpenInterestValue": "3994917254.10962900",
+    "CMCCirculatingSupply": "122285142.23828807",
+    "timestamp": 1796838000000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "sumOpenInterest": "2662778.59400000",
+    "sumOpenInterestValue": "3996225248.69640900",
+    "CMCCirculatingSupply": "122285142.23828807",
+    "timestamp": 1796838300000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "sumOpenInterest": "2663252.09300000",
+    "sumOpenInterestValue": "3997852257.40315870",
+    "CMCCirculatingSupply": "122285142.23828807",
+    "timestamp": 1796838600000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "sumOpenInterest": "2662860.48200000",
+    "sumOpenInterestValue": "4002216076.98077200",
+    "CMCCirculatingSupply": "122285142.23828807",
+    "timestamp": 1796838900000
+  }
+]

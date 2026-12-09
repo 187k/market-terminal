@@ -130,9 +130,16 @@ export class PrismaPaperStore implements PaperStore {
   }
 }
 
-/** Per-minute snapshots of one instrument from PostgreSQL. */
+/** Snapshots and settled funding rates of one instrument from PostgreSQL. */
 export function prismaFundingHistory(prisma: PrismaClient): FundingHistory {
   return {
+    async settlements(exchange, symbol, from, to) {
+      const rows = await prisma.fundingSettlement.findMany({
+        where: { exchange, symbol, ts: { gt: new Date(from), lte: new Date(to) } },
+        orderBy: { ts: 'asc' },
+      });
+      return rows.map((r) => ({ at: r.ts.getTime(), rate: r.rate, mark: r.mark }));
+    },
     async series(exchange, symbol, from, to): Promise<FundingPoint[]> {
       const rows = await prisma.marketSnapshot.findMany({
         where: { exchange, symbol, ts: { gte: new Date(from), lte: new Date(to) } },

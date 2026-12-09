@@ -1,0 +1,72 @@
+[
+  {
+    "symbol": "ETHUSDT",
+    "fundingTime": 1796572800001,
+    "fundingRate": "0.00000519",
+    "markPrice": "1435.92307752",
+    "rateType": "Regular"
+  },
+  {
+    "symbol": "ETHUSDT",
+    "fundingTime": 1796601600000,
+    "fundingRate": "0.00001202",
+    "markPrice": "1431.58972093",
+    "rateType": "Regular"
+  },
+  {
+    "symbol": "ETHUSDT",
+    "fundingTime": 1796630400000,
+    "fundingRate": "-0.00001317",
+    "markPrice": "1488.81793023",
+    "rateType": "Regular"
+  },
+  {
+    "symbol": "ETHUSDT",
+    "fundingTime": 1796659200002,
+    "fundingRate": "-0.00003710",
+    "markPrice": "1472.25000000",
+    "rateType": "Regular"
+  },
+  {
+    "symbol": "ETHUSDT",
+    "fundingTime": 1796688000000,
+    "fundingRate": "-0.00000550",
+    "markPrice": "1442.44724806",
+    "rateType": "Regular"
+  },
+  {
+    "symbol": "ETHUSDT",
+    "fundingTime": 1796716800000,
+    "fundingRate": "-0.00004108",
+    "markPrice": "1441.35982759",
+    "rateType": "Regular"
+  },
+  {
+    "symbol": "ETHUSDT",
+    "fundingTime": 1796745600000,
+    "fundingRate": "0.00003871",
+    "markPrice": "1411.67691473",
+    "rateType": "Regular"
+  },
+  {
+    "symbol": "ETHUSDT",
+    "fundingTime": 1796774400000,
+    "fundingRate": "0.00004644",
+    "markPrice": "1428.81093798",
+    "rateType": "Regular"
+  },
+  {
+    "symbol": "ETHUSDT",
+    "fundingTime": 1796803200000,
+    "fundingRate": "-0.00002179",
+    "markPrice": "1437.54000000",
+    "rateType": "Regular"
+  },
+  {
+    "symbol": "ETHUSDT",
+    "fundingTime": 1796832000002,
+    "fundingRate": "0.00004052",
+    "markPrice": "1526.38000000",
+    "rateType": "Regular"
+  }
+]

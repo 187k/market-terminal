@@ -76,7 +76,14 @@ export function evaluateOpenInterest(
 ): EvaluationResult {
   const candidates: Candidate[] = [];
   let evaluated = 0;
-  const coverage = history.coverageMs(now);
+  // Per exchange: Bybit, Binance and Gate are backfilled from exchange history at start, the
+  // others warm up from own snapshots.
+  const coverage = new Map<string, number>();
+  const coverageOf = (ex: string) => {
+    let c = coverage.get(ex);
+    if (c === undefined) coverage.set(ex, (c = history.coverageMs(now, ex)));
+    return c;
+  };
   for (const row of view.rows) {
     const assetCode = row.asset?.symbol ?? row.instrument?.asset ?? row.symbol;
     if (!passesCommonFilters(s, row.exchange, assetCode)) continue;
@@ -94,7 +101,13 @@ export function evaluateOpenInterest(
       const askUsd = (val(f.ask) ?? 0) * (val(f.askSize) ?? 0);
       if (Math.min(bidUsd, askUsd) < s.minTopOfBookUsd) continue;
     }
-    const windows = windowsFor(history.series(row.exchange, row.symbol), oi, mark, now, coverage);
+    const windows = windowsFor(
+      history.series(row.exchange, row.symbol),
+      oi,
+      mark,
+      now,
+      coverageOf(row.exchange),
+    );
     let best: { w: OiWindow; ratio: number; dir: 'UP' | 'DOWN' } | null = null;
     for (const w of OI_WINDOWS) {
       const r = windows[w];
@@ -142,9 +155,10 @@ export function evaluateOpenInterest(
     });
   }
   const warnings: string[] = [];
-  if (coverage < OI_WINDOW_MS['4h'])
+  const short = [...coverage].filter(([, c]) => c < OI_WINDOW_MS['4h']);
+  if (short.length > 0)
     warnings.push(
-      `OI history covers ${duration(coverage)} of 4h; windows longer than that are warming up (no exchange backfill in this version)`,
+      `OI history shorter than 4h on ${short.map(([ex, c]) => `${exchangeName(ex)} (${duration(c)})`).join(', ')}; longer windows there are warming up (exchange history is loaded at start for Bybit, Binance and Gate only)`,
     );
   if (view.staleExchanges.length > 0)
     warnings.push(`no fresh data from: ${view.staleExchanges.map(exchangeName).join(', ')}`);

@@ -110,12 +110,27 @@ async function main(): Promise<void> {
   });
 
   // Settings edited in the dashboard take effect within a second; a periodic reload is the fallback.
-  await subscriber.subscribe(CHANNELS.settingsChanged);
-  subscriber.on(
-    'message',
-    () =>
-      void settings.load().catch((err: Error) => logger.warn({ err: err.message }, 'settings reload failed')),
-  );
+  // The collector announces backfilled exchange history (OI); that exchange's window is re-read.
+  await subscriber.subscribe(CHANNELS.settingsChanged, CHANNELS.historyBackfilled);
+  subscriber.on('message', (channel: string, message: string) => {
+    if (channel === CHANNELS.historyBackfilled) {
+      void history
+        .reloadExchange(message, Date.now())
+        .then((rows) =>
+          logger.info(
+            {
+              exchange: message,
+              snapshots: rows,
+              coverageMin: Math.round(history.coverageMs(Date.now(), message) / 60_000),
+            },
+            'snapshot history reloaded after backfill',
+          ),
+        )
+        .catch((err: Error) => logger.warn({ err: err.message }, 'history reload failed'));
+      return;
+    }
+    void settings.load().catch((err: Error) => logger.warn({ err: err.message }, 'settings reload failed'));
+  });
   const reloadTimer = setInterval(() => void settings.load().catch(() => undefined), 60_000);
 
   // Resolved signals are history for the dashboard; keep SIGNAL_RETENTION_DAYS of them.

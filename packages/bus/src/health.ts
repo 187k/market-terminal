@@ -22,6 +22,11 @@ export async function readExchangeHealth(redis: Redis): Promise<StoredHealth | n
   return raw ? (JSON.parse(raw) as StoredHealth) : null;
 }
 
+/** Tells the engine that `exchange`'s snapshot history gained backfilled rows. */
+export async function publishHistoryBackfilled(redis: Redis, exchange: string): Promise<void> {
+  await redis.publish(CHANNELS.historyBackfilled, exchange);
+}
+
 export async function publishConnectionEvent(redis: Redis, event: ConnectionStateEvent): Promise<void> {
   await redis.publish(CHANNELS.connectionEvents, JSON.stringify(event));
 }

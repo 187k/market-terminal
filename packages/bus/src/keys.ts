@@ -29,4 +29,9 @@ export const CHANNELS = {
   connectionEvents: `${PREFIX}:events:connection`,
   /** Published by the API when scanner settings change; the engine reloads them. */
   settingsChanged: `${PREFIX}:events:settings`,
+  /**
+   * Published by the collector after it wrote exchange history into the per-minute snapshots
+   * (OI backfill); the message is the exchange id. The engine reloads that exchange's history.
+   */
+  historyBackfilled: `${PREFIX}:events:history`,
 } as const;

@@ -1,0 +1,82 @@
+{
+  "success": true,
+  "code": 0,
+  "data": {
+    "pageSize": 10,
+    "totalCount": 1618,
+    "totalPage": 162,
+    "currentPage": 1,
+    "resultList": [
+      {
+        "symbol": "ETH_USDT",
+        "fundingRate": 0.00004,
+        "settleTime": 1796832000000,
+        "collectCycle": 8,
+        "fundingType": 0
+      },
+      {
+        "symbol": "ETH_USDT",
+        "fundingRate": -0.000021,
+        "settleTime": 1796803200000,
+        "collectCycle": 8,
+        "fundingType": 0
+      },
+      {
+        "symbol": "ETH_USDT",
+        "fundingRate": 0.000046,
+        "settleTime": 1796774400000,
+        "collectCycle": 8,
+        "fundingType": 0
+      },
+      {
+        "symbol": "ETH_USDT",
+        "fundingRate": 0.000038,
+        "settleTime": 1796745600000,
+        "collectCycle": 8,
+        "fundingType": 0
+      },
+      {
+        "symbol": "ETH_USDT",
+        "fundingRate": -0.00004,
+        "settleTime": 1796716800000,
+        "collectCycle": 8,
+        "fundingType": 0
+      },
+      {
+        "symbol": "ETH_USDT",
+        "fundingRate": -0.000005,
+        "settleTime": 1796688000000,
+        "collectCycle": 8,
+        "fundingType": 0
+      },
+      {
+        "symbol": "ETH_USDT",
+        "fundingRate": -0.000032,
+        "settleTime": 1796659200000,
+        "collectCycle": 8,
+        "fundingType": 0
+      },
+      {
+        "symbol": "ETH_USDT",
+        "fundingRate": -0.000013,
+        "settleTime": 1796630400000,
+        "collectCycle": 8,
+        "fundingType": 0
+      },
+      {
+        "symbol": "ETH_USDT",
+        "fundingRate": 0.000012,
+        "settleTime": 1796601600000,
+        "collectCycle": 8,
+        "fundingType": 0
+      },
+      {
+        "symbol": "ETH_USDT",
+        "fundingRate": 0.000005,
+        "settleTime": 1796572800000,
+        "collectCycle": 8,
+        "fundingType": 0
+      }
+    ]
+  }
+}

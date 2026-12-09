@@ -2,6 +2,7 @@ import {
   connectRedis,
   createRedis,
   publishConnectionEvent,
+  publishHistoryBackfilled,
   readRestPauses,
   startHeartbeat,
   writeExchangeHealth,
@@ -16,6 +17,8 @@ import {
   CONNECTOR_CAPABILITIES,
   CONNECTOR_FACTORIES,
   ConnectorSupervisor,
+  HistoryFetcher,
+  KlineFetcher,
   LIQUIDATION_FEEDS,
   pauseSharedLimiter,
   type Credentials,
@@ -38,6 +41,12 @@ import {
 import { createPrismaClient } from '@mip/db';
 import { ClockProbe } from './clock.js';
 import { ConnectionEventWriter } from './event-writer.js';
+import { CandleSync, prismaCandleStore } from './history/candles.js';
+import { FundingSync, prismaFundingStore } from './history/funding-sync.js';
+import { OiBackfill, prismaOiBackfillStore } from './history/oi-backfill.js';
+import { RequestPacer, instrumentKey } from './history/pacer.js';
+import { PartitionMaintenance } from './history/partitions.js';
+import { HistoryRollup, prismaRollupStore } from './history/rollup.js';
 import { instrumentRefs, LiquidationRecorder } from './liquidations.js';
 import { MarketState } from './market-state.js';
 import { MarketOverviewPoller } from './overview.js';
@@ -47,6 +56,13 @@ import { TradeForwarder } from './trades.js';
 import { UniverseService } from './universe/service.js';
 
 const PUBLISH_MS = 1_000;
+const HOUR_MS = 3_600_000;
+/**
+ * Pause between history requests per exchange (Stage 7, Phase 1C). Binance's funding history shares
+ * a 500 requests / 5 min / IP limit with fundingInfo; Hyperliquid info requests weigh 20+ of 1,200
+ * a minute. The shared limiters enforce the hard limits; these keep headroom for the connectors.
+ */
+const HISTORY_GAPS_MS: Partial<Record<ExchangeId, number>> = { binance: 700, hyperliquid: 2_500, mexc: 300 };
 /** Clock offset to Bybit server time is measured this often (one light public request). */
 const CLOCK_PROBE_MS = 60_000;
 
@@ -101,6 +117,71 @@ async function main(): Promise<void> {
   const startable = env.EXCHANGES_ENABLED.filter((e) => CONNECTOR_FACTORIES[e]);
   for (const ex of startable) state.register(ex, CONNECTOR_CAPABILITIES[ex]!);
 
+  // History and storage (Stage 7, Phase 1C): partitions first, so no row lands in DEFAULT.
+  const partitions = new PartitionMaintenance(prisma, logger, [
+    { table: 'market_snapshots', retentionDays: env.MARKET_SNAPSHOT_RETENTION_DAYS },
+    { table: 'candles_1m', retentionDays: env.CANDLE_RETENTION_DAYS },
+  ]);
+  await partitions.run();
+  const restBaseUrls = env.MEXC_REST_URL ? { mexc: env.MEXC_REST_URL } : {};
+  const historyFetcher = new HistoryFetcher(logger, restBaseUrls);
+  const pacer = new RequestPacer(HISTORY_GAPS_MS);
+  const oiBackfill =
+    env.OI_BACKFILL_HOURS > 0
+      ? new OiBackfill({
+          source: historyFetcher,
+          store: prismaOiBackfillStore(prisma),
+          pacer,
+          hours: env.OI_BACKFILL_HOURS,
+          logger,
+          onFilled: (exchange) =>
+            void publishHistoryBackfilled(redis, exchange).catch((err: Error) =>
+              logger.warn({ err: err.message }, 'announcing backfilled history failed'),
+            ),
+        })
+      : null;
+  const fundingSync = env.FUNDING_HISTORY_ENABLED
+    ? new FundingSync({
+        source: historyFetcher,
+        store: prismaFundingStore(prisma),
+        pacer,
+        historyDays: env.FUNDING_HISTORY_DAYS,
+        retentionDays: env.FUNDING_SETTLEMENT_RETENTION_DAYS,
+        intervals: () => {
+          const out = new Map<string, number>();
+          for (const ex of state.exchanges())
+            for (const r of state.snapshot(ex).rows) {
+              const f = r.fields.fundingIntervalHours;
+              if (f.available) out.set(instrumentKey(ex, r.symbol), f.value);
+            }
+          return out;
+        },
+        logger,
+      })
+    : null;
+  const candleSync = env.CANDLES_ENABLED
+    ? new CandleSync({
+        // Background job: waiting up to a minute for the shared limiter is fine here.
+        source: new KlineFetcher(logger, restBaseUrls, 60_000),
+        store: prismaCandleStore(prisma),
+        pacer,
+        syncMinutes: env.CANDLE_SYNC_MINUTES,
+        backfillHours: env.CANDLE_BACKFILL_HOURS,
+        logger,
+      })
+    : null;
+  const rollup = new HistoryRollup({
+    store: prismaRollupStore(prisma),
+    logger,
+    minuteRetentionDays: Math.min(env.MARKET_SNAPSHOT_RETENTION_DAYS, env.CANDLE_RETENTION_DAYS),
+    backfillHours: Math.max(env.OI_BACKFILL_HOURS, env.CANDLE_BACKFILL_HOURS),
+    bar5mRetentionDays: env.BAR_5M_RETENTION_DAYS,
+    bar1hRetentionDays: env.BAR_1H_RETENTION_DAYS,
+  });
+  const storageTimer = setInterval(() => {
+    void partitions.run().then(() => rollup.run());
+  }, HOUR_MS);
+
   // Reported liquidations of tracked instruments, for the Liquidations page.
   const liquidations = env.LIQUIDATIONS_ENABLED
     ? new LiquidationRecorder(prisma, logger, {
@@ -117,6 +198,10 @@ async function main(): Promise<void> {
       const wanted = new Set(symbolsFor(universe, ex));
       tracked[ex] = list.filter((i) => wanted.has(i.symbol));
     }
+    const trackedList = Object.values(tracked).flat();
+    void oiBackfill?.run(trackedList);
+    fundingSync?.setInstruments(trackedList);
+    candleSync?.setInstruments(trackedList);
     await writeUniverse(redis, universe);
     await writeInstruments(redis, {
       ts: Date.now(),
@@ -266,12 +351,16 @@ async function main(): Promise<void> {
   );
 
   const stopHeartbeat = startHeartbeat(redis, 'collector', logger);
-  const snapshots = new SnapshotWriter(prisma, state, logger, env.MARKET_SNAPSHOT_RETENTION_DAYS);
+  const snapshots = new SnapshotWriter(prisma, state, logger);
   snapshots.start();
 
   handleShutdown(logger, async () => {
     overview.stop();
     snapshots.stop();
+    clearInterval(storageTimer);
+    pacer.stop();
+    fundingSync?.stop();
+    candleSync?.stop();
     await trades?.stop();
     await liquidations?.close();
     clearInterval(publishTimer);
@@ -308,6 +397,10 @@ async function main(): Promise<void> {
   clockTimer = setInterval(probeClock, CLOCK_PROBE_MS);
   await publish();
   overview.start();
+  fundingSync?.start();
+  candleSync?.start();
+  // The first roll-up waits a little so start-up requests go first.
+  setTimeout(() => void rollup.run(), 2 * 60_000).unref();
   await supervisor.start();
   logger.info('collector running');
 }

@@ -1,7 +1,8 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from './generated/prisma/client.js';
+import { Prisma, PrismaClient } from './generated/prisma/client.js';
 
-export { PrismaClient };
+// Prisma is also a value: Prisma.sql / Prisma.raw build raw queries.
+export { Prisma, PrismaClient };
 export { signalRowToDto } from './signals.js';
 export type {
   ConnectionEvent,
@@ -12,7 +13,6 @@ export type {
   MarketSnapshot,
   Liquidation,
   LiquidationFeedMinute,
-  Prisma,
 } from './generated/prisma/client.js';
 
 export function createPrismaClient(databaseUrl: string): PrismaClient {

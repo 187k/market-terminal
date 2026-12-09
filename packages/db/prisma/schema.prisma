@@ -192,8 +192,10 @@ model PaperTrade {
 
 /// One snapshot per instrument per minute, written by the collector: the history behind the
 /// Open Interest windows (5 m … 4 h), price changes and observed funding settlements.
-/// Only fresh values are stored; a missing or stale value is NULL. Old rows are deleted
-/// (MARKET_SNAPSHOT_RETENTION_DAYS).
+/// Only fresh values are stored; a missing or stale value is NULL. At start the collector also
+/// fills gaps with the exchanges' 5-minute open-interest history and mark price (Bybit, Binance,
+/// Gate; OI_BACKFILL_HOURS). Partitioned by day (tables in schema "partitions", created and
+/// dropped by the collector; MARKET_SNAPSHOT_RETENTION_DAYS).
 model MarketSnapshot {
   /// Start of the minute (UTC).
   ts              DateTime  @db.Timestamptz(3)
@@ -260,4 +262,84 @@ model LiquidationFeedMinute {
   @@id([exchange, ts])
   @@index([ts])
   @@map("liquidation_feed_minutes")
+}
+
+/// The exchanges' own one-minute candles for every tracked instrument, fetched by the collector
+/// (CANDLE_SYNC_MINUTES). Prices per contract base unit like the snapshots; volume in base units
+/// (NULL on BingX, whose candle volume unit is undocumented and not base units for every symbol);
+/// turnover in the quote currency (NULL where the exchange sends none: Hyperliquid, BingX).
+/// Partitioned by day like market_snapshots (CANDLE_RETENTION_DAYS).
+model Candle1m {
+  exchange String
+  symbol   String
+  openTime DateTime @db.Timestamptz(3)
+  open     Float
+  high     Float
+  low      Float
+  close    Float
+  volume   Float?
+  turnover Float?
+
+  @@id([exchange, symbol, openTime])
+  @@index([openTime])
+  @@map("candles_1m")
+}
+
+/// Every settled funding rate from the exchanges' history endpoints, written by the collector.
+/// FUNDING_SETTLEMENT_RETENTION_DAYS (0 = forever).
+model FundingSettlement {
+  exchange String
+  symbol   String
+  /// Settlement time, rounded to the second.
+  ts       DateTime @db.Timestamptz(3)
+  /// Fraction applied at this settlement.
+  rate     Float
+  /// Mark per base unit at settlement, where the exchange reports it (Binance, BingX).
+  mark     Float?
+
+  @@id([exchange, symbol, ts])
+  @@index([ts])
+  @@map("funding_settlements")
+}
+
+/// Roll-up of the minute data into 5-minute and hourly bars, done daily by the collector before
+/// the minute data expires. OHLCV from candles_1m (NULL when no candles); the other values are the
+/// last non-NULL snapshot value in the bar. 5-minute bars: BAR_5M_RETENTION_DAYS; hourly:
+/// BAR_1H_RETENTION_DAYS (0 = forever).
+model MarketBar {
+  exchange        String
+  symbol          String
+  /// Bar length in minutes: 5 or 60.
+  resolution      Int
+  /// Bar start (UTC).
+  ts              DateTime @db.Timestamptz(3)
+  open            Float?
+  high            Float?
+  low             Float?
+  close           Float?
+  volume          Float?
+  turnover        Float?
+  /// One-minute candles behind the OHLCV (resolution = complete).
+  candleMinutes   Int
+  mark            Float?
+  last            Float?
+  /// One side, base units.
+  openInterest    Float?
+  fundingRate     Float?
+  fundingInterval Float?
+  turnover24h     Float?
+  /// Snapshot minutes behind the other values.
+  snapshotMinutes Int
+
+  @@id([exchange, symbol, resolution, ts])
+  @@index([resolution, ts])
+  @@map("market_bars")
+}
+
+/// UTC days already rolled up into market_bars, so the daily job knows what is left to do.
+model RollupDay {
+  day      DateTime @id @db.Date
+  rolledAt DateTime @db.Timestamptz(3)
+
+  @@map("rollup_days")
 }

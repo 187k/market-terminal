@@ -35,19 +35,17 @@ export function snapshotRows(
 }
 
 /**
- * Writes one snapshot per tracked instrument at the start of every minute and deletes rows
- * older than the retention period. History for the OI windows and funding settlements.
+ * Writes one snapshot per tracked instrument at the start of every minute: history for the OI
+ * windows and funding settlements. Old rows go with their daily partition (PartitionMaintenance).
  */
 export class SnapshotWriter {
   readonly #log: Logger;
   #timer: NodeJS.Timeout | null = null;
-  #lastPurge = 0;
 
   constructor(
     private readonly prisma: PrismaClient,
     private readonly state: MarketState,
     logger: Logger,
-    private readonly retentionDays: number,
   ) {
     this.#log = logger.child({ component: 'snapshots' });
   }
@@ -76,13 +74,6 @@ export class SnapshotWriter {
     );
     try {
       if (rows.length > 0) await this.prisma.marketSnapshot.createMany({ data: rows, skipDuplicates: true });
-      if (Date.now() - this.#lastPurge > 3_600_000) {
-        this.#lastPurge = Date.now();
-        const { count } = await this.prisma.marketSnapshot.deleteMany({
-          where: { ts: { lt: new Date(Date.now() - this.retentionDays * 86_400_000) } },
-        });
-        if (count > 0) this.#log.info({ deleted: count }, 'old market snapshots deleted');
-      }
     } catch (err) {
       this.#log.warn({ err: (err as Error).message, rows: rows.length }, 'writing market snapshots failed');
     }

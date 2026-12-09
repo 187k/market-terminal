@@ -301,6 +301,9 @@ describe('PaperTrader', () => {
   };
   // one settlement at T0 + 4 h: gate +0.01 %, bybit +0.03 % (the short receives more than the long pays)
   const history = {
+    async settlements() {
+      return [];
+    },
     async series(exchange: string) {
       const rate = exchange === 'gate' ? 0.0001 : 0.0003;
       const pts = [];
@@ -341,6 +344,29 @@ describe('PaperTrader', () => {
     expect(c.netUsd).toBeCloseTo(c.grossUsd! - c.feesUsd! - c.fundingUsd!, 9);
     expect(c.notes).toContain('funding inferred from stored snapshots (live rate taken as the settled rate)');
     expect(p.openCount).toBe(0);
+  });
+
+  it('prefers settled rates from the exchange history and says when one leg is still inferred', async () => {
+    const store = new MemoryPaper();
+    // Gate's settled rate (0.02 %) differs from the live rate the snapshots showed (0.01 %).
+    const withHistory = {
+      ...history,
+      async settlements(exchange: string) {
+        return exchange === 'gate' ? [{ at: T0 + 4 * H, rate: 0.0002, mark: null }] : [];
+      },
+    };
+    const p = new PaperTrader(store, books, withHistory, logger);
+    p.onOpened(spreadSignal());
+    p.tick(view(T0 + 1000, {}), T0 + 1000, new Set(['9']), 24);
+    await p.settle();
+    p.tick(view(T0 + 5 * H, {}), T0 + 5 * H, new Set(), 24);
+    await p.settle();
+    const c = store.closed.get('9')!;
+    // Mark for the stored settlement comes from the snapshot just before it (100).
+    expect(c.fundingUsd).toBeCloseTo(10 * 100 * 0.0002 - 10 * 100 * 0.0003, 9);
+    expect(c.notes).toContain(
+      'funding partly inferred from stored snapshots: 1 of 2 settlements not yet in the exchange history',
+    );
   });
 
   it('closes after the maximum holding time and falls back to top of book without depth', async () => {

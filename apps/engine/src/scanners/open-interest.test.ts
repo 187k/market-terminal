@@ -150,7 +150,9 @@ describe('Open Interest scanner', () => {
 
   it('warns while the history is shorter than 4 h', async () => {
     const h = await historyOf(40, () => 100_000);
-    expect(evaluateOpenInterest(view(100_000), defaults, h, NOW).warnings[0]).toMatch(/covers 40m of 4h/);
+    expect(evaluateOpenInterest(view(100_000), defaults, h, NOW).warnings[0]).toMatch(
+      /shorter than 4h on Bybit \(40m\)/,
+    );
   });
 
   it('formats every window, the scenario and the counterparty caveat', async () => {

@@ -116,6 +116,30 @@ export const collectorEnvSchema = baseEnvSchema.extend({
   TRADES_MIN_NOTIONAL_USD: z.coerce.number().min(0).default(500),
   /** Days of per-minute market snapshots kept in PostgreSQL (history for OI windows and funding). */
   MARKET_SNAPSHOT_RETENTION_DAYS: z.coerce.number().positive().max(365).default(7),
+  /**
+   * Hours of exchange open-interest history (5-minute steps, with the mark price) written into the
+   * snapshots at start for Bybit, Binance and Gate, so OI windows work right after a restart.
+   * Only gaps are filled. 0 = off. Binance serves at most 30 days.
+   */
+  OI_BACKFILL_HOURS: z.coerce.number().min(0).max(720).default(24),
+  /** Store every settled funding rate from the exchanges' history endpoints (`funding_settlements`). */
+  FUNDING_HISTORY_ENABLED: booleanString.default(true),
+  /** Days of funding history loaded for an instrument that has none stored yet. */
+  FUNDING_HISTORY_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /** Days of settled funding rates kept; 0 = keep forever (a few thousand rows a day). */
+  FUNDING_SETTLEMENT_RETENTION_DAYS: z.coerce.number().int().min(0).max(36500).default(0),
+  /** Store the exchanges' one-minute candles for every tracked instrument (`candles_1m`). */
+  CANDLES_ENABLED: booleanString.default(true),
+  /** How often new one-minute candles are fetched (one request per instrument). */
+  CANDLE_SYNC_MINUTES: z.coerce.number().int().min(1).max(60).default(5),
+  /** Hours of candles loaded for an instrument that has none stored yet, and the longest gap refilled. */
+  CANDLE_BACKFILL_HOURS: z.coerce.number().min(0).max(168).default(24),
+  /** Days of one-minute candles kept (daily partitions). */
+  CANDLE_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(7),
+  /** Days of 5-minute bars (rolled up daily from snapshots and candles) kept. */
+  BAR_5M_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(180),
+  /** Days of hourly bars kept; 0 = keep forever. */
+  BAR_1H_RETENTION_DAYS: z.coerce.number().int().min(0).max(36500).default(0),
   /** Days of WebSocket / REST connection events kept in PostgreSQL. */
   CONNECTION_EVENT_RETENTION_DAYS: z.coerce.number().positive().max(3650).default(30),
   /** Record the liquidations the exchanges publish (Bybit, Binance, Bitget, Gate) for the Liquidations page. */

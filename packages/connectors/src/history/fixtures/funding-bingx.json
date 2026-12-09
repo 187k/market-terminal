@@ -1,0 +1,60 @@
+{
+  "code": 0,
+  "msg": "",
+  "data": [
+    {
+      "symbol": "ETH-USDT",
+      "fundingRate": "0.00004100",
+      "fundingTime": 1796832000000,
+      "markPrice": "1526.35"
+    },
+    {
+      "symbol": "ETH-USDT",
+      "fundingRate": "-0.00000500",
+      "fundingTime": 1796803200000,
+      "markPrice": "1437.48"
+    },
+    {
+      "symbol": "ETH-USDT",
+      "fundingRate": "0.00004700",
+      "fundingTime": 1796774400000,
+      "markPrice": "1428.60"
+    },
+    {
+      "symbol": "ETH-USDT",
+      "fundingRate": "0.00005000",
+      "fundingTime": 1796745600000,
+      "markPrice": "1411.42"
+    },
+    {
+      "symbol": "ETH-USDT",
+      "fundingRate": "0.00001600",
+      "fundingTime": 1796716800000,
+      "markPrice": "1441.39"
+    },
+    {
+      "symbol": "ETH-USDT",
+      "fundingRate": "0.00001500",
+      "fundingTime": 1796688000000,
+      "markPrice": "1442.30"
+    },
+    {
+      "symbol": "ETH-USDT",
+      "fundingRate": "-0.00001700",
+      "fundingTime": 1796659200000,
+      "markPrice": "1472.32"
+    },
+    {
+      "symbol": "ETH-USDT",
+      "fundingRate": "-0.00001140",
+      "fundingTime": 1796630400000,
+      "markPrice": "1488.83"
+    },
+    {
+      "symbol": "ETH-USDT",
+      "fundingRate": "0.00001100",
+      "fundingTime": 1796601600000,
+      "markPrice": "1431.44"
+    }
+  ]
+}

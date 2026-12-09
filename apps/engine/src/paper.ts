@@ -2,9 +2,11 @@ import {
   inferSettlements,
   largestGapMs,
   legFundingUsd,
+  mergeSettlements,
   paperTradeResult,
   vwap,
   type FundingPoint,
+  type StoredSettlement,
 } from '@mip/analytics';
 import type { ExchangeId, Logger, SignalDto, SpreadData } from '@mip/core';
 import type { DepthSource } from './scanners/spread.js';
@@ -60,9 +62,12 @@ export interface PaperStore {
   loadOpen(): Promise<PaperTradeOpen[]>;
 }
 
-/** Per-minute snapshots of one instrument in a time range (oldest first). */
+/** Funding data of one instrument in a time range (oldest first). */
 export interface FundingHistory {
+  /** Per-minute snapshots (live rate, next funding time, mark). */
   series(exchange: string, symbol: string, from: number, to: number): Promise<FundingPoint[]>;
+  /** Settlements from the exchange's history (`funding_settlements`) with from < at ≤ to. */
+  settlements(exchange: string, symbol: string, from: number, to: number): Promise<StoredSettlement[]>;
 }
 
 /** Stop trying to close a trade without any usable price after this long. */
@@ -283,27 +288,47 @@ export class PaperTrader {
     return true;
   }
 
-  /** Funding paid by both legs between entry and exit; null (with a note) when unknown. */
+  /**
+   * Funding paid by both legs between entry and exit; null (with a note) when unknown. Settled
+   * rates from the exchanges' history where stored (task 1.13); a settlement the history does not
+   * hold yet (the collector fetches them a few minutes after they happen) is inferred from the
+   * snapshots and the note says so.
+   */
   async #funding(t: PaperTradeOpen, exitAt: number, notes: string[]): Promise<number | null> {
     try {
       // A little history before entry lets the first settlement after entry be detected.
       const from = t.entryAt - FUNDING_GAP_MS;
-      const [lp, sp] = await Promise.all([
+      const [lp, sp, ls, ss] = await Promise.all([
         this.#history.series(t.longExchange, t.longSymbol, from, exitAt),
         this.#history.series(t.shortExchange, t.shortSymbol, from, exitAt),
+        this.#history.settlements(t.longExchange, t.longSymbol, t.entryAt, exitAt),
+        this.#history.settlements(t.shortExchange, t.shortSymbol, t.entryAt, exitAt),
       ]);
-      const long = legFundingUsd(inferSettlements(lp), t.entryAt, exitAt, t.qty, t.longMultiplier, 1);
-      const short = legFundingUsd(inferSettlements(sp), t.entryAt, exitAt, t.qty, t.shortMultiplier, -1);
+      const inWindow = (points: FundingPoint[]) =>
+        inferSettlements(points).filter((s) => s.at > t.entryAt && s.at <= exitAt);
+      const lm = mergeSettlements(ls, inWindow(lp), lp);
+      const sm = mergeSettlements(ss, inWindow(sp), sp);
+      const long = legFundingUsd(lm.settlements, t.entryAt, exitAt, t.qty, t.longMultiplier, 1);
+      const short = legFundingUsd(sm.settlements, t.entryAt, exitAt, t.qty, t.shortMultiplier, -1);
+      // Without stored settlements, a gap in the snapshots may hide one.
       if (
-        largestGapMs(lp, t.entryAt, exitAt) > FUNDING_GAP_MS ||
-        largestGapMs(sp, t.entryAt, exitAt) > FUNDING_GAP_MS
+        (ls.length === 0 && largestGapMs(lp, t.entryAt, exitAt) > FUNDING_GAP_MS) ||
+        (ss.length === 0 && largestGapMs(sp, t.entryAt, exitAt) > FUNDING_GAP_MS)
       )
         notes.push('funding may be incomplete: gap in stored snapshots');
       if (long === null || short === null) {
         notes.push('funding unknown: a settlement without mark price');
         return null;
       }
-      notes.push('funding inferred from stored snapshots (live rate taken as the settled rate)');
+      const fromHistory = lm.fromHistory + sm.fromHistory;
+      const inferred = lm.inferred + sm.inferred;
+      if (inferred > 0 && fromHistory > 0)
+        notes.push(
+          `funding partly inferred from stored snapshots: ${inferred} of ${inferred + fromHistory} settlements not yet in the exchange history`,
+        );
+      else if (inferred > 0)
+        notes.push('funding inferred from stored snapshots (live rate taken as the settled rate)');
+      else if (fromHistory > 0) notes.push("funding from the exchanges' settlement history");
       return long + short;
     } catch (err) {
       notes.push(`funding unknown: ${(err as Error).message}`);

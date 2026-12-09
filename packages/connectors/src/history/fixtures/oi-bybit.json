@@ -1,0 +1,73 @@
+{
+  "retCode": 0,
+  "retMsg": "OK",
+  "result": {
+    "symbol": "ETHUSDT",
+    "category": "linear",
+    "list": [
+      {
+        "openInterest": "765582.00000000",
+        "singleOpenInterest": "382791",
+        "timestamp": "1796838900000"
+      },
+      {
+        "openInterest": "763936.62000000",
+        "singleOpenInterest": "381968.31",
+        "timestamp": "1796838600000"
+      },
+      {
+        "openInterest": "763960.14000000",
+        "singleOpenInterest": "381980.07",
+        "timestamp": "1796838300000"
+      },
+      {
+        "openInterest": "765134.14000000",
+        "singleOpenInterest": "382567.07",
+        "timestamp": "1796838000000"
+      },
+      {
+        "openInterest": "764353.35000000",
+        "singleOpenInterest": "382176.68",
+        "timestamp": "1796837700000"
+      },
+      {
+        "openInterest": "761640.46000000",
+        "singleOpenInterest": "380820.23",
+        "timestamp": "1796837400000"
+      },
+      {
+        "openInterest": "759861.72000000",
+        "singleOpenInterest": "379930.86",
+        "timestamp": "1796837100000"
+      },
+      {
+        "openInterest": "759343.72000000",
+        "singleOpenInterest": "379671.86",
+        "timestamp": "1796836800000"
+      },
+      {
+        "openInterest": "758832.04000000",
+        "singleOpenInterest": "379416.02",
+        "timestamp": "1796836500000"
+      },
+      {
+        "openInterest": "758866.68000000",
+        "singleOpenInterest": "379433.34",
+        "timestamp": "1796836200000"
+      },
+      {
+        "openInterest": "760342.22000000",
+        "singleOpenInterest": "380171.11",
+        "timestamp": "1796835900000"
+      },
+      {
+        "openInterest": "760680.75000000",
+        "singleOpenInterest": "380340.38",
+        "timestamp": "1796835600000"
+      }
+    ],
+    "nextPageCursor": "lastid%3D31088472%26lasttime%3D1796835600"
+  },
+  "retExtInfo": {},
+  "time": 1796839090391
+}
