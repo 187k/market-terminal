@@ -29,6 +29,37 @@ export const commonSettingsShape = {
   significantChangePct: z.number().min(0).max(1000).default(25),
   /** Edit the message when the signal resolves. */
   notifyResolved: z.boolean().default(true),
+
+  // --- Stage 7: noise reduction --------------------------------------------------------------
+  /**
+   * Hysteresis: a signal opens when its metric reaches the open threshold, and stays open while
+   * the metric is at least this fraction of it (0.5 = resolves only below half the threshold).
+   * A value hovering around the threshold therefore opens one signal, not many.
+   */
+  resolveRatio: z.number().min(0.1).max(1).default(0.5),
+  /**
+   * What one signal (and its cooldown) covers. `asset`: one per coin and direction, merging
+   * exchanges, windows and instruments; `asset+exchange`: one per coin, exchange and direction;
+   * `signal`: one per finding (the behaviour before Stage 7).
+   */
+  cooldownScope: z.enum(['asset', 'asset+exchange', 'signal']).default('asset'),
+  /** Importance is `high` when the metric reaches this multiple of the open threshold. */
+  highStrength: z.number().min(1).max(100).default(2),
+  /** Importance is also `high` when one signal merges findings from this many exchanges (0 = off). */
+  highMinExchanges: z.number().int().min(0).max(8).default(3),
+  /**
+   * Telegram delivery of `normal` signals: `digest` (listed in the periodic digest), `message`
+   * (own message, without notification sound) or `none`. `high` signals always get their own
+   * message with a notification.
+   */
+  normalDelivery: z.enum(['digest', 'message', 'none']).default('digest'),
+  /** One digest message per this many minutes, aligned to the clock (0 = no digest messages). */
+  digestIntervalMinutes: z.number().int().min(0).max(1440).default(60),
+  /**
+   * Individual Telegram messages per rolling 24 h (0 = no limit). Beyond it, normal signals go
+   * to the digest; high signals are still sent, and the scanner status shows the budget is hit.
+   */
+  maxSignalsPerDay: z.number().int().min(0).max(1000).default(20),
 };
 
 export const fairPriceSettingsSchema = z.object({
@@ -103,6 +134,11 @@ export const fundingSettingsSchema = z.object({
   /** Difference between the highest and lowest 24 h funding of one asset across exchanges, percent. */
   minDifference24hPct: z.number().min(0).max(100).default(0.15),
   signalArbitrage: z.boolean().default(true),
+  /**
+   * An extreme funding signal becomes `high` (a new message with a notification) when the next
+   * settlement is this close, minutes (0 = off).
+   */
+  preSettlementMinutes: z.number().min(0).max(1440).default(30),
 });
 
 const fee = (v: number) => z.number().min(0).max(0.01).default(v);
@@ -130,8 +166,8 @@ export const spreadSettingsSchema = z.object({
   minGrossSpreadPct: z.number().min(0).max(100).default(0.3),
   /** Net spread after fees, VWAP slippage and funding, percent of the purchase. */
   minNetSpreadPct: z.number().min(-100).max(100).default(0.1),
-  /** Position size per leg used for VWAP and profit, USD. */
-  positionUsd: z.number().positive().default(10_000),
+  /** Position size per leg used for VWAP and profit, USD (owner decision 2026-12-09: $1,000). */
+  positionUsd: z.number().positive().default(1_000),
   /** Funding is charged / credited over this holding period, hours (0 = ignore funding). */
   holdingHours: z.number().min(0).max(720).default(8),
   /** Larger gaps are treated as a probable instrument-mapping problem, never as a signal. */
@@ -167,12 +203,18 @@ export const twapSettingsSchema = z.object({
   minSlices: z.number().int().min(3).max(1000).default(10),
   /** The executions must span at least this long. */
   minDurationSec: z.number().min(0).max(86_400).default(180),
-  /** Executed volume of the pattern, USD. */
+  /** Executed volume of the pattern, USD: the floor of the threshold. */
   minNotionalUsd: z.number().min(0).default(25_000),
+  /**
+   * Executed volume must also reach this share of the instrument's 24 h turnover, percent
+   * (threshold = max(minNotionalUsd, share × turnover)). Exchange-confirmed Hyperliquid TWAPs
+   * need only `minNotionalUsd`. 0 = off.
+   */
+  minNotionalPctOfTurnover: z.number().min(0).max(100).default(0.05),
   /** Executions count as "similar size" within this tolerance, percent. */
   sizeTolerancePct: z.number().min(1).max(100).default(15),
   /** Heuristic patterns below this confidence (0–1) are not reported. */
-  minConfidence: z.number().min(0).max(1).default(0.6),
+  minConfidence: z.number().min(0).max(1).default(0.75),
   /** Report Hyperliquid TWAP slices (zero transaction hash) as exchange-confirmed. */
   hyperliquidConfirmed: z.boolean().default(true),
 });

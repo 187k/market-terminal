@@ -63,6 +63,21 @@ describe('TelegramNotifier', () => {
     expect(tg.calls[1]!.body).toMatchObject({ message_id: 42, text: '<b>LONG</b> updated' });
   });
 
+  it('sends digests and normal signals silently, paced like every other message', async () => {
+    const times: number[] = [];
+    const tg = await fakeTelegram(() => {
+      times.push(Date.now());
+      return { body: { ok: true, result: { message_id: 1, chat: { id: -1, type: 'supergroup' }, date: 0 } } };
+    });
+    close = tg.close;
+    const n = new TelegramNotifier(config, { logger, apiRoot: tg.apiRoot });
+    await Promise.all([n.send('fair-price', 'high'), n.send('fair-price', 'digest', { silent: true })]);
+    expect(tg.calls[0]!.body.disable_notification).toBeUndefined();
+    expect(tg.calls[1]!.body).toMatchObject({ text: 'digest', disable_notification: true });
+    // one message per 1.1 s per bot, digests included
+    expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(1_000);
+  });
+
   it('waits for retry_after on HTTP 429 and retries', async () => {
     const tg = await fakeTelegram((_c, n) =>
       n === 1

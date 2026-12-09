@@ -1,4 +1,11 @@
-import type { CommonSettings, ExchangeId, ScannerId } from '@mip/core';
+import type {
+  CommonSettings,
+  ExchangeId,
+  RelatedFinding,
+  ScannerId,
+  SignalDto,
+  SignalImportance,
+} from '@mip/core';
 import type { MarketView } from '../view.js';
 
 /** A condition a scanner found in the current market view. */
@@ -15,6 +22,14 @@ export interface Candidate {
   title: string;
   /** Scanner-specific details; JSON-serialisable. */
   data: Record<string, unknown>;
+  /**
+   * Metric ÷ the open threshold (Stage 7 hysteresis). ≥ 1 can open a signal; between the
+   * scanner's `resolveRatio` and 1 it only keeps an open signal alive. Scanners do not emit
+   * candidates below `resolveRatio`.
+   */
+  strength: number;
+  /** Makes the signal `high` regardless of strength; the text is the reason shown. */
+  forceHigh?: string | null;
 }
 
 export interface EvaluationResult {
@@ -30,6 +45,8 @@ export interface ScannerDefinition<S extends CommonSettings = CommonSettings> {
   /** How often to evaluate. */
   intervalMs: number;
   evaluate(view: MarketView, settings: S, now: number): EvaluationResult | Promise<EvaluationResult>;
+  /** One line for the digest (HTML); defaults to the escaped title. */
+  digestLine?(signal: SignalDto): string;
   /** Telegram message (HTML) for a signal; `status` tells whether it is open or resolved. */
   format(
     signal: { value: number; data: Record<string, unknown>; title: string },
@@ -44,6 +61,10 @@ export interface FormatStatus {
   firstSeenAt: number;
   updatedAt: number;
   updates: number;
+  importance?: SignalImportance;
+  importanceReason?: string | null;
+  /** Findings merged into this signal by the cooldown scope (listed under the message). */
+  related?: RelatedFinding[];
 }
 
 /** Common filters every scanner applies to a row (exchange, asset include / exclude). */

@@ -61,13 +61,27 @@ export function evaluateFairPrice(view: MarketView, s: FairPriceSettings): Evalu
       bidSize: val(f.bidSize),
       askSize: val(f.askSize),
     });
-    if (!m || Math.abs(m.deviationPct) < s.minDeviationPct) continue;
+    if (!m) continue;
+    // Strength = how far past the open thresholds (deviation, and the executable edge when
+    // required); candidates down to `resolveRatio` only keep an open signal alive.
+    const devStrength = s.minDeviationPct > 0 ? Math.abs(m.deviationPct) / s.minDeviationPct : Infinity;
+    const edgeStrength = !s.requireExecutable
+      ? Infinity
+      : m.executableEdgePct === null
+        ? 0
+        : s.minExecutableEdgePct > 0
+          ? m.executableEdgePct / s.minExecutableEdgePct
+          : m.executableEdgePct >= 0
+            ? Infinity
+            : 0;
+    const raw = Math.min(devStrength, edgeStrength);
+    // Both thresholds switched off (0): every instrument qualifies at strength 1, never "high".
+    const strength = Number.isFinite(raw) ? raw : 1;
+    if (strength < s.resolveRatio) continue;
     const turnover = val(f.turnover24h);
     if (s.minTurnover24hUsd > 0 && (turnover === null || turnover < s.minTurnover24hUsd)) continue;
     if (s.minTopOfBookUsd > 0 && (m.topOfBookUsd === null || m.topOfBookUsd < s.minTopOfBookUsd)) continue;
     if (m.spreadPct !== null && m.spreadPct > s.maxSpreadPct) continue;
-    if (s.requireExecutable && (m.executableEdgePct === null || m.executableEdgePct < s.minExecutableEdgePct))
-      continue;
 
     const fundingRate = val(f.fundingRate);
     const lev = row.instrument?.maxLeverage;
@@ -119,6 +133,7 @@ export function evaluateFairPrice(view: MarketView, s: FairPriceSettings): Evalu
       value: m.deviationPct,
       title: `${m.direction} ${row.symbol} on ${exchangeName(row.exchange)}: market ${pct(m.deviationPct)} vs fair`,
       data,
+      strength,
     });
   }
   const warnings: string[] = [];

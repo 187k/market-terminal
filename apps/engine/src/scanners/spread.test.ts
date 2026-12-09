@@ -15,7 +15,8 @@ import {
 import { buildView } from '../view.js';
 import { evaluateSpread, formatSpread, type DepthSource, type SpreadData } from './spread.js';
 
-const defaults = defaultSettings('spread') as SpreadSettings;
+// Figures below were worked out for a $10,000 position (the default before Stage 7).
+const defaults = { ...(defaultSettings('spread') as SpreadSettings), positionUsd: 10_000 };
 const NOW = 1_800_000_000_000;
 
 function fields(values: Partial<Record<MarketField, number>>, ts = NOW): Record<MarketField, Field<number>> {

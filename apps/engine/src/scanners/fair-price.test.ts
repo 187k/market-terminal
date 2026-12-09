@@ -68,8 +68,16 @@ describe('Fair Price scanner', () => {
 
   it('ignores deviations below the threshold', () => {
     const v = view([{ symbol: 'XUSDT', f: { ...liquid, last: 99.6, mark: 100, bid: 99.5, ask: 99.6 } }]);
-    expect(evaluateFairPrice(v, defaults).candidates).toHaveLength(0);
+    expect(evaluateFairPrice(v, { ...defaults, resolveRatio: 1 }).candidates).toHaveLength(0);
     expect(evaluateFairPrice(v, { ...defaults, minDeviationPct: 0.3 }).candidates).toHaveLength(1);
+  });
+
+  it('reports a deviation between resolveRatio and the threshold as hold-only (strength < 1)', () => {
+    // −0.4 % with a 0.5 % threshold: strength 0.8 keeps an open signal alive but cannot open one.
+    const v = view([{ symbol: 'XUSDT', f: { ...liquid, last: 99.6, mark: 100, bid: 99.5, ask: 99.6 } }]);
+    const [c] = evaluateFairPrice(v, defaults).candidates;
+    expect(c!.strength).toBeCloseTo(0.8, 9);
+    expect(evaluateFairPrice(v, { ...defaults, resolveRatio: 0.9 }).candidates).toHaveLength(0);
   });
 
   it('ignores a stale last trade when the book is back at fair (requireExecutable)', () => {

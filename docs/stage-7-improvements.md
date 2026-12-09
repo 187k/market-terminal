@@ -98,3 +98,55 @@ Change: `parseTicker` stores `holdingAmount / 2` (`packages/connectors/src/bitge
 | 0.2 chrony on the server | Same; instructions are in the Proxmox guide, and the dashboard shows the offset. |
 | 0.3 Telegram live check | Telegram already works on the PC (five bots, Stage 6); the fair-price topic got its first messages on 2026-12-09 (2 signals). Re-check on the server. |
 | BingX OI sides | No reliable volume to test against; stays `derived` and out of cross-exchange sums. |
+
+## Phase 1 — Noise reduction and outcome tracking
+
+Branch `stage-7/phase-1-noise-outcomes`. Part A (noise controls) is below; outcome tracking (1B) and data backfill (1C) follow.
+
+### 1A Noise controls
+
+All controls are per-scanner settings (common to every scanner, `CommonSettings` in `packages/core/src/scanner-settings.ts`), editable in the dashboard; existing stored settings get the defaults automatically.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `resolveRatio` | 0.5 | **Hysteresis.** Each scanner reports a *strength* = figure ÷ open threshold. A finding with strength ≥ 1 can open a signal; between `resolveRatio` and 1 it only keeps an open signal alive (it never opens, reopens or confirms one). Below `resolveRatio` the finding is absent and the signal resolves after `resolveAfterSec`. |
+| `cooldownScope` | `asset` | **One signal per coin and direction.** `asset` merges all findings for a coin and direction (OI windows, exchanges, funding legs) into one signal; the strongest is the headline and the others are listed under "Also". `asset+exchange` keeps exchanges apart; `signal` is the behaviour before Stage 7. |
+| `highStrength` | 2 | Strength at or above this makes a signal **high importance**. |
+| `highMinExchanges` | 3 | Merged findings from this many exchanges make a signal high importance (0 = off). |
+| `normalDelivery` | `digest` | How **normal** signals reach Telegram: `digest`, `message` (own message without sound, within the budget) or `none` (dashboard only). |
+| `digestIntervalMinutes` | 60 | Digest period, aligned to the clock (60 = on the hour). One silent message lists the normal signals opened in the period. 0 = no digest. |
+| `maxSignalsPerDay` | 20 | Rolling 24 h budget of **own messages** per bot. Beyond it normal signals go to the digest; high-importance signals are always sent. 0 = no limit. |
+
+Rules:
+
+- **High importance** = an own Telegram message with notification sound. Importance never drops. A normal signal that becomes high while open (strength, exchanges, or Funding near settlement) gets a **new** message with sound, because an edit notifies nobody; later edits go to that message.
+- Cross-exchange findings (Spread, Funding arbitrage) have no single exchange; the scanner reports one best pair per coin. Under `asset` and `asset+exchange` scope they are one signal per coin (`asset:<coin>:pair`): when the best venue pair changes, the signal continues with the new pair instead of opening a new one.
+- A signal that already has a message announced with sound is never announced again: if it becomes high importance, its message is edited. Restored signals that have a message count as announced (before Stage 7 every message had sound).
+- Signals listed in a digest have no message of their own, so they are never edited (telegram state `digested`). Their state before the digest is `digest`; after a restart those are listed in the next digest. The budget is rebuilt from the database (signals with a Telegram message in the last 24 h).
+- **Restart after the scope change:** open signals with pre-Stage-7 keys (`bybit:BTCUSDT:LONG`) are adopted into their scope key (`asset:BTC:LONG`) instead of resolving and being announced again. When several map to one key the oldest is kept and the others resolve normally. The same happens when the scope setting is changed live.
+- The status line of each scanner (`ScannerStatusDto`) has `budget {used, limit, hit}` and `digest {pending, nextAt, lastSentAt}`; the dashboard window shows "Sent 24h" as `used/limit +pending`, amber when the budget is reached, plus a warning line.
+- The signal table has an importance column (⚡ high with the reason as tooltip); the details show importance, reopen count and the merged findings. Messages show the merged findings ("Also …") and "⚡ High importance: reason" above the status line.
+
+Strength per scanner:
+
+| Scanner | Strength | Scanner-specific |
+| --- | --- | --- |
+| Fair Price | min(|deviation| ÷ `minDeviationPct`, executable edge ÷ `minExecutableEdgePct` when `requireExecutable`) | — |
+| Open Interest | best window's change ÷ that window's threshold | windows of one coin are merged by the asset scope |
+| Funding | |24 h rate| ÷ `extreme24hPct`; arbitrage: difference ÷ `minDifference24hPct` | **`preSettlementMinutes` (30):** an extreme rate (strength ≥ 1) within this time of the next settlement is high importance ("settles in 25m on Bybit") |
+| Spread | min(gross ÷ `minGrossSpreadPct`, net ÷ `minNetSpreadPct` when positive) | `positionUsd` default now **$1,000** (owner decision) |
+| TWAP | executed notional ÷ threshold | heuristic patterns: threshold = max(`minNotionalUsd`, **`minNotionalPctOfTurnover` 0.05 %** of 24 h turnover), `minConfidence` default **0.75**; exchange-confirmed Hyperliquid TWAPs need only the absolute floor |
+
+Database: migration `20261209180000_signal_importance` adds `importance`, `importanceReason` and `related` (JSON) to `signals`. Telegram: `disable_notification` for normal messages and digests; digests use the same per-bot pacing as every message.
+
+Tests: `signals.test.ts` (flapping ±10 % around the threshold for an hour gives one signal; hold-only never opens; asset / asset+exchange / signal scopes; importance by strength and by exchanges; hourly digest on the hour, silent, never edited; budget with high signals still sent; escalation with a new loud message; restart with pending digest and budget; restart adopting old keys), `notifier.test.ts` (silent flag, pacing), scanner tests for strength, the TWAP turnover threshold and Funding near settlement.
+
+### 1A deployment and live check (dev PC, 2026-12-09)
+
+- `npm run db:deploy` (migration `20261209180000_signal_importance`), then `docker compose --profile app up -d --build engine api web`. The engine restored 168 open and cooling signals; old per-exchange keys were adopted into coin keys (Funding went from 30 open signals to 21 within 10 minutes as duplicates resolved).
+- **Incident at the first deploy (16:34 UTC):** 7 signals that had already been announced before Stage 7 were classified high importance on their first update and got a **second** message. Fixed within minutes (an announced signal is edited instead, see the rules above; test "restart: an already announced signal that is now high is edited") and redeployed at 16:38 and 16:55. After that, escalations of restored signals edited their messages and the budget counters did not move.
+- Baseline before the change: 148 own Telegram messages in 6 h (Funding 64, OI 41, TWAP 39, Fair Price 3, Spread 1), about 6 per 15 minutes.
+- 16:38–17:03 UTC after the fix: **1** own message (TWAP ZEC, normal at 16:56, escalated to high at 2.1× at 17:02) and **4 silent digests** at 17:00 (OI, Funding, Spread, TWAP; 6 entries, 4 of them queued before the 16:55 restart and restored). All other new or returning findings continued existing signals (8 reopened, pair changes merged).
+- The 24 h budget was rebuilt from the database: OI, Funding and TWAP had already sent 41, 65 and 40 messages in the last 24 h, so until those roll off, only high-importance signals get their own message there.
+- **Not checked in the browser:** the settings labels, the importance column, the "Sent 24h" metric and the merged findings in the details (logging in needs the dashboard password, which Claude does not use). They are covered by typecheck; the data behind them was read from Redis (`mip:scanners`) and Postgres.
+- A day of live data is needed to judge the new volume properly; `npm run audit:signals -- --days 1` tomorrow gives the comparison.

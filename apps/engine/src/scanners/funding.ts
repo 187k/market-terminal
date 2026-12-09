@@ -65,6 +65,7 @@ export function evaluateFunding(
   view: MarketView,
   s: FundingSettings,
   history: Pick<SnapshotHistory, 'series'>,
+  now: number,
 ): EvaluationResult {
   const candidates: Candidate[] = [];
   let evaluated = 0;
@@ -85,8 +86,17 @@ export function evaluateFunding(
 
     if (s.signalExtremes) {
       for (const leg of legs) {
-        if (Math.abs(leg.rate24h) * 100 < s.extreme24hPct) continue;
+        const strength = s.extreme24hPct > 0 ? (Math.abs(leg.rate24h) * 100) / s.extreme24hPct : 1;
+        if (strength < s.resolveRatio) continue;
         const sign = leg.rate24h > 0 ? 'POSITIVE' : 'NEGATIVE';
+        // Funding is paid at settlement: an extreme rate shortly before it is the actionable moment.
+        const toSettlement = leg.nextFundingTime === null ? null : leg.nextFundingTime - now;
+        const nearSettlement =
+          strength >= 1 &&
+          s.preSettlementMinutes > 0 &&
+          toSettlement !== null &&
+          toSettlement >= 0 &&
+          toSettlement <= s.preSettlementMinutes * 60_000;
         candidates.push({
           key: `extreme:${leg.exchange}:${leg.symbol}:${sign}`,
           exchange: leg.exchange,
@@ -96,13 +106,19 @@ export function evaluateFunding(
           value: leg.rate24h * 100,
           title: `Extreme funding ${pct(leg.rate24h * 100, 3)}/24h · ${leg.symbol} on ${exchangeName(leg.exchange)}`,
           data: { kind: 'extreme', asset: assetCode, legs, leg } satisfies FundingData,
+          strength,
+          forceHigh: nearSettlement
+            ? `settles in ${duration(toSettlement!)} on ${exchangeName(leg.exchange)}`
+            : null,
         });
       }
     }
 
     if (s.signalArbitrage) {
       const pair = bestFundingPair(legs.map((l) => ({ ...l, key: l.exchange })));
-      if (pair && pair.difference24h * 100 >= s.minDifference24hPct) {
+      const arbStrength =
+        pair && s.minDifference24hPct > 0 ? (pair.difference24h * 100) / s.minDifference24hPct : 1;
+      if (pair && arbStrength >= s.resolveRatio) {
         candidates.push({
           key: `arb:${assetId}:${pair.long.exchange}:${pair.short.exchange}`,
           exchange: null,
@@ -120,6 +136,7 @@ export function evaluateFunding(
             difference24h: pair.difference24h,
             mixedQuotes: pair.long.quote !== pair.short.quote,
           } satisfies FundingData,
+          strength: arbStrength,
         });
       }
     }
@@ -169,7 +186,7 @@ export function createFundingScanner(history: SnapshotHistory): ScannerDefinitio
   return {
     id: 'funding',
     intervalMs: 15_000,
-    evaluate: (view, settings) => evaluateFunding(view, settings, history),
+    evaluate: (view, settings, now) => evaluateFunding(view, settings, history, now),
     format: formatFunding,
   };
 }

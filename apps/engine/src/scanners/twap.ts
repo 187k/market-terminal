@@ -152,6 +152,19 @@ const TRADE_NOTES: Partial<Record<ExchangeId, string>> = {
   mexc: 'MEXC deals are aggregated by default',
 };
 
+/**
+ * Executed-volume threshold of a heuristic pattern: the absolute floor, raised to a share of the
+ * instrument's 24 h turnover so that big coins need proportionally bigger patterns. Without a
+ * turnover figure only the floor applies.
+ */
+export function twapNotionalThreshold(
+  s: Pick<TwapSettings, 'minNotionalUsd' | 'minNotionalPctOfTurnover'>,
+  turnover24h: number | null,
+): number {
+  const share = turnover24h === null ? 0 : (s.minNotionalPctOfTurnover / 100) * turnover24h;
+  return Math.max(s.minNotionalUsd, share);
+}
+
 const orderStatus = (o: TwapOrder | undefined): TwapData['status'] =>
   !o
     ? 'unknown'
@@ -195,7 +208,9 @@ export function evaluateTwap(
     if (row.exchange === 'hyperliquid' && s.hyperliquidConfirmed) {
       for (const g of confirmedGroups(trades)) {
         const notional = g.executions.reduce((n, e) => n + e.notional, 0);
-        if (notional < s.minNotionalUsd) continue;
+        // Exchange-confirmed TWAPs are always eligible: only the absolute floor applies.
+        const strength = s.minNotionalUsd > 0 ? notional / s.minNotionalUsd : 1;
+        if (strength < s.resolveRatio) continue;
         watcher?.watch(g.wallet, now);
         const orders = watcher?.orders(g.wallet) ?? null;
         const hlSide = g.side === 'buy' ? 'B' : 'A';
@@ -251,14 +266,18 @@ export function evaluateTwap(
           value: data.executedNotional,
           title: `TWAP (confirmed) ${data.side} ${row.symbol} on Hyperliquid · ${usd(data.executedNotional)} executed${data.executedPct !== null ? ` (${data.executedPct.toFixed(0)} %)` : ''} · wallet ${g.wallet.slice(0, 6)}…${g.wallet.slice(-4)}`,
           data,
+          strength,
         });
       }
     }
 
     const executions = toExecutions(trades);
+    const threshold = twapNotionalThreshold(s, turnover);
     for (const side of ['buy', 'sell'] as const) {
       const p = findPattern(executions, side, s, now);
-      if (!p || p.executedNotional < s.minNotionalUsd || p.confidence < s.minConfidence) continue;
+      if (!p || p.confidence < s.minConfidence) continue;
+      const strength = threshold > 0 ? p.executedNotional / threshold : 1;
+      if (strength < s.resolveRatio) continue;
       const data: TwapData = {
         ...common,
         kind: 'heuristic',
@@ -297,6 +316,7 @@ export function evaluateTwap(
         value: p.executedNotional,
         title: `TWAP? ${data.side} ${row.symbol} on ${exchangeName(row.exchange)} · ${usd(p.executedNotional)} in ${p.slices} executions · confidence ${(p.confidence * 100).toFixed(0)} %`,
         data,
+        strength,
       });
     }
   }

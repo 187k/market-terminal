@@ -130,6 +130,20 @@ export function ScannerWindow({
           <dt>Checked</dt>
           <dd>{status ? status.evaluated : '—'}</dd>
         </div>
+        <div
+          title={
+            status
+              ? `Own Telegram messages in the last 24 h${status.budget.limit > 0 ? ` (limit ${status.budget.limit})` : ' (no limit)'}. ${status.digest.pending} normal signal(s) wait for the digest${status.digest.nextAt ? ` due ${new Date(status.digest.nextAt).toISOString().slice(11, 16)} UTC` : ''}${status.digest.lastSentAt ? `; last digest ${formatAge(status.digest.lastSentAt, now)}` : ''}.`
+              : undefined
+          }
+        >
+          <dt>Sent 24h</dt>
+          <dd className={status?.budget.hit ? 'warn' : undefined}>
+            {status
+              ? `${status.budget.used}${status.budget.limit > 0 ? `/${status.budget.limit}` : ''}${status.digest.pending > 0 ? ` +${status.digest.pending}` : ''}`
+              : '—'}
+          </dd>
+        </div>
         <div>
           <dt>Telegram</dt>
           <dd>

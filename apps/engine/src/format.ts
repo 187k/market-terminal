@@ -53,13 +53,29 @@ export function duration(ms: number): string {
 
 export const utcTime = (ts: number): string => new Date(ts).toISOString().slice(11, 19) + ' UTC';
 
-/** Footer shared by every message: status line and the analytical-tool disclaimer. */
+/** Related findings shown under a message, at most this many. */
+const RELATED_SHOWN = 6;
+
+/** Footer shared by every message: merged findings, importance, status line and disclaimer. */
 export function footer(status: FormatStatus): string {
+  const extra: string[] = [];
+  const related = status.related ?? [];
+  if (related.length > 0) {
+    extra.push(
+      `<b>Also</b> (same coin and direction):`,
+      ...related.slice(0, RELATED_SHOWN).map((r) => `• ${esc(r.title)}`),
+    );
+    if (related.length > RELATED_SHOWN) extra.push(`• … and ${related.length - RELATED_SHOWN} more`);
+  }
+  if (status.importance === 'high')
+    extra.push(
+      `⚡ <b>High importance</b>${status.importanceReason ? `: ${esc(status.importanceReason)}` : ''}`,
+    );
   const head =
     status.state === 'resolved'
       ? `✅ <b>Resolved</b> ${utcTime(status.updatedAt)} (open ${duration(status.updatedAt - status.firstSeenAt)})`
       : status.updates > 0
         ? `🔄 Updated ${utcTime(status.updatedAt)} · first seen ${utcTime(status.firstSeenAt)}`
         : `🕒 ${utcTime(status.firstSeenAt)}`;
-  return `${head}\n<i>Analytical signal, not a trading recommendation.</i>`;
+  return [...extra, head, '<i>Analytical signal, not a trading recommendation.</i>'].join('\n');
 }

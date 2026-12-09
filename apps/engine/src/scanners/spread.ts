@@ -110,6 +110,20 @@ async function execute(
   }
 }
 
+/**
+ * How far a spread is past its open thresholds: the weaker of gross ÷ `minGrossSpreadPct` and,
+ * for a positive `minNetSpreadPct`, net ÷ it (a non-positive net threshold is a pass/fail check).
+ */
+export function spreadStrength(
+  grossPct: number,
+  netPct: number,
+  s: Pick<SpreadSettings, 'minGrossSpreadPct' | 'minNetSpreadPct'>,
+): number {
+  const gross = s.minGrossSpreadPct > 0 ? grossPct / s.minGrossSpreadPct : 1;
+  const net = s.minNetSpreadPct > 0 ? netPct / s.minNetSpreadPct : netPct >= s.minNetSpreadPct ? Infinity : 0;
+  return Math.min(gross, net);
+}
+
 export async function evaluateSpread(
   view: MarketView,
   s: SpreadSettings,
@@ -131,7 +145,8 @@ export async function evaluateSpread(
     if (legs.length < 2) continue;
     evaluated++;
     const pair = bestPair(legs, s.allowMixedQuotes);
-    if (!pair || pair.grossPct < s.minGrossSpreadPct) continue;
+    // Down to resolveRatio × the threshold, a pair can keep an open signal alive (hysteresis).
+    if (!pair || pair.grossPct < s.minGrossSpreadPct * s.resolveRatio) continue;
     const { buy, sell, grossPct } = pair;
     if (grossPct > s.maxPlausibleSpreadPct) {
       warnings.push(
@@ -160,7 +175,8 @@ export async function evaluateSpread(
       else fundingCost = s.positionUsd * (buy.funding24h - sell.funding24h) * (s.holdingHours / 24);
     }
     const breakdown = profit({ qty, buyPrice, sellPrice, buyFeeRate, sellFeeRate, fundingCost });
-    if (breakdown.netPct < s.minNetSpreadPct) continue;
+    const strength = spreadStrength(grossPct, breakdown.netPct, s);
+    if (strength < s.resolveRatio) continue;
 
     const mids = legs.map((l) => (l.bid + l.ask) / 2);
     const averagePrice = mean(mids)!;
@@ -213,6 +229,7 @@ export async function evaluateSpread(
       value: breakdown.netPct,
       title: `${assetCode}: buy ${exchangeName(buy.exchange)}, sell ${exchangeName(sell.exchange)} · gross ${pct(grossPct)} · net ${pct(breakdown.netPct)}`,
       data,
+      strength,
     });
   }
   return { candidates, evaluated, warnings };

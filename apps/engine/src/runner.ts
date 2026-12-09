@@ -84,10 +84,14 @@ export class ScannerRunner {
     }
   }
 
-  statuses(counts: Map<string, { count: number; last: number | null }>): ScannerStatusDto[] {
+  statuses(
+    counts: Map<string, { count: number; last: number | null }>,
+    now = Date.now(),
+  ): ScannerStatusDto[] {
     return this.#opts.scanners.map((def) => {
       const st = this.#state.get(def.id)!;
       const cfg = this.#opts.settings.get(def.id);
+      const delivery = this.#opts.engine.delivery(def.id, now);
       const telegram = cfg.settings.notifyTelegram
         ? this.#opts.telegramStatus(def.id)
         : { state: 'disabled' as const, detail: 'switched off in the scanner settings' };
@@ -102,7 +106,13 @@ export class ScannerRunner {
         signals24h: counts.get(def.id)?.count ?? 0,
         lastSignalAt: counts.get(def.id)?.last ?? null,
         telegram,
-        warnings: st.warnings,
+        ...delivery,
+        warnings: delivery.budget.hit
+          ? [
+              ...st.warnings,
+              `daily Telegram budget reached (${delivery.budget.used}/${delivery.budget.limit} messages in 24 h): normal signals go to the digest`,
+            ]
+          : st.warnings,
         error: st.error,
       };
     });

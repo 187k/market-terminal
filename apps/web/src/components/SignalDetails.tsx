@@ -508,12 +508,27 @@ export function SignalDetails({ signal }: { signal: SignalDto }) {
           ['Resolved', formatWhen(signal.resolvedAt)],
           ['Peak', String(Math.round(signal.peakValue * 1000) / 1000)],
           ['Significant updates', String(signal.updates)],
+          ['Reopened', String(signal.reopens)],
+          [
+            'Importance',
+            `${signal.importance}${signal.importanceReason ? ` (${signal.importanceReason})` : ''}`,
+          ],
           [
             'Telegram',
             `${signal.telegram.state}${signal.telegram.detail ? ` (${signal.telegram.detail})` : ''}`,
           ],
         ]}
       />
+      {(signal.related ?? []).length > 0 && (
+        <>
+          <h3 className="small muted">Also found (merged into this signal)</h3>
+          <ul className="small">
+            {(signal.related ?? []).map((r) => (
+              <li key={r.key}>{r.title}</li>
+            ))}
+          </ul>
+        </>
+      )}
       {signal.scanner === 'fair-price' && <FairPrice d={d as Partial<FairPriceData>} />}
       {signal.scanner === 'open-interest' && <OpenInterest d={d as Partial<OpenInterestData>} />}
       {signal.scanner === 'funding' && <Funding d={d as Partial<FundingData>} />}

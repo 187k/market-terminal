@@ -88,6 +88,11 @@ model Signal {
   updates           Int       @default(0)
   /// Times the signal reappeared within its cooldown and was reopened (same row and message).
   reopens           Int       @default(0)
+  /// "normal" | "high" (Stage 7): high signals get their own Telegram message with a notification.
+  importance        String    @default("normal")
+  importanceReason  String?
+  /// Other findings merged into this signal by the scanner's cooldown scope (JSON array).
+  related           Json      @default("[]")
   data              Json
   telegramState     String
   telegramMessageId Int?

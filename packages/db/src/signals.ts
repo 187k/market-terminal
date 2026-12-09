@@ -1,4 +1,4 @@
-import type { ExchangeId, ScannerId, SignalDto, TelegramState } from '@mip/core';
+import type { ExchangeId, RelatedFinding, ScannerId, SignalDto, TelegramState } from '@mip/core';
 import type { Signal } from './generated/prisma/client.js';
 
 /** Converts a `signals` row to the DTO shared by the engine, the API and the dashboard. */
@@ -20,6 +20,9 @@ export function signalRowToDto(r: Signal): SignalDto {
     resolvedAt: r.resolvedAt?.getTime() ?? null,
     updates: r.updates,
     reopens: r.reopens,
+    importance: r.importance === 'high' ? 'high' : 'normal',
+    importanceReason: r.importanceReason,
+    related: Array.isArray(r.related) ? (r.related as unknown as RelatedFinding[]) : [],
     data: (r.data ?? {}) as Record<string, unknown>,
     telegram: {
       state: r.telegramState as TelegramState,

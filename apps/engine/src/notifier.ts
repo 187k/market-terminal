@@ -1,7 +1,7 @@
 import { Api, GrammyError, HttpError } from 'grammy';
 import { RateLimiter } from '@mip/connectors';
 import type { EngineEnv, Logger, ScannerId } from '@mip/core';
-import type { SignalNotifier } from './signals.js';
+import type { SendOptions, SignalNotifier } from './signals.js';
 
 export interface BotConfig {
   token: string;
@@ -136,12 +136,14 @@ export class TelegramNotifier implements SignalNotifier {
     return { state: this.#slots.get(scanner)?.fatal ? 'error' : 'disabled', detail: reason };
   }
 
-  async send(scanner: ScannerId, html: string): Promise<number> {
+  async send(scanner: ScannerId, html: string, options: SendOptions = {}): Promise<number> {
     const slot = this.#slotOrThrow(scanner);
     const msg = await this.#call(scanner, slot, () =>
       slot.api.sendMessage(this.#config.chatId!, html, {
         parse_mode: 'HTML',
         link_preview_options: { is_disabled: true },
+        // Normal-importance messages and digests arrive without a notification sound.
+        ...(options.silent ? { disable_notification: true } : {}),
         ...(slot.topicId !== undefined ? { message_thread_id: slot.topicId } : {}),
       }),
     );

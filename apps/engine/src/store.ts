@@ -1,9 +1,18 @@
-import type { SignalDto } from '@mip/core';
+import type { ScannerId, SignalDto } from '@mip/core';
 import { signalRowToDto, type Prisma, type PrismaClient } from '@mip/db';
 import type { SignalStore } from './signals.js';
 
 function columns(s: SignalDto) {
   return {
+    // A signal adopted into a new cooldown scope gets the scope key; merged signals may change
+    // their primary exchange / instrument while open.
+    key: s.key,
+    exchange: s.exchange,
+    symbol: s.symbol,
+    direction: s.direction,
+    importance: s.importance,
+    importanceReason: s.importanceReason,
+    related: s.related as unknown as Prisma.InputJsonValue,
     title: s.title,
     value: s.value,
     peakValue: s.peakValue,
@@ -26,11 +35,7 @@ export class PrismaSignalStore implements SignalStore {
     const row = await this.prisma.signal.create({
       data: {
         scanner: s.scanner,
-        key: s.key,
-        exchange: s.exchange,
-        symbol: s.symbol,
         asset: s.asset,
-        direction: s.direction,
         firstSeenAt: new Date(s.firstSeenAt),
         ...columns(s),
       },
@@ -51,6 +56,15 @@ export class PrismaSignalStore implements SignalStore {
       take: 5_000,
     });
     return rows.map(signalRowToDto);
+  }
+
+  async sentSince(since: number): Promise<{ scanner: ScannerId; at: number }[]> {
+    const rows = await this.prisma.signal.findMany({
+      where: { firstSeenAt: { gte: new Date(since) }, telegramMessageId: { not: null } },
+      select: { scanner: true, firstSeenAt: true },
+      orderBy: { firstSeenAt: 'asc' },
+    });
+    return rows.map((r) => ({ scanner: r.scanner as ScannerId, at: r.firstSeenAt.getTime() }));
   }
 
   /** Deletes resolved signals that resolved before `before`; open signals are never deleted. */

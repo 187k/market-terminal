@@ -98,7 +98,7 @@ describe('funding normalisation and settlements', () => {
       { exchange: 'gate', symbol: 'BTC_USDT', rate: 0.00005, interval: 4 },
       { exchange: 'bybit', symbol: 'BTCUSDT', rate: 0.0001, interval: 8 },
     ]);
-    const r = evaluateFunding(v, { ...defaults, signalArbitrage: false, extreme24hPct: 0 }, noHistory);
+    const r = evaluateFunding(v, { ...defaults, signalArbitrage: false, extreme24hPct: 0 }, noHistory, NOW);
     const by = Object.fromEntries(r.candidates.map((c) => [c.exchange, c.value]));
     expect(by.hyperliquid).toBeCloseTo(0.03, 12); // 0.00125 % × 24
     expect(by.gate).toBeCloseTo(0.03, 12); // 0.005 % × 6
@@ -128,10 +128,26 @@ describe('funding normalisation and settlements', () => {
 describe('Funding scanner', () => {
   it('flags extreme funding with its sign', () => {
     const v = view([{ exchange: 'bybit', symbol: 'BTCUSDT', rate: 0.0015, interval: 8 }]);
-    const c = evaluateFunding(v, defaults, noHistory).candidates;
+    const c = evaluateFunding(v, defaults, noHistory, NOW).candidates;
     expect(c).toHaveLength(1);
     expect(c[0]).toMatchObject({ key: 'extreme:bybit:BTCUSDT:POSITIVE', direction: 'POSITIVE' });
     expect(c[0]!.value).toBeCloseTo(0.45, 12);
+  });
+
+  it('reports strength and makes an extreme rate high importance shortly before settlement', () => {
+    // 0.45 %/24h vs the 0.3 % threshold; settlement at NOW + 1 h
+    const v = view([{ exchange: 'bybit', symbol: 'BTCUSDT', rate: 0.0015, interval: 8 }]);
+    const early = evaluateFunding(v, defaults, noHistory, NOW).candidates[0]!;
+    expect(early.strength).toBeCloseTo(0.45 / defaults.extreme24hPct, 9);
+    expect(early.forceHigh).toBeNull();
+    const late = evaluateFunding(v, defaults, noHistory, NOW + 35 * 60_000).candidates[0]!;
+    expect(late.forceHigh).toMatch(/^settles in .+ on Bybit$/);
+    expect(
+      evaluateFunding(v, { ...defaults, preSettlementMinutes: 0 }, noHistory, NOW + 35 * 60_000)
+        .candidates[0]!.forceHigh,
+    ).toBeNull();
+    // after settlement time has passed: no escalation from a stale countdown
+    expect(evaluateFunding(v, defaults, noHistory, NOW + H + 1000).candidates[0]!.forceHigh).toBeNull();
   });
 
   it('builds the funding arbitrage pair: long the lowest, short the highest 24 h funding', () => {
@@ -140,7 +156,7 @@ describe('Funding scanner', () => {
       { exchange: 'bybit', symbol: 'BTCUSDT', rate: 0.0003, interval: 8 }, // +0.09 %/24h
       { exchange: 'gate', symbol: 'BTC_USDT', rate: 0.0001, interval: 8 },
     ]);
-    const arb = evaluateFunding(v, { ...defaults, signalExtremes: false }, noHistory).candidates[0]!;
+    const arb = evaluateFunding(v, { ...defaults, signalExtremes: false }, noHistory, NOW).candidates[0]!;
     expect(arb.key).toBe('arb:bitcoin:hyperliquid:bybit');
     expect(arb.value).toBeCloseTo(0.186, 9);
     const d = arb.data as FundingData;
@@ -156,7 +172,7 @@ describe('Funding scanner', () => {
       { exchange: 'bybit', symbol: 'BTCUSDT', rate: 0.0001, interval: 8 },
       { exchange: 'gate', symbol: 'BTC_USDT', rate: 0.00012, interval: 8 },
     ]);
-    expect(evaluateFunding(v, defaults, noHistory).candidates).toHaveLength(0);
+    expect(evaluateFunding(v, defaults, noHistory, NOW).candidates).toHaveLength(0);
   });
 
   it('formats extremes with current and last settled rates', () => {
@@ -181,7 +197,7 @@ describe('Funding scanner', () => {
         nextFundingTime: NOW + H,
       },
     ];
-    const c = evaluateFunding(v, defaults, { series: () => settled }).candidates[0]!;
+    const c = evaluateFunding(v, defaults, { series: () => settled }, NOW).candidates[0]!;
     const html = formatFunding(c, { state: 'active', firstSeenAt: NOW, updatedAt: NOW, updates: 0 });
     expect(html).toContain('Current (estimate for the next settlement)');
     expect(html).toContain('Last settled: −0.1000 %');
@@ -199,6 +215,7 @@ describe('Funding scanner on a recorded market view (real data)', () => {
       v,
       { ...defaults, extreme24hPct: 0, signalArbitrage: false, minTurnover24hUsd: 0 },
       noHistory,
+      now,
     );
     expect(r.evaluated).toBeGreaterThan(30);
     const intervals = new Set<number>();

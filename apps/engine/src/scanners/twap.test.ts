@@ -17,13 +17,17 @@ import { buildView } from '../view.js';
 import {
   confirmedGroups,
   evaluateTwap,
+  twapNotionalThreshold,
   findPattern,
   formatTwap,
   toExecutions,
   type TwapData,
 } from './twap.js';
 
-const defaults = defaultSettings('twap') as TwapSettings;
+// The synthetic patterns below score about 0.7 and are $100k on a $500M-turnover instrument; the
+// Stage 7 confidence default (0.75) and turnover-relative threshold are tested separately.
+const stage7 = defaultSettings('twap') as TwapSettings;
+const defaults = { ...stage7, minConfidence: 0.6, minNotionalPctOfTurnover: 0 };
 const NOW = 1_800_000_000_000;
 
 /** Deterministic pseudo-random numbers (mulberry32) so tests never flake. */
@@ -299,5 +303,34 @@ describe('TradeBuffer', () => {
     expect(b.get('bybit', 'XUSDT').map((t) => t.ts)).toEqual([NOW - 90_000, NOW - 30_000, NOW - 10_000]);
     b.trim(NOW);
     expect(b.get('bybit', 'XUSDT')).toHaveLength(2);
+  });
+});
+
+describe('TWAP thresholds (Stage 7)', () => {
+  it('raises the notional floor to a share of 24 h turnover', () => {
+    expect(stage7.minConfidence).toBe(0.75);
+    // 0.05 % of $500M = $250k > the $25k floor
+    expect(twapNotionalThreshold(stage7, 5e8)).toBeCloseTo(250_000, 6);
+    // small cap: 0.05 % of $10M = $5k < floor
+    expect(twapNotionalThreshold(stage7, 1e7)).toBe(25_000);
+    // no turnover figure: only the floor
+    expect(twapNotionalThreshold(stage7, null)).toBe(25_000);
+  });
+
+  it('keeps a $100k pattern on a big coin as hold-only and opens it on a small one', () => {
+    const buffer = new TradeBuffer(30 * 60_000);
+    buffer.add(twapTrades(20, 50, 30_000, { jitter: 1_000 }));
+    const s = { ...stage7, minConfidence: 0.6 };
+    // $500M turnover → threshold $250k → strength 0.4 < resolveRatio 0.5: nothing
+    expect(evaluateTwap(viewFor('bybit', 'XUSDT'), s, buffer, null, NOW).candidates).toHaveLength(0);
+    // with the share switched off the floor applies: $100k / $25k = 4× → opens (and is "high")
+    const [c] = evaluateTwap(
+      viewFor('bybit', 'XUSDT'),
+      { ...s, minNotionalPctOfTurnover: 0 },
+      buffer,
+      null,
+      NOW,
+    ).candidates;
+    expect(c!.strength).toBeCloseTo(4, 1);
   });
 });

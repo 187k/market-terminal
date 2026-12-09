@@ -429,6 +429,20 @@ export function commonColumns(onAsset: (asset: string) => void): {
         render: (s) => (s.exchange ? exName(s.exchange) : exchangesOf(s).map(exName).join(' / ') || dash),
       },
       {
+        key: 'imp',
+        label: 'Imp.',
+        title: 'Importance: high = own Telegram message with sound; normal = digest or silent message',
+        sortValue: (s) => (s.importance === 'high' ? 1 : 0),
+        render: (s) =>
+          s.importance === 'high' ? (
+            <span className="warn" title={s.importanceReason ?? undefined}>
+              ⚡ high
+            </span>
+          ) : (
+            <span className="muted">normal</span>
+          ),
+      },
+      {
         key: 'dir',
         label: 'Direction',
         title: 'Analytical direction, not a trading recommendation',
@@ -457,7 +471,13 @@ export function commonColumns(onAsset: (asset: string) => void): {
         sortValue: (s) => s.telegram.state,
         render: (s) => (
           <span
-            className={s.telegram.state === 'failed' ? 'neg' : s.telegram.state === 'sent' ? '' : 'muted'}
+            className={
+              s.telegram.state === 'failed'
+                ? 'neg'
+                : s.telegram.state === 'sent' || s.telegram.state === 'digested'
+                  ? ''
+                  : 'muted'
+            }
             title={s.telegram.detail ?? undefined}
           >
             {s.telegram.state}

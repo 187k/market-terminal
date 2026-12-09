@@ -99,14 +99,15 @@ export function evaluateOpenInterest(
     for (const w of OI_WINDOWS) {
       const r = windows[w];
       if (!r.available) continue;
+      // ratio = change ÷ threshold; down to resolveRatio it can keep an open signal alive.
       const t = s.thresholds[w];
-      if (s.signalOnGrowth && t.growthPct > 0 && r.changePct >= t.growthPct) {
+      if (s.signalOnGrowth && t.growthPct > 0 && r.changePct > 0) {
         const ratio = r.changePct / t.growthPct;
-        if (!best || ratio > best.ratio) best = { w, ratio, dir: 'UP' };
+        if (ratio >= s.resolveRatio && (!best || ratio > best.ratio)) best = { w, ratio, dir: 'UP' };
       }
-      if (s.signalOnDecline && t.declinePct > 0 && r.changePct <= -t.declinePct) {
+      if (s.signalOnDecline && t.declinePct > 0 && r.changePct < 0) {
         const ratio = -r.changePct / t.declinePct;
-        if (!best || ratio > best.ratio) best = { w, ratio, dir: 'DOWN' };
+        if (ratio >= s.resolveRatio && (!best || ratio > best.ratio)) best = { w, ratio, dir: 'DOWN' };
       }
     }
     if (!best) continue;
@@ -137,6 +138,7 @@ export function evaluateOpenInterest(
       value: primary.changePct,
       title: `OI ${pct(primary.changePct, 1)} in ${best.w} · ${row.symbol} on ${exchangeName(row.exchange)} (price ${pct(primary.priceChangePct, 1)})`,
       data,
+      strength: best.ratio,
     });
   }
   const warnings: string[] = [];

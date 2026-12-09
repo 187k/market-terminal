@@ -55,6 +55,39 @@ const META: Record<string, Meta> = {
     unit: '%',
     help: 'Relative change of the main figure that counts as significant and edits the message.',
   },
+  resolveRatio: {
+    label: 'Keep open down to',
+    unit: '× threshold',
+    help: 'Hysteresis: an open signal stays open while its figure is at least this share of the open threshold, so values hovering around the threshold do not open and close repeatedly.',
+  },
+  cooldownScope: {
+    label: 'One signal per',
+    help: 'asset = one signal per coin and direction (other exchanges and windows are listed in it); asset+exchange = per coin, exchange and direction; signal = every finding separately.',
+  },
+  // Importance and delivery
+  highStrength: {
+    label: 'High importance from',
+    unit: '× threshold',
+    help: 'A signal this far past its open threshold is high importance: its own Telegram message with sound.',
+  },
+  highMinExchanges: {
+    label: 'High importance when on at least',
+    unit: 'exchanges',
+    help: 'Merged findings from this many exchanges make a signal high importance. 0 = off.',
+  },
+  normalDelivery: {
+    label: 'Normal-importance signals',
+    help: 'digest = listed in one message per digest interval; message = own message without sound (within the daily budget); none = dashboard only.',
+  },
+  digestIntervalMinutes: {
+    label: 'Digest every',
+    unit: 'min',
+    help: 'Aligned to the clock (60 = on the hour). 0 = no digest.',
+  },
+  maxSignalsPerDay: {
+    label: 'Max own messages per 24 h',
+    help: 'Rolling 24 h. Beyond it normal signals go to the digest; high-importance signals are always sent. 0 = no limit.',
+  },
   // Fair price
   minDeviationPct: { label: 'Min deviation', unit: '%', help: '|last − mark| / mark × 100' },
   requireExecutable: {
@@ -77,6 +110,11 @@ const META: Record<string, Meta> = {
   minOiUsd: { label: 'Min open interest', unit: '$', help: 'Current OI × mark price.' },
   // Funding
   extreme24hPct: { label: 'Extreme funding, normalised to 24h', unit: '%' },
+  preSettlementMinutes: {
+    label: 'High importance before settlement',
+    unit: 'min',
+    help: 'An extreme rate within this time of the next funding payment becomes high importance. 0 = off.',
+  },
   signalExtremes: { label: 'Signal extreme funding' },
   minDifference24hPct: { label: 'Min difference between exchanges, 24h', unit: '%' },
   signalArbitrage: { label: 'Signal differences between exchanges' },
@@ -105,6 +143,11 @@ const META: Record<string, Meta> = {
   minSlices: { label: 'Min similar executions' },
   minDurationSec: { label: 'Min duration', unit: 's' },
   minNotionalUsd: { label: 'Min executed volume', unit: '$' },
+  minNotionalPctOfTurnover: {
+    label: 'Min executed volume, share of 24h turnover',
+    unit: '%',
+    help: 'Heuristic patterns must also reach this share of the instrument’s 24 h turnover (whichever is larger). Exchange-confirmed TWAPs need only the absolute minimum.',
+  },
   sizeTolerancePct: { label: 'Similar size tolerance', unit: '%' },
   minConfidence: {
     label: 'Min confidence',
@@ -115,7 +158,18 @@ const META: Record<string, Meta> = {
 };
 
 const GROUPS: { title: string; keys: string[] }[] = [
-  { title: 'Notifications', keys: ['notifyTelegram', 'notifyResolved'] },
+  {
+    title: 'Notifications',
+    keys: [
+      'notifyTelegram',
+      'notifyResolved',
+      'highStrength',
+      'highMinExchanges',
+      'normalDelivery',
+      'digestIntervalMinutes',
+      'maxSignalsPerDay',
+    ],
+  },
   {
     title: 'Filters',
     keys: [
@@ -133,6 +187,8 @@ const GROUPS: { title: string; keys: string[] }[] = [
     keys: [
       'confirmSec',
       'resolveAfterSec',
+      'resolveRatio',
+      'cooldownScope',
       'cooldownMinutes',
       'minUpdateIntervalSec',
       'significantChangePct',
