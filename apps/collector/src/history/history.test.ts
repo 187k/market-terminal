@@ -6,7 +6,7 @@ import { FundingSync, fundingDue } from './funding-sync.js';
 import { OiBackfill } from './oi-backfill.js';
 import { RequestPacer } from './pacer.js';
 import { partitionDay, partitionName, partitionPlan } from './partitions.js';
-import { HistoryRollup, daysToRoll, type RollupStore } from './rollup.js';
+import { HistoryRollup, daysToRoll, finalPassMs, type RollupStore } from './rollup.js';
 
 const logger = createLogger({ service: 'test', level: 'silent' });
 const MIN = 60_000;
@@ -269,5 +269,15 @@ describe('roll-up', () => {
       now: () => T0,
     }).run();
     expect(calls).toEqual(['roll 9 5', 'roll 9 60', 'done 9', 'purge 5 180']);
+  });
+});
+
+describe('finalPassMs', () => {
+  it('waits for the backfill horizon, but never past the minute retention', () => {
+    const H = 3_600_000;
+    expect(finalPassMs(24, 7)).toBe(25 * H);
+    // a 7-day OI backfill with 7 days of minute data: the pass must run while the day is still kept
+    expect(finalPassMs(168, 7)).toBe(6 * 24 * H - H);
+    expect(finalPassMs(168, 1)).toBe(0);
   });
 });

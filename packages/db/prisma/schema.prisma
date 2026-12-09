@@ -209,6 +209,11 @@ model MarketSnapshot {
   fundingInterval Float?
   nextFundingTime DateTime? @db.Timestamptz(3)
   turnover24h     Float?
+  /// Best bid / ask (per contract base unit) and their sizes (base units), Phase 2A.
+  bid             Float?
+  ask             Float?
+  bidSize         Float?
+  askSize         Float?
 
   @@id([exchange, symbol, ts])
   @@index([ts])
@@ -328,6 +333,11 @@ model MarketBar {
   fundingRate     Float?
   fundingInterval Float?
   turnover24h     Float?
+  /// Last best bid / ask and sizes in the bar (Phase 2A).
+  bid             Float?
+  ask             Float?
+  bidSize         Float?
+  askSize         Float?
   /// Snapshot minutes behind the other values.
   snapshotMinutes Int
 

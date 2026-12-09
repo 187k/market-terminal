@@ -10,3 +10,4 @@ export * from './liquidation.js';
 export * from './clock.js';
 export * from './outcomes.js';
 export * from './funding-history.js';
+export * from './baseline.js';

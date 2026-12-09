@@ -112,7 +112,9 @@ const OI_ENDPOINTS: Readonly<Record<OiHistoryExchange, PagedEndpoint<OiHistoryPo
     parse: (b) => rows(b?.result?.list).map((r) => oiPoint(r?.timestamp, r?.singleOpenInterest)),
   },
   binance: {
-    order: 'asc',
+    // [O] observed 2026-12-09: the endpoint returns the newest `limit` rows up to `endTime` (in
+    // ascending order) whatever `startTime` is, so it is paged backwards by `endTime`.
+    order: 'desc',
     limit: 500,
     request: (symbol, w) => ({
       path: '/futures/data/openInterestHist',

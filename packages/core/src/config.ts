@@ -119,9 +119,10 @@ export const collectorEnvSchema = baseEnvSchema.extend({
   /**
    * Hours of exchange open-interest history (5-minute steps, with the mark price) written into the
    * snapshots at start for Bybit, Binance and Gate, so OI windows work right after a restart.
-   * Only gaps are filled. 0 = off. Binance serves at most 30 days.
+   * Only gaps are filled. 0 = off. Binance serves at most 30 days. Default 7 days (Phase 2A; was
+   * 24 h): the OI baselines (`baselineDays`, default 7) then have their history right away.
    */
-  OI_BACKFILL_HOURS: z.coerce.number().min(0).max(720).default(24),
+  OI_BACKFILL_HOURS: z.coerce.number().min(0).max(720).default(168),
   /** Store every settled funding rate from the exchanges' history endpoints (`funding_settlements`). */
   FUNDING_HISTORY_ENABLED: booleanString.default(true),
   /** Days of funding history loaded for an instrument that has none stored yet. */
@@ -176,6 +177,8 @@ export const engineEnvSchema = baseEnvSchema.extend({
   SIGNAL_RETENTION_DAYS: z.coerce.number().min(8).max(3650).default(90),
   /** Same override as the collector's: the engine fetches MEXC order books for the spread scanner. */
   MEXC_REST_URL: z.url().optional(),
+  /** The collector's trade filter, named in the OI scanner's CVD line (same `.env`). */
+  TRADES_MIN_NOTIONAL_USD: z.coerce.number().min(0).default(500),
 });
 
 export const apiEnvSchema = baseEnvSchema.extend({

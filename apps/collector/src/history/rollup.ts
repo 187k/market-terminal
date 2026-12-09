@@ -38,6 +38,14 @@ export function daysToRoll(
   return out;
 }
 
+/**
+ * When the final pass of a day runs: after the backfill horizon + 1 h, but while the day's minute
+ * data is still kept (a longer backfill than the retention would otherwise never get its pass).
+ */
+export function finalPassMs(backfillHours: number, minuteRetentionDays: number): number {
+  return Math.max(0, Math.min((backfillHours + 1) * HOUR, (minuteRetentionDays - 1) * DAY - HOUR));
+}
+
 export interface HistoryRollupOptions {
   store: RollupStore;
   logger: Logger;
@@ -75,7 +83,7 @@ export class HistoryRollup {
         await this.o.store.doneDays(),
         now,
         this.o.minuteRetentionDays,
-        (this.o.backfillHours + 1) * HOUR,
+        finalPassMs(this.o.backfillHours, this.o.minuteRetentionDays),
       );
       for (const day of days) {
         const started = this.#now();
@@ -123,10 +131,10 @@ export function prismaRollupStore(prisma: PrismaClient): RollupStore {
       return prisma.$executeRaw(Prisma.sql`
         INSERT INTO "market_bars" ("exchange", "symbol", "resolution", "ts", "open", "high", "low", "close",
           "volume", "turnover", "candleMinutes", "mark", "last", "openInterest", "fundingRate",
-          "fundingInterval", "turnover24h", "snapshotMinutes")
+          "fundingInterval", "turnover24h", "bid", "ask", "bidSize", "askSize", "snapshotMinutes")
         SELECT COALESCE(c.exchange, s.exchange), COALESCE(c.symbol, s.symbol), ${resolution},
           COALESCE(c.bucket, s.bucket), c.open, c.high, c.low, c.close, c.volume, c.turnover,
-          COALESCE(c.n, 0), s.mark, s.last, s.oi, s.fr, s.fi, s.t24, COALESCE(s.n, 0)
+          COALESCE(c.n, 0), s.mark, s.last, s.oi, s.fr, s.fi, s.t24, s.bid, s.ask, s.bsz, s.asz, COALESCE(s.n, 0)
         FROM (
           SELECT "exchange" AS exchange, "symbol" AS symbol,
             date_bin(${step}::interval, "openTime", ${origin}) AS bucket,
@@ -141,6 +149,7 @@ export function prismaRollupStore(prisma: PrismaClient): RollupStore {
             date_bin(${step}::interval, "ts", ${origin}) AS bucket,
             ${last('mark')} AS mark, ${last('last')} AS last, ${last('openInterest')} AS oi,
             ${last('fundingRate')} AS fr, ${last('fundingInterval')} AS fi, ${last('turnover24h')} AS t24,
+            ${last('bid')} AS bid, ${last('ask')} AS ask, ${last('bidSize')} AS bsz, ${last('askSize')} AS asz,
             count(*)::int AS n
           FROM "market_snapshots" WHERE "ts" >= ${from} AND "ts" < ${to}
           GROUP BY 1, 2, 3
@@ -151,6 +160,8 @@ export function prismaRollupStore(prisma: PrismaClient): RollupStore {
           "candleMinutes" = EXCLUDED."candleMinutes", "mark" = EXCLUDED."mark", "last" = EXCLUDED."last",
           "openInterest" = EXCLUDED."openInterest", "fundingRate" = EXCLUDED."fundingRate",
           "fundingInterval" = EXCLUDED."fundingInterval", "turnover24h" = EXCLUDED."turnover24h",
+          "bid" = EXCLUDED."bid", "ask" = EXCLUDED."ask", "bidSize" = EXCLUDED."bidSize",
+          "askSize" = EXCLUDED."askSize",
           "snapshotMinutes" = EXCLUDED."snapshotMinutes"`);
     },
     async markDone(day, at) {

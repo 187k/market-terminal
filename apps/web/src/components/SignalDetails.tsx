@@ -118,6 +118,87 @@ function FairPrice({ d }: { d: Partial<FairPriceData> }) {
   );
 }
 
+const BASIS: Record<string, string> = {
+  absolute: 'fixed threshold',
+  zscore: 'z-score threshold',
+  both: 'z-score and fixed floor',
+  absolute_warming_up: 'fixed threshold (z-score warming up)',
+};
+
+/** Stage 7 context of an OI signal: volume ratio, CVD, liquidations, all exchanges. */
+function oiContext(d: Partial<OpenInterestData>): [string, ReactNode, string?][] {
+  const items: [string, ReactNode, string?][] = [];
+  if (d.thresholdBasis)
+    items.push([
+      'Signal on',
+      `${BASIS[d.thresholdBasis] ?? d.thresholdBasis}${d.thresholdBasis === 'both' || d.thresholdBasis === 'zscore' ? ` (z ≥ ${d.zThreshold})` : ''}`,
+      'Threshold mode: z-score against the instrument’s own history, fixed percentages, or both',
+    ]);
+  if (d.volatility1mPct !== undefined)
+    items.push([
+      'Volatility',
+      n(d.volatility1mPct, (x) => `${x.toFixed(3)} %/min`),
+      'σ of 1-minute returns over the last 24 h (stored candles)',
+    ]);
+  const v = d.oiVolume;
+  if (v)
+    items.push([
+      'ΔOI ÷ volume',
+      v.available ? (
+        `${(v.ratio * 100).toFixed(1)} % over ${v.spanMinutes} min`
+      ) : (
+        <span className="muted">{v.reason}</span>
+      ),
+      'High: positions are being built; low: churn (trading without net new positions)',
+    ]);
+  const c = d.cvd;
+  if (c)
+    items.push([
+      'CVD',
+      c.available ? (
+        <>
+          <span
+            className={signTone(c.netUsd)}
+          >{`${c.netUsd >= 0 ? '+' : '−'}${usd(Math.abs(c.netUsd))}`}</span>
+          <span className="muted"> {c.window}</span>
+        </>
+      ) : (
+        <span className="muted">{c.reason}</span>
+      ),
+      c.available
+        ? `Aggressive buys ${usd(c.buyUsd)} − sells ${usd(c.sellUsd)}, ${c.trades} trades of ${usd(c.minTradeUsd)} or more (smaller trades are not in the stream)`
+        : undefined,
+    ]);
+  const l = d.liquidations;
+  if (l)
+    items.push([
+      'Liquidations',
+      l.available ? (
+        `longs ${usd(l.longUsd)} · shorts ${usd(l.shortUsd)} (${l.window})`
+      ) : (
+        <span className="muted">{l.reason}</span>
+      ),
+      l.available
+        ? `${l.count} reported; feed connected ${l.coveragePct.toFixed(0)} % of the window${l.feed === 'sampled' ? '; the exchange sends a sample, so this undercounts' : ''}`
+        : undefined,
+    ]);
+  const a = d.aggregate;
+  if (a)
+    items.push([
+      `All exchanges, ${a.window}`,
+      <>
+        median {pct(a.medianPct, 1)}
+        <span className="muted">
+          {' '}
+          · {a.rising}↑ {a.falling}↓ of {a.exchanges}
+        </span>
+      </>,
+      a.legs.map((x) => `${exName(x.exchange)} ${formatSignedPct(x.changePct, 1)}`).join(', ') +
+        ' (percentages only: OI units differ between exchanges)',
+    ]);
+  return items;
+}
+
 function OpenInterest({ d }: { d: Partial<OpenInterestData> }) {
   return (
     <>
@@ -135,6 +216,7 @@ function OpenInterest({ d }: { d: Partial<OpenInterestData> }) {
             </>,
           ],
           ['24h turnover', usd(d.turnover24h)],
+          ...oiContext(d),
           [
             'Long/short ratio',
             'not collected',
@@ -148,9 +230,18 @@ function OpenInterest({ d }: { d: Partial<OpenInterestData> }) {
             <tr>
               <th>Window</th>
               <th className="num">OI change</th>
+              <th
+                className="num"
+                title="Robust z-score against this instrument's own changes over the same window"
+              >
+                z
+              </th>
               <th className="num">Change, base</th>
               <th className="num">Change, $</th>
               <th className="num">Price change</th>
+              <th className="num" title="Price change ÷ (σ of 1-minute returns × √minutes)">
+                Price, σ
+              </th>
               <th>Scenario</th>
             </tr>
           </thead>
@@ -162,7 +253,7 @@ function OpenInterest({ d }: { d: Partial<OpenInterestData> }) {
                 return (
                   <tr key={w}>
                     <td>{w}</td>
-                    <td colSpan={5} className="muted">
+                    <td colSpan={7} className="muted">
                       {r?.reason === 'warming_up' ? 'history still warming up' : 'no snapshot near that time'}
                     </td>
                   </tr>
@@ -174,9 +265,32 @@ function OpenInterest({ d }: { d: Partial<OpenInterestData> }) {
                     {primary ? ' ★' : ''}
                   </td>
                   <td className="num">{pct(r.changePct, 1)}</td>
+                  <td
+                    className="num"
+                    title={
+                      r.typicalPct != null
+                        ? `typical change ±${r.typicalPct.toFixed(2)} %`
+                        : r.zNote === 'no_variation'
+                          ? 'no variation in the history'
+                          : r.zNote === 'warming_up'
+                            ? 'baseline still warming up'
+                            : undefined
+                    }
+                  >
+                    {r.z != null ? (
+                      <span className={signTone(r.z)}>{`${r.z > 0 ? '+' : ''}${r.z.toFixed(1)}`}</span>
+                    ) : (
+                      <span className="muted">
+                        {r.zNote === 'no_variation' ? 'flat' : r.zNote ? 'warming' : dash}
+                      </span>
+                    )}
+                  </td>
                   <td className="num">{formatCompact(r.changeBase)}</td>
                   <td className="num">{usd(r.changeUsd)}</td>
                   <td className="num">{pct(r.priceChangePct)}</td>
+                  <td className="num">
+                    {n(r.priceSigma, (x) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(1)}σ`)}
+                  </td>
                   <td>
                     {r.scenario ? (
                       <>

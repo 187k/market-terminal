@@ -16,7 +16,7 @@ function fields(values: Partial<Record<MarketField, number>>): Record<MarketFiel
 }
 
 describe('snapshotRows', () => {
-  it('stores fresh values only and skips instruments with nothing fresh', () => {
+  it('stores fresh values only (book quotes included) and skips instruments with nothing fresh', () => {
     const snap: ExchangeMarketSnapshot = {
       exchange: 'bybit',
       ts: 1,
@@ -28,6 +28,8 @@ describe('snapshotRows', () => {
             openInterest: 5,
             nextFundingTime: 1_800_000_000_000,
             fundingIntervalHours: 8,
+            bid: 9.9,
+            askSize: 3,
           }),
         },
         { symbol: 'B', fields: fields({ bid: 1 }) },
@@ -46,6 +48,10 @@ describe('snapshotRows', () => {
       fundingInterval: 8,
       nextFundingTime: new Date(1_800_000_000_000),
       turnover24h: null,
+      bid: 9.9,
+      ask: null,
+      bidSize: null,
+      askSize: 3,
     });
   });
 });

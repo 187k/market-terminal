@@ -25,6 +25,11 @@ export function snapshotRows(
         fundingInterval: v('fundingIntervalHours'),
         nextFundingTime: v('nextFundingTime') === null ? null : new Date(v('nextFundingTime')!),
         turnover24h: v('turnover24h'),
+        // Phase 2A: book quotes for the Fair Price baselines (premium, consensus).
+        bid: v('bid'),
+        ask: v('ask'),
+        bidSize: v('bidSize'),
+        askSize: v('askSize'),
       };
       // A row with nothing fresh carries no information.
       if (row.mark !== null || row.last !== null || row.openInterest !== null || row.fundingRate !== null)

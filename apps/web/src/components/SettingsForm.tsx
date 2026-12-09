@@ -108,6 +108,29 @@ const META: Record<string, Meta> = {
   signalOnGrowth: { label: 'Signal on growth' },
   signalOnDecline: { label: 'Signal on decline' },
   minOiUsd: { label: 'Min open interest', unit: '$', help: 'Current OI × mark price.' },
+  zThreshold: {
+    label: 'z-score threshold',
+    help: 'Robust z-score of the change against this instrument’s own history: (x − median) / (1.4826 × MAD). 4 = far outside its usual range.',
+  },
+  // Adaptive thresholds (Stage 7, Phase 2)
+  thresholdMode: {
+    label: 'Threshold mode',
+    help: 'absolute: fixed thresholds only. zscore: z-score only. both: the z-score must reach its threshold and the fixed threshold acts as a floor.',
+  },
+  baselineDays: {
+    label: 'Baseline length',
+    unit: 'days',
+    help: 'How much of each instrument’s stored history defines “normal” (median and MAD).',
+  },
+  minBaselineHours: {
+    label: 'History needed for z-scores',
+    unit: 'h',
+    help: 'Until an instrument has this much history its z-score is “warming up”, never guessed.',
+  },
+  absoluteWhileWarmingUp: {
+    label: 'Use the fixed threshold while warming up',
+    help: 'In “both” mode, signal on the fixed threshold alone (labelled) while an instrument’s z-score is not ready. Off: no signal until it is.',
+  },
   // Funding
   extreme24hPct: { label: 'Extreme funding, normalised to 24h', unit: '%' },
   preSettlementMinutes: {
@@ -181,6 +204,10 @@ const GROUPS: { title: string; keys: string[] }[] = [
       'minTopOfBookUsd',
       'maxSpreadPct',
     ],
+  },
+  {
+    title: 'Adaptive thresholds',
+    keys: ['thresholdMode', 'zThreshold', 'baselineDays', 'minBaselineHours', 'absoluteWhileWarmingUp'],
   },
   {
     title: 'Signal lifecycle',
@@ -440,10 +467,10 @@ export function SettingsForm({
   const grouped = useMemo(() => {
     const used = new Set(GROUPS.flatMap((g) => g.keys));
     const detection = Object.keys(props).filter((k) => !used.has(k));
-    return [GROUPS[0]!, { title: 'Detection', keys: detection }, GROUPS[1]!, GROUPS[2]!].map((g) => ({
-      ...g,
-      keys: g.keys.filter((k) => k in props),
-    }));
+    // Notifications, Detection, Adaptive thresholds, Filters, Signal lifecycle; empty groups hidden.
+    return [GROUPS[0]!, { title: 'Detection', keys: detection }, GROUPS[2]!, GROUPS[1]!, GROUPS[3]!]
+      .map((g) => ({ ...g, keys: g.keys.filter((k) => k in props) }))
+      .filter((g) => g.keys.length > 0);
   }, [props]);
 
   if (!dto)

@@ -41,7 +41,7 @@ Missing values are never filled in. Each field the collector publishes is either
 | index | ws | ws (1 s) | ws | ws **oracle price** (no index exists) | ws | rest `premiumIndex` 5 s | ws |
 | bid / ask | ws | ws top-5 depth, ≤ 500 ms, on change | ws | ws `bbo` | ws | ws `bookTicker` | ws `book_ticker` |
 | bid / ask size | ws | ws | — not in the ticker; depth stream not subscribed | ws | ws | ws | ws (contracts × multiplier) |
-| open interest | ws `singleOpenInterest` | rest, per symbol, 30 s | ws `holdVol` × contractSize | ws | ws `holdingAmount` | rest, per symbol, 60 s, **notional ÷ mark** | ws `total_size` / 2 × multiplier |
+| open interest | ws `singleOpenInterest` | rest, per symbol, 15 s (30 s before Stage 7) | ws `holdVol` × contractSize | ws | ws `holdingAmount` | rest, per symbol, 60 s, **notional ÷ mark** | ws `total_size` / 2 × multiplier |
 | funding rate | ws | ws (1 s) | ws | ws (hourly rate) | ws | rest 5 s | ws |
 | funding interval | ws | rest `fundingInfo` (default 8 h) | rest 60 s | derived: 1 h | rest 15 min | rest 5 s | ws |
 | next funding | ws | ws | rest 60 s | derived: next full hour | ws | rest 5 s | ws |

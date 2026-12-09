@@ -152,6 +152,34 @@ describe('HistoryFetcher', () => {
     expect(seen.filter((p) => p === '/v5/market/open-interest')).toHaveLength(3);
   });
 
+  it('pages Binance OI backwards: the endpoint returns the newest rows up to endTime [O]', async () => {
+    const step = OI_HISTORY_STEP_MS;
+    const now = 3_000 * step;
+    const starts: (string | null)[] = [];
+    // Like the live endpoint: ignores startTime, returns the newest 500 rows ≤ endTime, ascending.
+    server = await startHttpServer((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://x');
+      const end = Number(url.searchParams.get('endTime'));
+      if (url.pathname === '/futures/data/openInterestHist') {
+        starts.push(url.searchParams.get('startTime'));
+        const ts: number[] = [];
+        for (let t = Math.floor(end / step) * step; ts.length < 500; t -= step) ts.unshift(t);
+        return json(
+          res,
+          200,
+          ts.map((t) => ({ timestamp: t, sumOpenInterest: String(t / step) })),
+        );
+      }
+      return json(res, 200, []); // mark klines: none
+    });
+    const f = new HistoryFetcher(silentLogger, { binance: server.baseUrl }, () => now);
+    const points = await f.openInterest('binance', 'BTCUSDT', now - 1_199 * step, 1);
+    expect(points).toHaveLength(1_200);
+    expect(points[0]!.ts).toBe(now - 1_199 * step);
+    expect(points.at(-1)!.ts).toBe(now);
+    expect(starts).toHaveLength(3);
+  });
+
   it('pages by number (MEXC) and returns only settlements after `since`', async () => {
     const h = 3_600_000;
     server = await startHttpServer((req, res) => {

@@ -59,6 +59,8 @@ Work is done in stages (`prompt.md` §8). Run the tests and verify the result af
 
 **Staleness.** A stale, missing or invalid value must never produce a signal.
 
+**Adaptive thresholds (Stage 7, Phase 2).** "Unusual for this coin" is a robust z-score (`robustZ` in `@mip/analytics/baseline.ts`) against the instrument's own stored history, held by the engine's `BaselineBook` (`apps/engine/src/baselines.ts`, 5-minute buckets from snapshots and bars). Too little history or MAD 0 makes the z-score unavailable (`warming_up` / `no_variation`), never a guess. Scanners combine it with their fixed thresholds through `adaptiveStrength` and the shared `adaptiveSettingsShape` (`thresholdMode`, `baselineDays`, `minBaselineHours`, `absoluteWhileWarmingUp`), and the signal states what it fired on (`thresholdBasis`).
+
 ## Architecture
 
 Processes:

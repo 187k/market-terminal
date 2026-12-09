@@ -8,7 +8,7 @@ import {
   writeScannerStatus,
   writeSignals,
 } from '@mip/bus';
-import { DepthFetcher, pauseSharedLimiter } from '@mip/connectors';
+import { DepthFetcher, LIQUIDATION_FEEDS, pauseSharedLimiter } from '@mip/connectors';
 import {
   ConfigError,
   createLogger,
@@ -24,7 +24,7 @@ import { ScannerRunner } from './runner.js';
 import { prismaHistorySource, SnapshotHistory } from './history.js';
 import { fairPriceScanner } from './scanners/fair-price.js';
 import { createFundingScanner } from './scanners/funding.js';
-import { createOpenInterestScanner } from './scanners/open-interest.js';
+import { createOpenInterestScanner, type OiDeps } from './scanners/open-interest.js';
 import { createSpreadScanner } from './scanners/spread.js';
 import { createTwapScanner } from './scanners/twap.js';
 import { HlTwapWatcher } from './hl-twap.js';
@@ -36,6 +36,8 @@ import { OutcomeTracker } from './outcomes.js';
 import { PaperTrader } from './paper.js';
 import { PrismaOutcomeStore, PrismaPaperStore, prismaFundingHistory } from './outcome-store.js';
 import { readView } from './view.js';
+import { BaselineBook, prismaBucketSource, prismaVolatilitySource, VolatilityBook } from './baselines.js';
+import { prismaOiContext } from './oi-context.js';
 
 const TICK_MS = 1_000;
 const COUNTS_EVERY_MS = 60_000;
@@ -43,6 +45,11 @@ const COUNTS_EVERY_MS = 60_000;
 const HISTORY_EVERY_MS = 20_000;
 /** Longest cooldown we restore signals for after a restart. */
 const RESTORE_WINDOW_MS = 7 * 86_400_000;
+/** Baselines pick up each newly completed 5-minute bucket; volatility is re-read hourly. */
+const BASELINE_EVERY_MS = 60_000;
+const VOLATILITY_EVERY_MS = 3_600_000;
+/** The trade buffer replays (and keeps at most) this much; the TWAP scanner may keep less. */
+const TRADE_BUFFER_MS = 60 * 60_000;
 
 /** Analytics engine: scanners → signals → Telegram, PostgreSQL and Redis. */
 async function main(): Promise<void> {
@@ -67,17 +74,30 @@ async function main(): Promise<void> {
   // Order books are fetched on demand for spread candidates only.
   const depth = new DepthFetcher(logger, undefined, env.MEXC_REST_URL ? { mexc: env.MEXC_REST_URL } : {});
   // Trades from the collector's stream; the last window is re-read at start-up.
-  const tradeBuffer = new TradeBuffer(60 * 60_000);
+  const tradeBuffer = new TradeBuffer(TRADE_BUFFER_MS);
   const tradeRedis = createRedis(env.REDIS_URL, logger, 'engine-trades');
   await connectRedis(tradeRedis);
   const tradeFeed = new TradeFeed(tradeRedis, tradeBuffer, logger);
-  const replayed = await tradeFeed.start(Date.now() - 60 * 60_000);
+  const replayed = await tradeFeed.start(Date.now() - TRADE_BUFFER_MS);
   logger.info({ trades: replayed }, 'recent trades loaded');
   const twapWatcher = new HlTwapWatcher(logger);
   twapWatcher.start();
+  // Phase 2.0 baselines: each instrument's own history (5-minute buckets) and 24 h volatility.
+  // The scanner sees the book once it has loaded; until then its z-scores are "warming up".
+  const oiDays = () => Number(settings.get('open-interest').settings.baselineDays ?? 7);
+  const baselines = new BaselineBook(prismaBucketSource(prisma), ['openInterest'], oiDays(), logger);
+  const volatility = new VolatilityBook(prismaVolatilitySource(prisma));
+  const oiDeps: OiDeps = { history, baselines: null, volatility };
+  const oiContext = prismaOiContext(
+    prisma,
+    tradeBuffer,
+    () => Math.min(TRADE_BUFFER_MS, Number(settings.get('twap').settings.windowMinutes ?? 30) * 60_000),
+    LIQUIDATION_FEEDS,
+    env.TRADES_MIN_NOTIONAL_USD,
+  );
   const scanners = [
     fairPriceScanner,
-    createOpenInterestScanner(history),
+    createOpenInterestScanner(oiDeps, oiContext),
     createFundingScanner(history),
     createSpreadScanner(depth),
     createTwapScanner(tradeBuffer, twapWatcher),
@@ -114,6 +134,16 @@ async function main(): Promise<void> {
   await subscriber.subscribe(CHANNELS.settingsChanged, CHANNELS.historyBackfilled);
   subscriber.on('message', (channel: string, message: string) => {
     if (channel === CHANNELS.historyBackfilled) {
+      // The backfilled days are older than the baseline book's newest bucket: re-read them.
+      void baselines
+        .reload(Date.now())
+        .then(() =>
+          logger.info(
+            { exchange: message, coverageH: Math.round(baselines.coverageMs() / 3_600_000) },
+            'OI baselines reloaded after backfill',
+          ),
+        )
+        .catch((err: Error) => logger.warn({ err: err.message }, 'baseline reload failed'));
       void history
         .reloadExchange(message, Date.now())
         .then((rows) =>
@@ -165,6 +195,44 @@ async function main(): Promise<void> {
   };
   await syncBans();
 
+  // Baselines load in the background (a few seconds per day of history), then move forward with
+  // every completed bucket; a changed `baselineDays` re-reads the history.
+  let baselineFailing = false;
+  const refreshBaselines = async () => {
+    try {
+      const started = Date.now();
+      await baselines.setDays(oiDays(), Date.now());
+      await baselines.refresh(Date.now());
+      if (!oiDeps.baselines) {
+        oiDeps.baselines = baselines;
+        logger.info(
+          {
+            days: baselines.days,
+            coverageH: Math.round(baselines.coverageMs() / 3_600_000),
+            ms: Date.now() - started,
+          },
+          'OI baselines ready',
+        );
+      }
+      baselineFailing = false;
+    } catch (err) {
+      if (!baselineFailing) logger.warn({ err: (err as Error).message }, 'baseline refresh failed');
+      baselineFailing = true;
+    }
+  };
+  const refreshVolatility = async () => {
+    try {
+      const n = await volatility.refresh(Date.now());
+      logger.info({ instruments: n }, 'volatility from candles refreshed');
+    } catch (err) {
+      logger.warn({ err: (err as Error).message }, 'volatility refresh failed');
+    }
+  };
+  void refreshBaselines();
+  void refreshVolatility();
+  const baselineTimer = setInterval(() => void refreshBaselines(), BASELINE_EVERY_MS);
+  const volatilityTimer = setInterval(() => void refreshVolatility(), VOLATILITY_EVERY_MS);
+
   let busy = false;
   const tick = async () => {
     if (busy) return; // a slow tick is skipped, never stacked
@@ -214,6 +282,8 @@ async function main(): Promise<void> {
     clearInterval(timer);
     clearInterval(reloadTimer);
     clearInterval(purgeTimer);
+    clearInterval(baselineTimer);
+    clearInterval(volatilityTimer);
     tradeFeed.stop();
     await twapWatcher.stop();
     await engine.settle();

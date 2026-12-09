@@ -220,7 +220,7 @@ All of 1C runs in the collector (it owns the exchange connections, the rate limi
 
 **1.12 Open-interest backfill on start.**
 
-- **What it does:** for every tracked instrument on Bybit, Binance and Gate, the collector loads the last `OI_BACKFILL_HOURS` (default 24) of the exchange's 5-minute OI history into `market_snapshots`, with the mark price at each point.
+- **What it does:** for every tracked instrument on Bybit, Binance and Gate, the collector loads the last `OI_BACKFILL_HOURS` (default 168 = 7 days since Phase 2A; 24 before) of the exchange's 5-minute OI history into `market_snapshots`, with the mark price at each point.
 - **Gaps only:** where the collector already stored a minute, only a NULL `openInterest` / `mark` is filled; live values are never overwritten. The last 2 minutes are skipped, because they belong to the snapshot writer.
 - **Engine reload:** when an exchange is done, the collector publishes `mip:events:history` (`CHANNELS.historyBackfilled`), and the engine re-reads that exchange's 9 h window (`SnapshotHistory.reloadExchange`).
 - **Endpoints and units [D], verified [L] 2026-12-09:**
@@ -289,7 +289,7 @@ All of 1C runs in the collector (it owns the exchange connections, the rate limi
   - **OHLCV** comes from the candles: first open, max high, min low, last close, summed volume and turnover.
   - **Last values:** mark, last, OI (one side), funding rate and interval, and 24 h turnover are the last non-NULL snapshot value in the bar.
   - `candleMinutes` and `snapshotMinutes` say how complete each bar is.
-  - A day is rolled up once after it ends, and once more after the backfill horizon (`max(OI_BACKFILL_HOURS, CANDLE_BACKFILL_HOURS)` + 1 h), because backfills may still add rows to it. Upserts make reruns safe.
+  - A day is rolled up once after it ends, and once more after the backfill horizon (`max(OI_BACKFILL_HOURS, CANDLE_BACKFILL_HOURS)` + 1 h), because backfills may still add rows to it. Since Phase 2A the final pass is capped so that it runs while the day's minute data is still kept (retention − 1 day − 1 h; 143 h with 7 days). Upserts make reruns safe.
   - `rollup_days` records what is done.
 - **Retention:**
 
@@ -326,3 +326,124 @@ All of 1C runs in the collector (it owns the exchange connections, the rate limi
 - **Roll-up:** the first run rolled 2026-12-03 … 12-08 (31 k 5-minute bars, 2.9 k hourly bars). Days that lacked candles at that time get their final pass 25 h after they end.
 - `npm run verify`: all hard checks passed.
 - **Collector resources:** during the start-up history load the collector rose to 1.3 GB (lazy garbage collection under load). It settled at about 450–470 MB and 13–16 % CPU once the load finished, with no warnings in the following 15 minutes. That is above the earlier 150–320 MB; watch it in the next soak.
+
+## Phase 2 — Accuracy of the five bots
+
+Goal: each bot signals what is unusual *for that coin on that exchange*, instead of fixed percentages that fit BTC and small caps equally badly. Phase 2 is split like Phase 1: **2A** shared adaptive thresholds + the Open Interest bot + storing book quotes; **2B** Fair Price; **2C** Funding and Spread; **2D** TWAP.
+
+**Read-only keys (asked for at the start of Phase 2; needed in 2C for real fee tiers):** Bybit, Binance, MEXC, Bitget, BingX and Gate need a read-only API key for their account fee-rate endpoints. Hyperliquid needs no key, only the wallet address (its `userFees` info request is public) [D, to be verified in 2C]. Without keys the Spread bot keeps the default fees and the "preliminary" label.
+
+### 2A Adaptive thresholds (2.0) and the Open Interest bot
+
+**Robust z-score** (`packages/analytics/src/baseline.ts`):
+
+- `medianMad(values)`: median and MAD (median absolute deviation) of the finite values.
+- `robustZ(x, baseline, minSamples)`: `z = (x − median) / (1.4826 × MAD)`. It is never a guess. With fewer than `minSamples` values behind the baseline it is unavailable, reason `warming_up`. With MAD 0 (a flat history) it is unavailable, reason `no_variation`, instead of an infinite z.
+- `adaptiveStrength(...)`: applies `thresholdMode`.
+  - `absolute`: fixed ratio only.
+  - `zscore`: z ÷ `zThreshold` only; no z-score means no signal.
+  - `both`: the weaker of the two, so the z-score must reach its threshold AND the fixed floor must be met.
+  - In `both` mode without a usable z-score: when `absoluteWhileWarmingUp` is on, the fixed ratio is used and the signal says so (`absolute_warming_up`); when it is off, there is no signal.
+- `lagChangesPct(series, lag)`: percent changes between buckets `lag` apart. Missing buckets are skipped, never filled.
+- **Volatility scaling:** `oneMinuteReturnMoments` and `stdevFromMoments` give σ of 1-minute log returns. `volatilityScaledMove(move %, σ, minutes) = move ÷ (σ × √minutes)` expresses a price move in the coin's own units (1 = ordinary, 3 = rare).
+
+**Baselines from stored history** (`apps/engine/src/baselines.ts`):
+
+- **`BaselineBook`** keeps each instrument's history in 5-minute buckets for `baselineDays`.
+  - **Where the buckets come from:** `market_snapshots` for every day they still hold, aggregated the same way as the roll-up (last non-NULL value in the bucket); `market_bars` (resolution 5) for older days.
+  - **Loading:** at start it reads one UTC day per query, in the background. It then reads each newly completed bucket (checked every minute), so baselines survive restarts and move forward incrementally.
+  - **Memory:** 8 bytes per field, instrument and bucket (7 days × ~700 instruments ≈ 11 MB for OI).
+  - **Changing `baselineDays`** re-reads the history.
+- **OI baseline** for window *w*: median and MAD of the instrument's own OI changes between buckets *w* apart (5 m, 30 m, 1 h, 4 h), over the baseline period.
+  - The live change uses the snapshot nearest *t − w* (unchanged), so both sit on the same scale.
+- **`VolatilityBook`:** σ of 1-minute log returns over the last 24 h per instrument, from `candles_1m` (an SQL aggregate of count, sum and sum of squares, consecutive minutes only), refreshed hourly. It is reported only with at least 720 returns (half a day).
+- The z-scores of an instrument are "warming up" until the book has loaded and the baseline holds `minBaselineHours` of buckets (12 per hour).
+
+**Settings** (shared shape `adaptiveSettingsShape` in `scanner-settings.ts`, on the OI bot in 2A; the dashboard shows them in a new "Adaptive thresholds" group):
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `thresholdMode` | `both` | `absolute` / `zscore` / `both` |
+| `baselineDays` | 7 (1–30) | length of the baseline |
+| `minBaselineHours` | 72 | history needed before a z-score is used |
+| `absoluteWhileWarmingUp` | on | `both` mode uses the fixed threshold alone (labelled) while the z-score is not ready |
+| `zThreshold` (OI) | 4 | robust z-score of the window's OI change |
+
+The existing per-window percentages (`thresholds`) are the floors in `both` mode. A threshold of 0 still switches that window and direction off. Signals in `both` mode are therefore a subset of the signals under the fixed thresholds alone.
+
+**Open Interest bot:**
+
+- **Z-score per window:**
+  - Each window gets `z`, `typicalPct` (1.4826 × MAD, "typical change ±x %") and `zNote` when unavailable.
+  - The strongest window under the threshold mode becomes the primary one. A decline is judged by a negative z-score.
+- **Price move in σ:** each window's price change is also given in units of the coin's volatility (`priceSigma`).
+- **ΔOI ÷ traded volume** (`oiVolume`):
+  - |ΔOI| ÷ candle volume, both in base units, over the part of the primary window that the stored candles cover. OI is taken at both ends of that span.
+  - Candles are synced every 5 minutes, so a 5-minute window never has it, and longer windows need at least half the window covered with ≥ 90 % of its minutes.
+  - BingX has no documented volume unit, so it is unavailable there.
+  - Reading: high = positions being built, low = churn.
+- **CVD:** aggressive buys minus sells from the trade stream over the primary window, or over the trade buffer's reach (the TWAP window, at most 1 h) for longer windows. Only trades of `TRADES_MIN_NOTIONAL_USD` ($500) or more are in the stream; the message says so.
+- **Liquidations** in the primary window for the instrument (`liquidations` table):
+  - Long and short totals.
+  - The share of the window the feed was connected (`liquidation_feed_minutes`).
+  - A note on Binance and Bitget, whose feeds are sampled by the exchange.
+  - MEXC, BingX and Hyperliquid have no public feed.
+  - The spec placed this after Phase 3 ingestion, but liquidations have been stored since the Liquidations page (added after Stage 6), so it is in now.
+- **All exchanges:** the asset's OI change in the primary window on every exchange that has it: median, rising and falling counts, and each exchange's change. These are percentages only; absolute OI is never summed while the BingX and Bitget units are unconfirmed (0.5).
+- **Message and dashboard:**
+  - The signal says what it fired on ("z-score and fixed floor (z ≥ 4)", or "fixed threshold (z-score still warming up)"), plus σ, the context lines and the all-exchange line.
+  - The dashboard's OI details add z and price-σ columns and the context facts.
+  - Context queries run only for the scanner's candidates (two small SQL queries each per 30 s evaluation).
+- **Binance OI every 15 s** (was 30 s): about 90 symbols × 4 sweeps = ~360 of the 2,400 weight per minute, well under the 80 % ceiling. The next sweep starts 15 s after the previous one ends, at low priority on the shared limiter.
+
+**History for the baselines:**
+
+- **What the PC had on 2026-12-09:** snapshot minutes from only a few hours a day (12-04: 15 minutes; 12-08: 68; 12-09: 438), because the system was not running all the time. No instrument had the 72 h a z-score needs.
+- **Backfill raised to 7 days:** `OI_BACKFILL_HOURS` now defaults to 168 (was 24). Bybit, Binance and Gate then have 7 days of 5-minute OI after every collector start, so their z-scores are usable at once. The other four exchanges build their baselines from own snapshots.
+- **Cost:** about 11 requests per instrument on Bybit, 5 on Binance and 3 on Gate, paced as in 1C. That is within Binance's 1,000 requests per 5 minutes for `/futures/data`.
+- **Binance paging fix [O]:** `/futures/data/openInterestHist` returns the newest 500 rows up to `endTime`, whatever `startTime` is (observed 2026-12-09; the documentation does not say). The 1C fetcher paged it forwards by `startTime`, which only worked because 24 h fit into one page. It now pages backwards by `endTime`.
+- **Snapshots before bars:** the book reads `market_snapshots` for every day they still hold and bars only for older days, because a backfill can add OI to a day after it was rolled up.
+
+**Book quotes in the stored history** (migration `20261210110000_book_quotes`):
+
+- `bid`, `ask`, `bidSize` and `askSize` are added to `market_snapshots` and `market_bars`. The snapshot writer stores fresh values only; the roll-up keeps the last non-NULL value per bar.
+- This prepares 2B: the Fair Price baselines (executable premium, consensus deviation) need book history, which builds up from now.
+- Adding nullable columns without a default is a catalogue-only change, also on the partitioned table.
+
+**Not done in 2A and why:**
+
+- **Per-window z thresholds:** one `zThreshold` serves all windows; the z-score already scales to each window's own distribution.
+- **Calibrating the threshold from outcome statistics** is the Phase 2 gate. The defaults (z 4, 7 days, 72 h) are starting values.
+
+**Tests:**
+
+- `baseline.test.ts` (analytics, 16 tests):
+  - median and MAD, and their robustness to outliers;
+  - z-score edge cases: warming up, MAD 0, sign;
+  - every threshold mode, including the warm-up fallback;
+  - lagged changes with gaps;
+  - volatility moments against the plain standard deviation;
+  - the same 2 % move judged differently on a calm coin and a volatile one.
+- `baselines.test.ts` (engine): day-by-day loading, gaps not filled, incremental top-up, a changed baseline length, the volatility minimum.
+- `open-interest.test.ts`:
+  - **acceptance scenario:** the same +10 % in 30 minutes signals on a coin whose changes are typically ±1 % and not on one with ±8 %, while the fixed threshold fires on both;
+  - the floor in `both` mode;
+  - warm-up behaviour in every mode;
+  - declines;
+  - price σ;
+  - the all-exchange aggregate;
+  - volume ratio, available and unavailable;
+  - CVD;
+  - enrichment and message lines.
+
+### 2A deployment and live check (dev PC, 2026-12-09)
+
+- Migration `20261210110000_book_quotes` applied (`prisma migrate diff`: no drift). The stack was rebuilt with `docker compose --profile app up -d --build`.
+- **OI backfill of 7 days:** Bybit 92 instruments (185 k points), Gate 95 (192 k), Binance 87 (175 k, after the paging fix), no failures, about 1.5–2.5 minutes per exchange.
+- **Baselines:** the engine loaded 570 k buckets (7 days) in 4 s and σ for 605 instruments.
+- **Bybit, Binance and Gate:** signals carry z-scores, for example DOGE on Bybit: OI +2.9 % in 5 m = z +24.7 against a typical ±0.12 %, price −8.5σ.
+- **MEXC, Hyperliquid, Bitget and BingX:** under 72 h of own history, so their signals say "fixed threshold (z-score still warming up)".
+- **Context lines filled in live:** ΔOI ÷ volume (e.g. 0.20 on Bybit DOGE), CVD, liquidations with feed coverage, and the all-exchange median over 6–7 exchanges.
+- **`npm run verify`:** all hard checks passed (325 OI signal checks, 0 mismatches).
+- **No warnings** from the engine or collector in the 15 minutes after the restart. The engine used 364 MB, the collector 249 MB.
+- **Not checked in the browser:** the dashboard needs the owner's sign-in. The settings schema and the form's groups are covered by tests and the typecheck; the OI details view was not looked at.

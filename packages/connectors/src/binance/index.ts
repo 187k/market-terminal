@@ -25,8 +25,13 @@ const REST_URL = 'https://fapi.binance.com';
 const WS_PUBLIC_URL = 'wss://fstream.binance.com/public/stream';
 const WS_MARKET_URL = 'wss://fstream.binance.com/market/stream';
 
-/** Open interest has no stream and no bulk call: one weight-1 request per symbol. */
-const OI_SWEEP_MS = 30_000;
+/**
+ * Open interest has no stream and no bulk call: one weight-1 request per symbol. Every 15 s
+ * (Stage 7, Phase 2A; was 30 s): ~90 tracked symbols × 4 sweeps = ~360 of the 2,400 weight per
+ * minute, well under the 80 % ceiling the spec allows. The next sweep starts 15 s after the
+ * previous one finished, and requests go through the shared limiter at low priority.
+ */
+const OI_SWEEP_MS = 15_000;
 
 const WS_FAST = { source: 'ws', refresh: 'interval', maxAgeMs: 10_000 } as const;
 /** The per-symbol 24 h ticker pushes at most every 2 s and only when something changed (observed live). */

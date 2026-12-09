@@ -56,8 +56,75 @@ export type OiWindowResult =
       previousTs: number;
       priceChangePct: number | null;
       scenario: OiScenarioId | null;
+      /**
+       * Stage 7 (Phase 2.0): robust z-score of this change against the instrument's own changes over
+       * the same window length; null with `zNote` when it cannot be computed. Absent in older signals.
+       */
+      z?: number | null;
+      zNote?: 'warming_up' | 'no_variation' | null;
+      /** Typical size of such a change for this instrument (1.4826 × MAD), percent. */
+      typicalPct?: number | null;
+      /** The price change in units of the coin's own volatility (σ of 1-minute returns × √minutes). */
+      priceSigma?: number | null;
     }
   | { available: false; reason: 'warming_up' | 'no_snapshot' };
+
+/** How a signal's strength was reached (Stage 7, `thresholdMode`). */
+export type ThresholdBasis = 'absolute' | 'zscore' | 'both' | 'absolute_warming_up';
+
+/** ΔOI ÷ traded volume over (most of) the window: position building (high) vs churn (low). */
+export type OiVolumeRatio =
+  | {
+      available: true;
+      window: OiWindow;
+      /** |ΔOI| ÷ volume, both in base units, over the span the candles cover. */
+      ratio: number;
+      oiChangeBase: number;
+      volumeBase: number;
+      /** Minutes covered (the candles are synced every few minutes, so the newest ones may be missing). */
+      spanMinutes: number;
+    }
+  | { available: false; reason: string };
+
+/** Cumulative volume delta from the trade stream: aggressive buys minus aggressive sells. */
+export type OiCvd =
+  | {
+      available: true;
+      window: string;
+      buyUsd: number;
+      sellUsd: number;
+      netUsd: number;
+      trades: number;
+      /** Trades below this value are not in the stream (collector filter). */
+      minTradeUsd: number;
+    }
+  | { available: false; reason: string };
+
+/** Liquidations reported by the exchange for this instrument in the window. */
+export type OiLiquidations =
+  | {
+      available: true;
+      window: string;
+      /** Liquidated long positions, quote currency. */
+      longUsd: number;
+      shortUsd: number;
+      count: number;
+      /** Share of the window in which the feed was connected. */
+      coveragePct: number;
+      /** `sampled`: the exchange sends at most one liquidation per symbol and second. */
+      feed: 'all' | 'sampled';
+    }
+  | { available: false; reason: string };
+
+/** The asset's OI change in the same window on every exchange (percentages only; units differ). */
+export interface OiAggregate {
+  window: OiWindow;
+  exchanges: number;
+  medianPct: number;
+  rising: number;
+  falling: number;
+  legs: { exchange: string; changePct: number }[];
+}
 
 export interface OpenInterestData extends Record<string, unknown> {
   exchange: string;
@@ -76,6 +143,15 @@ export interface OpenInterestData extends Record<string, unknown> {
   /** Not collected in this version; available from REST on Bybit, Binance, Bitget and Gate only. */
   longShortRatio: null;
   oiNote: string | null;
+  // Stage 7, Phase 2A (absent in older signals) ------------------------------------------------
+  thresholdBasis?: ThresholdBasis;
+  zThreshold?: number;
+  /** σ of 1-minute returns over 24 h, percent (stored candles). */
+  volatility1mPct?: number | null;
+  oiVolume?: OiVolumeRatio;
+  cvd?: OiCvd;
+  liquidations?: OiLiquidations;
+  aggregate?: OiAggregate | null;
 }
 
 export interface FundingSettlement {

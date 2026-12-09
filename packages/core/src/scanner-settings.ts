@@ -62,6 +62,30 @@ export const commonSettingsShape = {
   maxSignalsPerDay: z.number().int().min(0).max(1000).default(20),
 };
 
+/**
+ * Stage 7, Phase 2.0: adaptive thresholds. A metric is compared with what is normal for that coin
+ * on that exchange: a robust z-score against the median and MAD of its own stored history.
+ */
+export const adaptiveSettingsShape = {
+  /**
+   * `absolute`: the fixed thresholds only; `zscore`: the z-score only; `both`: the z-score must
+   * reach `zThreshold` AND the absolute threshold must be met (the absolute values act as floors).
+   */
+  thresholdMode: z.enum(['absolute', 'zscore', 'both']).default('both'),
+  /** Length of the baseline (the instrument's own history behind median and MAD), days. */
+  baselineDays: z.number().int().min(1).max(30).default(7),
+  /**
+   * The z-score is used only once the baseline holds this many hours of data; before that it is
+   * "warming up" and never guessed.
+   */
+  minBaselineHours: z.number().min(1).max(720).default(72),
+  /**
+   * In `both` mode, while an instrument's z-score is warming up (or its history has no variation),
+   * use the absolute threshold alone and say so in the signal. Off: no signal until it is ready.
+   */
+  absoluteWhileWarmingUp: z.boolean().default(true),
+};
+
 export const fairPriceSettingsSchema = z.object({
   ...commonSettingsShape,
   /** |last − mark| / mark × 100 must reach this. */
@@ -115,6 +139,12 @@ export const openInterestSettingsSchema = z.object({
     }),
   signalOnGrowth: z.boolean().default(true),
   signalOnDecline: z.boolean().default(true),
+  ...adaptiveSettingsShape,
+  /**
+   * Robust z-score of the window's OI change against the instrument's own changes over the same
+   * window length in the baseline period (Phase 2.0). The percentages above are the floors.
+   */
+  zThreshold: z.number().min(0.5).max(50).default(4),
   /** Current OI × mark price. */
   minOiUsd: z.number().min(0).default(2_000_000),
   /** Notional at the best bid and at the best ask (the smaller of the two). */
@@ -225,6 +255,7 @@ export const twapSettingsSchema = z.object({
 });
 
 export type CommonSettings = z.output<z.ZodObject<typeof commonSettingsShape>>;
+export type AdaptiveSettings = z.output<z.ZodObject<typeof adaptiveSettingsShape>>;
 export type TwapSettings = z.output<typeof twapSettingsSchema>;
 export type SpreadSettings = z.output<typeof spreadSettingsSchema>;
 export type FundingSettings = z.output<typeof fundingSettingsSchema>;
