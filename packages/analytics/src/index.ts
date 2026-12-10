@@ -11,3 +11,4 @@ export * from './clock.js';
 export * from './outcomes.js';
 export * from './funding-history.js';
 export * from './baseline.js';
+export * from './fair-price-backtest.js';

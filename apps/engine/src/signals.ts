@@ -715,12 +715,15 @@ export function mergeByScope(
     group.sort((a, b) => b.strength - a.strength);
     const primary = group[0]!;
     const forced = group.find((c) => c.forceHigh)?.forceHigh ?? null;
+    // Capped at normal only when every merged finding is (one uncapped finding can make it high).
+    const capped = group.every((c) => c.normalOnly) ? (primary.normalOnly ?? null) : null;
     out.push({
       ...primary,
       key,
       // A forced reason from any finding applies to the merged signal (e.g. one exchange's
       // funding settles soon).
       forceHigh: forced,
+      normalOnly: capped,
       related: group.slice(1).map((c) => ({
         key: c.key,
         exchange: c.exchange,
@@ -740,6 +743,7 @@ export function importanceOf(
   s: Pick<CommonSettings, 'highStrength' | 'highMinExchanges'>,
 ): { importance: 'normal' | 'high'; reason: string | null } {
   if (c.forceHigh) return { importance: 'high', reason: c.forceHigh };
+  if (c.normalOnly) return { importance: 'normal', reason: c.normalOnly };
   if (c.strength >= s.highStrength)
     return { importance: 'high', reason: `${c.strength.toFixed(1)}× the threshold` };
   if (s.highMinExchanges > 0 && c.exchanges >= s.highMinExchanges)

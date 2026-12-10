@@ -25,7 +25,16 @@ import {
   readUniverse,
   withReaderFreshness,
 } from '@mip/bus';
-import { fairPriceMetrics, funding24h, grossSpreadPct, median, oiChange, profit } from '@mip/analytics';
+import {
+  consensusEdge,
+  fairPriceMetrics,
+  funding24h,
+  grossSpreadPct,
+  median,
+  oiChange,
+  profit,
+  weightedMedian,
+} from '@mip/analytics';
 import {
   createLogger,
   EXCHANGE_IDS,
@@ -206,17 +215,37 @@ try {
         close(m?.deviationPct, d.deviationPct) && close(m?.deviationPct, s.value),
         'deviation ≠ (last − mark) / mark × 100',
       );
+      // Stage 7, 2B: a consensus finding may point against the mark deviation; its edge is then
+      // the executable edge of its own direction.
+      const dir = d.direction ?? (d.deviationPct! < 0 ? 'LONG' : 'SHORT');
+      const edgeFor =
+        dir === 'LONG'
+          ? d.ask == null
+            ? null
+            : ((d.mark - d.ask) / d.mark) * 100
+          : d.bid == null
+            ? null
+            : ((d.bid - d.mark) / d.mark) * 100;
       check(
         s,
-        (d.executableEdgePct ?? null) === null || close(m?.executableEdgePct, d.executableEdgePct),
+        (d.executableEdgePct ?? null) === null || close(edgeFor, d.executableEdgePct),
         'executable edge',
       );
+      const c = d.consensus;
+      if (c) {
+        const price = weightedMedian(c.legs.map((l) => ({ value: l.mid, weight: l.depthUsd })));
+        check(s, close(price, c.price), 'consensus ≠ depth-weighted median of the legs');
+        const e = consensusEdge(c.bid, c.ask, c.price);
+        check(s, close(dir === 'LONG' ? e.longPct : e.shortPct, c.edgePct), 'consensus edge');
+      }
       check(
         s,
         (d.fairVsIndexPct ?? null) === null || close(m?.fairVsIndexPct, d.fairVsIndexPct),
         'fair vs index',
       );
-      check(s, (s.direction === 'LONG') === d.deviationPct! < 0, 'direction does not match the sign');
+      if (d.basis !== 'consensus')
+        check(s, (s.direction === 'LONG') === d.deviationPct! < 0, 'direction does not match the sign');
+      else check(s, s.direction === dir, 'direction does not match the consensus side');
     } else if (s.scanner === 'funding') {
       const d = s.data as Partial<FundingData>;
       for (const l of d.legs ?? [])

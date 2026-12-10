@@ -20,4 +20,6 @@ export * from './depth/index.js';
 export * from './public-rest.js';
 export * from './klines/index.js';
 export * from './history/index.js';
+export * from './rates/index.js';
+export * from './fees/index.js';
 export * from './clock/index.js';

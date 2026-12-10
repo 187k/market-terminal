@@ -1,4 +1,13 @@
-import { connectRedis, createRedis, startHeartbeat, TradeBuffer, TradeFeed } from '@mip/bus';
+import {
+  connectRedis,
+  createRedis,
+  readTradeFilter,
+  startHeartbeat,
+  TradeBuffer,
+  TradeFeed,
+  tradeThreshold,
+  type StoredTradeFilter,
+} from '@mip/bus';
 import { DepthFetcher, KlineFetcher } from '@mip/connectors';
 import {
   apiEnvSchema,
@@ -47,6 +56,12 @@ async function main(): Promise<void> {
     [(ex) => klines.pausedUntil(ex), (ex) => depth.pausedUntil(ex)],
     logger,
   );
+  // Stage 7, 2D: the collector's per-instrument trade filter, shown next to the terminal's trade list.
+  let tradeFilter: StoredTradeFilter | null = null;
+  const refreshTradeFilter = async () => {
+    tradeFilter = await readTradeFilter(redis).catch(() => tradeFilter);
+  };
+  await refreshTradeFilter();
   const tradeBuffer = new TradeBuffer(TERMINAL_TRADES_WINDOW_MS, TERMINAL_TRADES_PER_INSTRUMENT);
   const tradeRedis = createRedis(env.REDIS_URL, logger, 'api-trades');
   await connectRedis(tradeRedis);
@@ -78,14 +93,17 @@ async function main(): Promise<void> {
       depth,
       trades: tradeBuffer,
       tradesSince: () => tradesSince,
-      tradesMinNotional: env.TRADES_MIN_NOTIONAL_USD,
+      tradesMinNotional: (exchange, symbol) =>
+        tradeThreshold(tradeFilter, exchange, symbol, env.TRADES_MIN_NOTIONAL_USD),
       bookRefreshMs: env.TERMINAL_BOOK_REFRESH_MS,
       candleSyncMs: env.TERMINAL_CANDLE_SYNC_MS,
     }),
   });
 
   const stopHeartbeat = startHeartbeat(redis, 'api', logger);
+  const tradeFilterTimer = setInterval(() => void refreshTradeFilter(), 60_000);
   handleShutdown(logger, async () => {
+    clearInterval(tradeFilterTimer);
     await app.close();
     stopBanSync();
     clearInterval(trimTimer);

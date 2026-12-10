@@ -110,10 +110,26 @@ export const collectorEnvSchema = baseEnvSchema.extend({
   BINGX_API_SECRET: optionalSecret,
   GATE_API_KEY: optionalSecret,
   GATE_API_SECRET: optionalSecret,
+  /**
+   * Hyperliquid wallet address (0x…, 40 hex digits) for its account fee tier (public `userFees`
+   * request; no key exists or is needed). Empty = default Hyperliquid fees.
+   */
+  HYPERLIQUID_WALLET_ADDRESS: z
+    .string()
+    .trim()
+    .regex(/^(0x[0-9a-fA-F]{40})?$/, 'must be a 0x address with 40 hex digits')
+    .optional()
+    .transform((v) => (v ? v : undefined)),
   /** Stream public trades to the engine (needed by the TWAP / DCA detector). */
   TRADES_ENABLED: booleanString.default(true),
-  /** Trades smaller than this (price × size, quote currency) are not forwarded; Hyperliquid TWAP slices always are. */
-  TRADES_MIN_NOTIONAL_USD: z.coerce.number().min(0).default(500),
+  /**
+   * Trade filter (Stage 7, 2D): a trade is forwarded when price × size reaches the instrument's
+   * threshold, TRADES_TURNOVER_SHARE × its 24 h turnover clamped to [TRADES_MIN_NOTIONAL_USD,
+   * TRADES_MAX_MIN_NOTIONAL_USD]. Hyperliquid TWAP slices are always forwarded.
+   */
+  TRADES_MIN_NOTIONAL_USD: z.coerce.number().min(0).default(100),
+  TRADES_TURNOVER_SHARE: z.coerce.number().min(0).max(0.01).default(0.000002),
+  TRADES_MAX_MIN_NOTIONAL_USD: z.coerce.number().min(0).default(2_000),
   /** Days of per-minute market snapshots kept in PostgreSQL (history for OI windows and funding). */
   MARKET_SNAPSHOT_RETENTION_DAYS: z.coerce.number().positive().max(365).default(7),
   /**
@@ -177,8 +193,11 @@ export const engineEnvSchema = baseEnvSchema.extend({
   SIGNAL_RETENTION_DAYS: z.coerce.number().min(8).max(3650).default(90),
   /** Same override as the collector's: the engine fetches MEXC order books for the spread scanner. */
   MEXC_REST_URL: z.url().optional(),
-  /** The collector's trade filter, named in the OI scanner's CVD line (same `.env`). */
-  TRADES_MIN_NOTIONAL_USD: z.coerce.number().min(0).default(500),
+  /**
+   * The collector's trade floor, used in the OI scanner's CVD line only while the collector's
+   * per-instrument filter (Redis) is missing (same `.env`).
+   */
+  TRADES_MIN_NOTIONAL_USD: z.coerce.number().min(0).default(100),
 });
 
 export const apiEnvSchema = baseEnvSchema.extend({
@@ -192,8 +211,11 @@ export const apiEnvSchema = baseEnvSchema.extend({
   COOKIE_SECURE: booleanString.default(false),
   /** Same override as the collector's: the terminal fetches MEXC candles and order books. */
   MEXC_REST_URL: z.url().optional(),
-  /** The collector's trade filter, shown next to the terminal's trade list (same `.env`). */
-  TRADES_MIN_NOTIONAL_USD: z.coerce.number().min(0).default(500),
+  /**
+   * The collector's trade floor, shown next to the terminal's trade list only while its
+   * per-instrument filter (Redis) is missing (same `.env`).
+   */
+  TRADES_MIN_NOTIONAL_USD: z.coerce.number().min(0).default(100),
   /** How often the terminal re-requests the viewed order book from the exchange (REST). */
   TERMINAL_BOOK_REFRESH_MS: z.coerce.number().int().min(1_000).max(60_000).default(2_000),
   /** How often the terminal re-syncs the newest candles from the exchange (REST). */

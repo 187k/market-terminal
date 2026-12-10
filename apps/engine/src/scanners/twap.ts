@@ -2,7 +2,7 @@ import { coefficientOfVariation, median, pctDiff } from '@mip/analytics';
 import { isZeroHash } from '@mip/connectors';
 import type { ExchangeId, TradeEvent, TwapData, TwapSettings } from '@mip/core';
 import { compact, duration, esc, exchangeName, footer, link, pct, price, usd, utcTime } from '../format.js';
-import type { HlTwapWatcher, TwapOrder } from '../hl-twap.js';
+import type { HlTwapWatcher, TwapFillQueue, TwapOrder } from '../hl-twap.js';
 import type { TradeBuffer } from '../trades.js';
 import { val, type MarketView } from '../view.js';
 import {
@@ -182,6 +182,7 @@ export function evaluateTwap(
   buffer: Pick<TradeBuffer, 'get'>,
   watcher: Pick<HlTwapWatcher, 'watch' | 'orders'> | null,
   now: number,
+  fills: Pick<TwapFillQueue, 'request' | 'orders'> | null = null,
 ): EvaluationResult {
   const candidates: Candidate[] = [];
   let evaluated = 0;
@@ -195,6 +196,11 @@ export function evaluateTwap(
     const turnover = val(row.fields.turnover24h);
     if (s.minTurnover24hUsd > 0 && (turnover === null || turnover < s.minTurnover24hUsd)) continue;
     const priceNow = val(row.fields.mark) ?? val(row.fields.last);
+    // Price move since the first execution, in the order's direction (BUY: up = positive).
+    const impact = (side: 'buy' | 'sell', firstPrice: number) => {
+      const ch = priceNow === null ? null : pctDiff(priceNow, firstPrice);
+      return ch === null ? null : side === 'buy' ? ch : -ch;
+    };
     const common = {
       exchange: row.exchange,
       symbol: row.symbol,
@@ -222,6 +228,35 @@ export function evaluateTwap(
         // userTwapHistory entries are status changes: the "activated" entry carries the executed
         // size at activation (0). Final figures exist only once the order finished or stopped.
         const final = order !== undefined && order.status !== 'activated' && order.executedSz > 0;
+        // Phase 2D: the wallet's TWAP fill history (REST) gives executed figures for orders the
+        // WebSocket does not follow, or before they finish.
+        if (s.hyperliquidFillHistory && fills) fills.request(g.wallet, now);
+        const fromFills =
+          !final && s.hyperliquidFillHistory
+            ? fills
+                ?.orders(g.wallet)
+                ?.orders.filter(
+                  (o) =>
+                    o.coin === row.symbol &&
+                    o.side === hlSide &&
+                    (order ? o.firstTs >= order.startedAt - 60_000 : o.lastTs >= first.ts - 5 * 60_000),
+                )
+                .sort((a, b) => b.lastTs - a.lastTs)[0]
+            : undefined;
+        const useFills = fromFills !== undefined && fromFills.executedNtl >= notional;
+        const executedQty = final ? order.executedSz : useFills ? fromFills.executedSz : qty;
+        const remaining: TwapData['remaining'] =
+          order && order.sz > 0
+            ? {
+                qty: Math.max(0, order.sz - executedQty),
+                notional: priceNow === null ? null : Math.max(0, order.sz - executedQty) * priceNow,
+                minutes:
+                  order.status === 'activated'
+                    ? Math.max(0, (order.startedAt + order.minutes * 60_000 - now) / 60_000)
+                    : 0,
+                basis: final || (useFills && fromFills.complete) ? 'exchange' : 'upper_bound',
+              }
+            : null;
         const elapsedPct =
           order && order.status === 'activated' && order.minutes > 0
             ? Math.min(100, ((now - order.startedAt) / (order.minutes * 60_000)) * 100)
@@ -235,9 +270,9 @@ export function evaluateTwap(
           slices: g.executions.length,
           firstTs: first.ts,
           lastTs: g.executions[g.executions.length - 1]!.ts,
-          executedNotional: final ? order.executedNtl : notional,
-          executedQty: final ? order.executedSz : qty,
-          executedSource: final ? 'exchange' : 'observed',
+          executedNotional: final ? order.executedNtl : useFills ? fromFills.executedNtl : notional,
+          executedQty,
+          executedSource: final ? 'exchange' : useFills ? 'fills' : 'observed',
           vwap: notional / qty,
           priceChangePct: priceNow === null ? null : pctDiff(priceNow, first.price),
           orderNotional: order && priceNow !== null ? order.sz * priceNow : null,
@@ -255,7 +290,14 @@ export function evaluateTwap(
             : null,
           walletTwapCount: orders ? orders.length : null,
           metrics: { cvInterval: null, cvSize: null, medianIntervalMs: null, oneSided: null },
-          note: orders === null ? 'TWAP order details requested from Hyperliquid; not received yet' : null,
+          note:
+            orders === null
+              ? 'TWAP order details requested from Hyperliquid; not received yet'
+              : useFills && !fromFills.complete
+                ? 'fill history truncated at 2000 fills: executed figures are a lower bound'
+                : null,
+          impactPct: impact(g.side, first.price),
+          remaining,
         };
         candidates.push({
           key: `hl:${g.wallet}:${row.symbol}:${data.side}`,
@@ -273,9 +315,11 @@ export function evaluateTwap(
 
     const executions = toExecutions(trades);
     const threshold = twapNotionalThreshold(s, turnover);
+    // Binance (aggTrade) has its own pattern settings (Stage 7, 2D).
+    const ps = row.exchange === 'binance' ? { ...s, ...s.binance } : s;
     for (const side of ['buy', 'sell'] as const) {
-      const p = findPattern(executions, side, s, now);
-      if (!p || p.confidence < s.minConfidence) continue;
+      const p = findPattern(executions, side, ps, now);
+      if (!p || p.confidence < ps.minConfidence) continue;
       const strength = threshold > 0 ? p.executedNotional / threshold : 1;
       if (strength < s.resolveRatio) continue;
       const data: TwapData = {
@@ -306,6 +350,8 @@ export function evaluateTwap(
           oneSided: p.oneSided,
         },
         note: TRADE_NOTES[row.exchange] ?? null,
+        impactPct: impact(side, p.firstPrice),
+        remaining: null,
       };
       candidates.push({
         key: `${row.exchange}:${row.symbol}:${data.side}`,
@@ -336,7 +382,9 @@ export function formatTwap(
       ? `Order: <b>${d.orderNotional !== null ? usd(d.orderNotional) : 'size not received yet'}</b> · ${
           d.executedSource === 'exchange'
             ? `executed ${usd(d.executedNotional)}${d.executedPct !== null ? ` (${d.executedPct.toFixed(1)} %, reported by Hyperliquid)` : ''}`
-            : `observed ${usd(d.executedNotional)} in ${d.slices} slices since monitoring started`
+            : d.executedSource === 'fills'
+              ? `executed ${usd(d.executedNotional)} (from Hyperliquid's TWAP fill history)`
+              : `observed ${usd(d.executedNotional)} in ${d.slices} slices since monitoring started`
         }${d.elapsedPct !== null ? ` · ${d.elapsedPct.toFixed(0)} % of its scheduled time elapsed` : ''}`
       : `Executed so far (estimated order size, lower bound): <b>${usd(d.executedNotional)}</b> in ${d.slices} executions · confidence <b>${((d.confidence ?? 0) * 100).toFixed(0)} %</b>`,
     `Status: <b>${d.status}</b> · ${duration(d.lastTs - d.firstTs)} so far (${utcTime(d.firstTs)} → ${utcTime(d.lastTs)})`,
@@ -344,6 +392,14 @@ export function formatTwap(
       ? `TWAP setting: ${d.twap.minutes} min${d.twap.randomize ? ', randomised' : ''}${d.twap.reduceOnly ? ', reduce-only' : ''}`
       : '',
     `Average execution price ${price(d.vwap)} (${compact(d.executedQty)} ${esc(d.asset)}) · price change since start ${pct(d.priceChangePct)}`,
+    d.impactPct !== undefined && d.impactPct !== null
+      ? `Price impact so far: <b>${pct(d.impactPct)}</b> in the order's direction${d.impactPct < 0 ? ' (price moved against it)' : ''}`
+      : '',
+    d.remaining
+      ? `Remaining: ${d.remaining.basis === 'upper_bound' ? 'at most ' : ''}<b>${compact(d.remaining.qty ?? 0)} ${esc(d.asset)}</b>${d.remaining.notional !== null ? ` (${usd(d.remaining.notional)})` : ''}${d.remaining.minutes !== null && d.remaining.minutes > 0 ? ` over the next ${Math.round(d.remaining.minutes)} min` : ''}${d.remaining.basis === 'upper_bound' ? ' (order size minus the slices seen so far)' : ''}`
+      : confirmed
+        ? ''
+        : 'Remaining size: unknown (a heuristic pattern has no known total)',
     d.wallet
       ? `Wallet: <code>${esc(d.wallet)}</code>${d.walletTwapCount !== null ? ` · ${d.walletTwapCount} TWAP order${d.walletTwapCount === 1 ? '' : 's'} in its history` : ''}`
       : 'Wallet / participant history: not available on this exchange',
@@ -361,6 +417,7 @@ export function formatTwap(
 export function createTwapScanner(
   buffer: TradeBuffer,
   watcher: HlTwapWatcher | null,
+  fills: TwapFillQueue | null = null,
 ): ScannerDefinition<TwapSettings> {
   return {
     id: 'twap',
@@ -368,7 +425,7 @@ export function createTwapScanner(
     evaluate(view, settings, now) {
       buffer.setWindow(settings.windowMinutes * 60_000);
       buffer.trim(now);
-      return evaluateTwap(view, settings, buffer, watcher, now);
+      return evaluateTwap(view, settings, buffer, watcher, now, fills);
     },
     format: formatTwap,
   };

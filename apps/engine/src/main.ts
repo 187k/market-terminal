@@ -2,13 +2,19 @@ import {
   CHANNELS,
   connectRedis,
   createRedis,
+  readExchangeHealth,
+  readFeeTiers,
+  readQuoteRate,
   readRestPauses,
+  readTradeFilter,
+  tradeThreshold,
+  type StoredTradeFilter,
   startHeartbeat,
   writeRestPause,
   writeScannerStatus,
   writeSignals,
 } from '@mip/bus';
-import { DepthFetcher, LIQUIDATION_FEEDS, pauseSharedLimiter } from '@mip/connectors';
+import { createPublicRestClient, DepthFetcher, LIQUIDATION_FEEDS, pauseSharedLimiter } from '@mip/connectors';
 import {
   ConfigError,
   createLogger,
@@ -17,17 +23,22 @@ import {
   handleShutdown,
   loadDotEnv,
   parseEnv,
+  type ExchangeId,
+  type QuoteRate,
+  type StoredFeeTiers,
 } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
 import { TelegramNotifier, telegramConfigFromEnv } from './notifier.js';
 import { ScannerRunner } from './runner.js';
 import { prismaHistorySource, SnapshotHistory } from './history.js';
-import { fairPriceScanner } from './scanners/fair-price.js';
+import { createFairPriceScanner, type FairPriceDeps } from './scanners/fair-price.js';
+import { feeLookup } from './fees.js';
+import { prismaSettlementSource, SettlementBook } from './settlements.js';
 import { createFundingScanner } from './scanners/funding.js';
 import { createOpenInterestScanner, type OiDeps } from './scanners/open-interest.js';
-import { createSpreadScanner } from './scanners/spread.js';
+import { createSpreadScanner, type ExchangeLatency } from './scanners/spread.js';
 import { createTwapScanner } from './scanners/twap.js';
-import { HlTwapWatcher } from './hl-twap.js';
+import { HlTwapWatcher, TwapFillQueue } from './hl-twap.js';
 import { TradeBuffer, TradeFeed } from './trades.js';
 import { SettingsStore } from './settings.js';
 import { SignalEngine } from './signals.js';
@@ -47,6 +58,10 @@ const HISTORY_EVERY_MS = 20_000;
 const RESTORE_WINDOW_MS = 7 * 86_400_000;
 /** Baselines pick up each newly completed 5-minute bucket; volatility is re-read hourly. */
 const BASELINE_EVERY_MS = 60_000;
+/** USDC/USDT rate, fee tiers and feed delays from Redis (the collector updates them). */
+const QUOTE_RATE_EVERY_MS = 10_000;
+/** Settlements arrive every 1–8 h per contract; the collector syncs them every few minutes. */
+const SETTLEMENTS_EVERY_MS = 5 * 60_000;
 const VOLATILITY_EVERY_MS = 3_600_000;
 /** The trade buffer replays (and keeps at most) this much; the TWAP scanner may keep less. */
 const TRADE_BUFFER_MS = 60 * 60_000;
@@ -82,25 +97,56 @@ async function main(): Promise<void> {
   logger.info({ trades: replayed }, 'recent trades loaded');
   const twapWatcher = new HlTwapWatcher(logger);
   twapWatcher.start();
+  // Stage 7, 2D: TWAP wallets' fill history over REST, at most one request a minute.
+  const twapFills = new TwapFillQueue(createPublicRestClient('hyperliquid', logger), logger);
+  twapFills.start();
   // Phase 2.0 baselines: each instrument's own history (5-minute buckets) and 24 h volatility.
   // The scanner sees the book once it has loaded; until then its z-scores are "warming up".
   const oiDays = () => Number(settings.get('open-interest').settings.baselineDays ?? 7);
   const baselines = new BaselineBook(prismaBucketSource(prisma), ['openInterest'], oiDays(), logger);
   const volatility = new VolatilityBook(prismaVolatilitySource(prisma));
   const oiDeps: OiDeps = { history, baselines: null, volatility };
+  // Phase 2B/2C: each instrument's own book quotes (premium vs mark, gap to the other venues),
+  // shared by Fair Price and Spread; its period is the longer of the two scanners' baselineDays.
+  const quoteDays = () =>
+    Math.max(
+      Number(settings.get('fair-price').settings.baselineDays ?? 7),
+      Number(settings.get('spread').settings.baselineDays ?? 7),
+    );
+  const quoteBaselines = new BaselineBook(
+    prismaBucketSource(prisma),
+    ['mark', 'bid', 'ask', 'bidSize', 'askSize'],
+    quoteDays(),
+    logger,
+  );
+  let quoteRate: QuoteRate | null = null;
+  const fairDeps: FairPriceDeps = { baselines: null, quoteRate: () => quoteRate };
+  // Phase 2C: settled funding rates (persistence) and account fee tiers (read-only keys, collector).
+  const settlementBook = new SettlementBook(prismaSettlementSource(prisma), logger);
+  let feeTiers: StoredFeeTiers | null = null;
+  const fees = feeLookup(() => feeTiers);
+  // Phase 2C: each exchange's feed delay (collector health) for Spread's quote-time correction.
+  let latency: Partial<Record<ExchangeId, ExchangeLatency>> = {};
+  // Stage 7, 2D: the collector's per-instrument trade filter, named in the OI CVD line.
+  let tradeFilter: StoredTradeFilter | null = null;
   const oiContext = prismaOiContext(
     prisma,
     tradeBuffer,
     () => Math.min(TRADE_BUFFER_MS, Number(settings.get('twap').settings.windowMinutes ?? 30) * 60_000),
     LIQUIDATION_FEEDS,
-    env.TRADES_MIN_NOTIONAL_USD,
+    (exchange, symbol) => tradeThreshold(tradeFilter, exchange, symbol, env.TRADES_MIN_NOTIONAL_USD),
   );
   const scanners = [
-    fairPriceScanner,
+    createFairPriceScanner(fairDeps),
     createOpenInterestScanner(oiDeps, oiContext),
-    createFundingScanner(history),
-    createSpreadScanner(depth),
-    createTwapScanner(tradeBuffer, twapWatcher),
+    createFundingScanner(history, { settlements: settlementBook, fees }),
+    createSpreadScanner(depth, {
+      baselines: () => (fairDeps.baselines ? quoteBaselines : null),
+      quoteRate: () => quoteRate,
+      latency: () => latency,
+      fees,
+    }),
+    createTwapScanner(tradeBuffer, twapWatcher, twapFills),
   ];
   // Outcome tracking and Spread paper trades (Stage 7, Phase 1B) start when a signal opens.
   const outcomes = new OutcomeTracker(new PrismaOutcomeStore(prisma), logger);
@@ -135,6 +181,7 @@ async function main(): Promise<void> {
   subscriber.on('message', (channel: string, message: string) => {
     if (channel === CHANNELS.historyBackfilled) {
       // The backfilled days are older than the baseline book's newest bucket: re-read them.
+      void quoteBaselines.reload(Date.now()).catch(() => undefined);
       void baselines
         .reload(Date.now())
         .then(() =>
@@ -220,6 +267,53 @@ async function main(): Promise<void> {
       baselineFailing = true;
     }
   };
+  let quoteBaselineFailing = false;
+  const refreshQuoteBaselines = async () => {
+    try {
+      const started = Date.now();
+      await quoteBaselines.setDays(quoteDays(), Date.now());
+      await quoteBaselines.refresh(Date.now());
+      if (!fairDeps.baselines) {
+        fairDeps.baselines = quoteBaselines;
+        logger.info(
+          {
+            days: quoteBaselines.days,
+            coverageH: Math.round(quoteBaselines.coverageMs() / 3_600_000),
+            ms: Date.now() - started,
+          },
+          'quote baselines ready',
+        );
+      }
+      quoteBaselineFailing = false;
+    } catch (err) {
+      if (!quoteBaselineFailing)
+        logger.warn({ err: (err as Error).message }, 'quote baseline refresh failed');
+      quoteBaselineFailing = true;
+    }
+  };
+  const refreshQuoteRate = async () => {
+    quoteRate = await readQuoteRate(redis).catch(() => quoteRate);
+    feeTiers = await readFeeTiers(redis).catch(() => feeTiers);
+    tradeFilter = await readTradeFilter(redis).catch(() => tradeFilter);
+    const health = await readExchangeHealth(redis).catch(() => null);
+    // A missing health snapshot (collector down) leaves every leg "low reliability".
+    latency = Object.fromEntries(
+      (health?.exchanges ?? []).map((h) => [
+        h.exchange,
+        { latencyMs: h.data?.latencyMs ?? null, latencyP95Ms: h.data?.latencyP95Ms ?? null },
+      ]),
+    );
+  };
+  let settlementsFailing = false;
+  const refreshSettlements = async () => {
+    try {
+      await settlementBook.refresh(Date.now());
+      settlementsFailing = false;
+    } catch (err) {
+      if (!settlementsFailing) logger.warn({ err: (err as Error).message }, 'settlement refresh failed');
+      settlementsFailing = true;
+    }
+  };
   const refreshVolatility = async () => {
     try {
       const n = await volatility.refresh(Date.now());
@@ -228,9 +322,18 @@ async function main(): Promise<void> {
       logger.warn({ err: (err as Error).message }, 'volatility refresh failed');
     }
   };
-  void refreshBaselines();
+  // One book after the other, so the start-up loads do not compete for the database.
+  const refreshAllBaselines = async () => {
+    await refreshBaselines();
+    await refreshQuoteBaselines();
+  };
+  void refreshAllBaselines();
   void refreshVolatility();
-  const baselineTimer = setInterval(() => void refreshBaselines(), BASELINE_EVERY_MS);
+  void refreshQuoteRate();
+  void refreshSettlements();
+  const settlementTimer = setInterval(() => void refreshSettlements(), SETTLEMENTS_EVERY_MS);
+  const baselineTimer = setInterval(() => void refreshAllBaselines(), BASELINE_EVERY_MS);
+  const quoteRateTimer = setInterval(() => void refreshQuoteRate(), QUOTE_RATE_EVERY_MS);
   const volatilityTimer = setInterval(() => void refreshVolatility(), VOLATILITY_EVERY_MS);
 
   let busy = false;
@@ -283,6 +386,9 @@ async function main(): Promise<void> {
     clearInterval(reloadTimer);
     clearInterval(purgeTimer);
     clearInterval(baselineTimer);
+    clearInterval(quoteRateTimer);
+    twapFills.stop();
+    clearInterval(settlementTimer);
     clearInterval(volatilityTimer);
     tradeFeed.stop();
     await twapWatcher.stop();

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   OI_WINDOWS,
   type FairPriceData,
+  type FundingCarry,
   type FundingData,
   type FundingLegData,
   type OpenInterestData,
@@ -113,7 +114,91 @@ function FairPrice({ d }: { d: Partial<FairPriceData> }) {
           ],
         ]}
       />
+      {d.basis ? <FairPrice2b d={d} /> : null}
       <Notes title="Risk factors" items={d.risk?.reasons} />
+    </>
+  );
+}
+
+const zText = (x: {
+  z: number | null;
+  zNote: string | null;
+  medianPct: number | null;
+  typicalPct: number | null;
+}) =>
+  x.z !== null
+    ? `z ${x.z >= 0 ? '+' : ''}${x.z.toFixed(1)} · normal ${n(x.medianPct, (v) => formatSignedPct(v, 3))} ± ${n(x.typicalPct, (v) => `${v.toFixed(3)} %`)}`
+    : x.zNote === 'no_variation'
+      ? 'no variation in its history'
+      : x.zNote === 'no_book'
+        ? 'no quote'
+        : 'warming up';
+
+const FAIR_BASIS: Record<string, string> = {
+  mark: 'its own fair price',
+  consensus: 'the other exchanges',
+  both: 'its own fair price and the other exchanges',
+};
+
+/** Stage 7, Phase 2B: premium z-score, cross-exchange consensus, funding alignment. */
+function FairPrice2b({ d }: { d: Partial<FairPriceData> }) {
+  const c = d.consensus;
+  const long = d.direction === 'LONG';
+  return (
+    <>
+      <Facts
+        items={[
+          [
+            'Signal on',
+            `${FAIR_BASIS[d.basis ?? ''] ?? dash}${d.thresholdBasis ? ` · ${BASIS[d.thresholdBasis] ?? d.thresholdBasis}` : ''}`,
+            'What the signal fired on, and whether the z-score or the fixed threshold decided',
+          ],
+          [
+            `Premium (${d.premium?.side ?? dash} vs mark)`,
+            <>
+              {pct(d.premium?.pct, 3)} <span className="muted">{d.premium ? zText(d.premium) : ''}</span>
+            </>,
+            'Executable premium against the instrument’s own history (robust z-score)',
+          ],
+          [
+            'Consensus',
+            c
+              ? `${formatPrice(c.price)} (${c.venues} other exchange${c.venues === 1 ? '' : 's'})`
+              : 'not available',
+            'Depth-weighted median mid of the same coin on the other exchanges, per asset unit, in USDT',
+          ],
+          [
+            long ? 'Ask below consensus' : 'Bid above consensus',
+            c ? (
+              <>
+                {pct(c.edgePct)} <span className="muted">{zText(c)}</span>
+              </>
+            ) : (
+              dash
+            ),
+          ],
+          [
+            'Funding',
+            d.fundingAligned ? (
+              <span className="warn">in line with funding: kept at normal importance</span>
+            ) : (
+              n(d.funding24hPct, (x) => `${formatSignedPct(x, 3)} / 24h`)
+            ),
+          ],
+        ]}
+      />
+      {c && c.legs.length > 0 ? (
+        <p className="small muted">
+          Consensus legs:{' '}
+          {c.legs
+            .map(
+              (l) =>
+                `${exName(l.exchange)} ${formatPrice(l.mid)} (${usd(l.depthUsd)}${l.converted ? ', USDC converted' : ''})`,
+            )
+            .join(' · ')}
+          {c.conversion ? ` · ${c.conversion}` : ''}
+        </p>
+      ) : null}
     </>
   );
 }
@@ -358,6 +443,34 @@ function FundingLegs({ legs, now }: { legs: FundingLegData[]; now: number }) {
   );
 }
 
+const money = (x: number) => (x < 0 ? '−' : '') + '$' + Math.abs(x).toFixed(2);
+
+function FundingCarryFacts({ c }: { c: FundingCarry }) {
+  return (
+    <>
+      <h3 className="small muted">Entry at the current book</h3>
+      <Facts
+        items={[
+          ['Entry spread', pct(c.entrySpreadPct, 3), 'Short leg bid vs long leg ask; positive = favourable'],
+          [
+            'Round-trip fees',
+            n(c.roundTripFeesPct, (x) => `−${x.toFixed(3)} %`),
+            'Taker, open and close, both legs',
+          ],
+          [`Funding over ${c.holdingHours} h`, pct(c.fundingPct, 3)],
+          ['Net', pct(c.netPct, 3), 'Entry spread + funding − fees; assumes the price gap closes at exit'],
+          ['Net on notional', money((c.netPct / 100) * c.notionalUsd), `Per leg, $${c.notionalUsd}`],
+          [
+            'Break-even',
+            c.breakevenHours === null ? 'never at current rates' : `${c.breakevenHours.toFixed(1)} h`,
+          ],
+          ['Fees', c.feeSource === 'account' ? 'your account tier' : 'default rates'],
+        ]}
+      />
+    </>
+  );
+}
+
 function Funding({ d }: { d: Partial<FundingData> }) {
   const now = useNow();
   return (
@@ -371,14 +484,31 @@ function Funding({ d }: { d: Partial<FundingData> }) {
                 ['Short (highest funding)', exName(d.short?.exchange)],
                 ['Difference, 24h', n(d.difference24h, (x) => `${(x * 100).toFixed(3)} %`)],
               ]
-            : [
-                ['Type', 'Extreme funding'],
-                ['Exchange', exName(d.leg?.exchange)],
-                ['Rate', n(d.leg?.rate, formatRate)],
-                ['Normalised to 24h', n(d.leg?.rate24h, (x) => `${(x * 100).toFixed(3)} %`)],
-              ]
+            : d.kind === 'interval'
+              ? [
+                  ['Type', 'Funding interval changed'],
+                  ['Exchange', exName(d.leg?.exchange)],
+                  ['Change', d.interval ? `every ${d.interval.from} h → every ${d.interval.to} h` : dash],
+                  ['Since', d.interval ? formatWhen(d.interval.at) : dash],
+                  ['Normalised to 24h', n(d.leg?.rate24h, (x) => `${(x * 100).toFixed(3)} %`)],
+                ]
+              : [
+                  ['Type', 'Extreme funding'],
+                  ['Exchange', exName(d.leg?.exchange)],
+                  ['Rate', n(d.leg?.rate, formatRate)],
+                  ['Normalised to 24h', n(d.leg?.rate24h, (x) => `${(x * 100).toFixed(3)} %`)],
+                  [
+                    'Persistence',
+                    d.leg?.persistence
+                      ? `${d.leg.persistence.sameSign} of the last ${d.leg.persistence.n} settlements on the same side (${d.leg.persistence.extreme} extreme)`
+                      : (d.leg?.persistenceNote ?? dash),
+                    'Settled rates from the exchange history (funding_settlements)',
+                  ],
+                ]
         }
       />
+      {d.kind === 'arbitrage' && d.carry ? <FundingCarryFacts c={d.carry} /> : null}
+      <Notes title="Preliminary because" items={d.preliminary} tone="warn" />
       {d.mixedQuotes && (
         <p className="small warn">
           Mixed quotes: USDC (Hyperliquid) compared with USDT; the USDT/USDC basis is ignored.
@@ -403,6 +533,30 @@ function SpreadLegCell({ leg, side }: { leg: SpreadLeg | undefined; side: 'buy' 
   );
 }
 
+/** Stage 7, Phase 2C facts of a spread signal (absent in older signals). */
+function spread2c(d: Partial<SpreadData>): [string, ReactNode, string?][] {
+  if (d.pairBaseline === undefined) return [];
+  const ms = (x: number) => `${Math.round(x)} ms`;
+  return [
+    [
+      'Signal on',
+      d.thresholdBasis ? (BASIS[d.thresholdBasis] ?? d.thresholdBasis) : dash,
+      'Threshold mode: z-score against this venue pair’s own gap history, fixed thresholds, or both',
+    ],
+    [
+      'This pair’s gap',
+      d.pairBaseline ? zText(d.pairBaseline) : dash,
+      'Gross gap before USDC conversion vs its history (robust z-score)',
+    ],
+    [
+      'Quote timing',
+      `${n(d.correctedSkewMs, ms)} apart after feed delays${d.buy?.lowReliability || d.sell?.lowReliability ? ' · low reliability' : ''}`,
+      `Feed delay p95: ${exName(d.buy?.exchange)} ${n(d.buy?.latencyP95Ms, ms)}, ${exName(d.sell?.exchange)} ${n(d.sell?.latencyP95Ms, ms)}`,
+    ],
+    ['Fee source', d.feeSources ? `${d.feeSources.buy} / ${d.feeSources.sell}` : dash],
+  ];
+}
+
 function Spread({ d }: { d: Partial<SpreadData> }) {
   const b = d.breakdown;
   const e = d.execution;
@@ -421,8 +575,10 @@ function Spread({ d }: { d: Partial<SpreadData> }) {
             `${n(d.buyFeeRate, (x) => `${(x * 100).toFixed(3)} %`)} / ${n(d.sellFeeRate, (x) => `${(x * 100).toFixed(3)} %`)}`,
           ],
           ['Holding period', n(d.holdingHours, (x) => `${x} h`)],
+          ...spread2c(d),
         ]}
       />
+      {d.conversion ? <p className="small muted">{d.conversion}</p> : null}
       <h3 className="small muted">Profit breakdown</h3>
       <Facts
         items={[
@@ -548,7 +704,13 @@ function Twap({ d }: { d: Partial<TwapData> }) {
             <>
               {usd(d.executedNotional)}{' '}
               <span className="muted">
-                ({d.executedSource === 'exchange' ? 'exchange figure' : 'observed slices'})
+                (
+                {d.executedSource === 'exchange'
+                  ? 'exchange figure'
+                  : d.executedSource === 'fills'
+                    ? 'exchange fill history'
+                    : 'observed slices'}
+                )
               </span>
             </>,
           ],
@@ -559,6 +721,20 @@ function Twap({ d }: { d: Partial<TwapData> }) {
             <>
               {n(d.priceNow, formatPrice)} {pct(d.priceChangePct)}
             </>,
+          ],
+          [
+            'Price impact so far',
+            pct(d.impactPct),
+            'Price move since the first execution in the order’s direction (BUY: up = positive)',
+          ],
+          [
+            'Remaining',
+            d.remaining
+              ? `${d.remaining.basis === 'upper_bound' ? 'at most ' : ''}${n(d.remaining.qty, formatCompact)} (${usd(d.remaining.notional)})${d.remaining.minutes ? `, ${Math.round(d.remaining.minutes)} min left` : ''}`
+              : confirmed
+                ? dash
+                : 'unknown (heuristic)',
+            'Confirmed orders: order size minus executed (an upper bound when only observed slices are known)',
           ],
           [
             confirmed ? 'Order size' : 'Executed so far',

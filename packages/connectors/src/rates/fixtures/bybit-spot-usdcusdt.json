@@ -1,0 +1,26 @@
+{
+  "retCode": 0,
+  "retMsg": "OK",
+  "result": {
+    "category": "spot",
+    "list": [
+      {
+        "symbol": "USDCUSDT",
+        "bid1Price": "1.0002",
+        "bid1Size": "5169440.37",
+        "ask1Price": "1.0003",
+        "ask1Size": "3848358.35",
+        "lastPrice": "1.0002",
+        "prevPrice24h": "1.0006",
+        "price24hPcnt": "-0.0004",
+        "highPrice24h": "1.0008",
+        "lowPrice24h": "1.0002",
+        "turnover24h": "212009021.524912",
+        "volume24h": "211911569.99",
+        "usdIndexPrice": "1.000019"
+      }
+    ]
+  },
+  "retExtInfo": {},
+  "time": 1796846585546
+}

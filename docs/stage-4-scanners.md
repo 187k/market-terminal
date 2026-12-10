@@ -32,7 +32,7 @@ collector ──Redis──▶ engine: market view (1 s) ─┬─ Fair Price   
   - Tokens are checked at start (`getMe`); a rejected token disables that bot with a reason.
   - When a bot is not configured, signals are still recorded, and their Telegram state says why nothing was sent.
 - **History.** The collector writes one snapshot per instrument per minute to `market_snapshots` (fresh values only; retention `MARKET_SNAPSHOT_RETENTION_DAYS`, default 7). The engine keeps the last 9 h in memory and reloads it after a restart.
-- **Trades.** The collector subscribes to public trades on all seven exchanges and forwards those of at least `TRADES_MIN_NOTIONAL_USD` (default $500) through the Redis Stream `mip:trades`. Hyperliquid TWAP slices are always forwarded. On start the engine re-reads the last hour from the stream.
+- **Trades.** The collector subscribes to public trades on all seven exchanges and forwards those above a per-instrument threshold through the Redis Stream `mip:trades`: max(`TRADES_MIN_NOTIONAL_USD`, `TRADES_TURNOVER_SHARE` × 24 h turnover), capped at `TRADES_MAX_MIN_NOTIONAL_USD` (defaults $100, 0.0002 %, $2,000; Stage 7, 2D; published in `mip:trades:filter`). Hyperliquid TWAP slices are always forwarded. On start the engine re-reads the last hour from the stream.
 - **Common settings** (every scanner):
   - Filters: `exchanges`, `includeAssets` / `excludeAssets`, `minTurnover24hUsd`.
   - Lifecycle: `confirmSec`, `resolveAfterSec`, `cooldownMinutes`, `minUpdateIntervalSec`, `significantChangePct`.

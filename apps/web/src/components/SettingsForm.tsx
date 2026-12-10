@@ -98,6 +98,24 @@ const META: Record<string, Meta> = {
   fairIndexWarnPct: { label: 'Warn when fair vs index exceeds', unit: '%' },
   minTopOfBookUsd: { label: 'Min top of book', unit: '$', help: 'Notional at the best level.' },
   maxSpreadPct: { label: 'Max book spread', unit: '%', help: 'Bid–ask spread, percent of mid.' },
+  minConsensusEdgePct: {
+    label: 'Min gap to the other exchanges',
+    unit: '%',
+    help: 'Signal when this exchange’s ask (LONG) or bid (SHORT) is this far from the depth-weighted median mid of the same coin on the other exchanges. 0 = off.',
+  },
+  minConsensusVenues: {
+    label: 'Other exchanges needed for a consensus',
+    help: 'The exchange itself is never part of its own consensus.',
+  },
+  fundingAlignment: {
+    label: 'Mark “in line with funding”',
+    help: 'LONG while funding is negative, SHORT while it is positive: the gap is already priced into funding, so the signal stays at normal importance.',
+  },
+  fundingAlignMin24hPct: { label: 'Funding counts from', unit: '% / 24h' },
+  hyperliquid: {
+    label: 'Hyperliquid thresholds',
+    help: 'Hyperliquid’s mark is a median of oracle, book and external prices and it quotes in USDC, so it has its own thresholds.',
+  },
   // Open interest
   thresholds: {
     label: 'Thresholds per window',
@@ -110,7 +128,7 @@ const META: Record<string, Meta> = {
   minOiUsd: { label: 'Min open interest', unit: '$', help: 'Current OI × mark price.' },
   zThreshold: {
     label: 'z-score threshold',
-    help: 'Robust z-score of the change against this instrument’s own history: (x − median) / (1.4826 × MAD). 4 = far outside its usual range.',
+    help: 'Robust z-score against this instrument’s own history (OI change, premium, gap): (x − median) / (1.4826 × MAD). 4 = far outside its usual range.',
   },
   // Adaptive thresholds (Stage 7, Phase 2)
   thresholdMode: {
@@ -139,6 +157,25 @@ const META: Record<string, Meta> = {
     help: 'An extreme rate within this time of the next funding payment becomes high importance. 0 = off.',
   },
   signalExtremes: { label: 'Signal extreme funding' },
+  extremesOnlyBeforeSettlement: {
+    label: 'Extreme funding only before settlement',
+    help: 'Signal an extreme rate only within the pre-settlement window, when the payment is close.',
+  },
+  persistenceSettlements: {
+    label: 'Settlements behind the persistence score',
+    help: 'The last settled rates from the exchange history, each normalised to 24 h.',
+  },
+  minPersistence: {
+    label: 'Min persistence',
+    unit: '0–1',
+    help: 'Share of those settlements on the same side as the current rate. 0 = show the score without filtering.',
+  },
+  signalIntervalChanges: {
+    label: 'Signal funding interval changes',
+    help: 'For example 8 h → 4 h, which exchanges do when funding hits its cap.',
+  },
+  intervalChangeHours: { label: 'Interval change stays a signal for', unit: 'h' },
+  notionalUsd: { label: 'Notional per leg (arbitrage figures)', unit: '$' },
   minDifference24hPct: { label: 'Min difference between exchanges, 24h', unit: '%' },
   signalArbitrage: { label: 'Signal differences between exchanges' },
   // Spread
@@ -148,14 +185,23 @@ const META: Record<string, Meta> = {
   holdingHours: {
     label: 'Holding period',
     unit: 'h',
-    help: 'Funding over this period is included; 0 = ignore funding.',
+    help: 'Funding over this period is included (Spread: 0 = ignore funding).',
   },
   maxPlausibleSpreadPct: {
     label: 'Max plausible spread',
     unit: '%',
     help: 'Larger gaps are treated as an instrument-mapping problem, never as a signal.',
   },
-  maxQuoteSkewMs: { label: 'Max time between the two quotes', unit: 'ms' },
+  maxQuoteSkewMs: {
+    label: 'Max time between the two quotes',
+    unit: 'ms',
+    help: 'After removing each exchange’s measured feed delay.',
+  },
+  lowReliabilityLatencyMs: {
+    label: '“Low reliability” above feed delay',
+    unit: 'ms',
+    help: 'A leg whose feed delay p95 exceeds this (or is unknown) is flagged in the risk list.',
+  },
   allowMixedQuotes: { label: 'Compare USDC (Hyperliquid) with USDT contracts' },
   takerFees: {
     label: 'Taker fees',
@@ -178,6 +224,14 @@ const META: Record<string, Meta> = {
     help: 'Heuristic patterns below this are not reported.',
   },
   hyperliquidConfirmed: { label: 'Report Hyperliquid TWAP slices as exchange-confirmed' },
+  binance: {
+    label: 'Binance pattern settings',
+    help: 'Binance publishes aggregated trades (same price and side within 100 ms), so its patterns have their own settings.',
+  },
+  hyperliquidFillHistory: {
+    label: 'Fetch Hyperliquid TWAP fill history',
+    help: 'Executed figures for TWAP wallets beyond the 10 the live feed can follow (one request a minute at most).',
+  },
 };
 
 const GROUPS: { title: string; keys: string[] }[] = [

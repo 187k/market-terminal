@@ -13,7 +13,7 @@ export function prismaOiContext(
   trades: TradeBuffer,
   tradeWindowMs: () => number,
   feeds: Readonly<Record<ExchangeId, LiquidationFeedInfo>>,
-  minTradeUsd: number,
+  minTradeUsd: (exchange: string, symbol: string) => number,
 ): OiContextSource {
   return {
     async candleVolume(exchange, symbol, from, to) {

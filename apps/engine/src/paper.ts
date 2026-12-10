@@ -111,8 +111,10 @@ export function paperEntry(dto: SignalDto): Omit<PaperTradeOpen, 'signalId'> | n
     longFeeRate: d.buyFeeRate ?? 0,
     shortFeeRate: d.sellFeeRate ?? 0,
     entryAt: dto.firstSeenAt,
-    entryLong: d.execution.buyVwap ?? d.buy.ask,
-    entryShort: d.execution.sellVwap ?? d.sell.bid,
+    // In each venue's own quote currency, like the exit prices read from its book later
+    // (the scanner converts Hyperliquid's USDC prices by `fx` since Stage 7, 2C).
+    entryLong: (d.execution.buyVwap ?? d.buy.ask) / (d.buy.fx ?? 1),
+    entryShort: (d.execution.sellVwap ?? d.sell.bid) / (d.sell.fx ?? 1),
     notes,
   };
 }

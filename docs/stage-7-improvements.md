@@ -447,3 +447,71 @@ The existing per-window percentages (`thresholds`) are the floors in `both` mode
 - **`npm run verify`:** all hard checks passed (325 OI signal checks, 0 mismatches).
 - **No warnings** from the engine or collector in the 15 minutes after the restart. The engine used 364 MB, the collector 249 MB.
 - **Not checked in the browser:** the dashboard needs the owner's sign-in. The settings schema and the form's groups are covered by tests and the typecheck; the OI details view was not looked at.
+
+### 2B Fair Price: executable premium, consensus price, funding alignment
+
+**What changed:**
+
+- **Executable premium.** Next to the mark deviation (last vs mark), the scanner measures the premium a trader would actually pay: ask vs mark for LONG, bid vs mark for SHORT (`executablePremium` in `@mip/analytics/fair-price.ts`). Its robust z-score against the instrument's own history is reported as `premium` (median and typical size included).
+- **Consensus price.** A depth-weighted median of the mids on the other venues (leave-one-out: the venue being judged is excluded; `consensusPrice`, `weightedMedian`). Prices are multiplier-normalised per asset. Hyperliquid's USDC prices are converted to USDT with the live USDC/USDT rate for the absolute edge; the z-score uses unconverted prices because that is what the stored history holds. A signal can now fire on the consensus edge alone (`basis: 'consensus'`, `minConsensusEdgePct` 0.3 %, `minConsensusVenues` 2).
+- **Adaptive thresholds** via the shared `adaptiveSettingsShape` (`zThreshold` 4). The quote history (bid, ask, sizes) started in 2A, so most instruments are still warming up and fall back to the fixed threshold (`absolute_warming_up`), which the message says.
+- **Funding alignment.** When the deviation points the same way as funding (LONG while funding is negative, i.e. shorts pay), the signal says "in line with funding". When funding is at least `fundingAlignMin24hPct` against the direction, the signal is capped at normal importance (new `Candidate.normalOnly`, applied in `importanceOf`; `forceHigh` still wins).
+- **Hyperliquid's own thresholds** (`hyperliquid.minDeviationPct` 0.5, `minExecutableEdgePct` 0.1, `minConsensusEdgePct` 0.3): its last price is often a few ticks off an oracle-based mark.
+- **USDC/USDT rate:** the collector polls Bybit spot `USDCUSDT` every 60 s ([D], public `GET /v5/market/tickers`), stores it in `mip:fx:usdc-usdt` (10 min TTL); a rate older than 5 minutes counts as missing and the scanner says so instead of converting.
+- **Backtest tool:** `npm run backtest:fair-price` (read-only, `tools/backtest-fair-price.ts`) replays stored minutes through `fairPriceEpisodes` and writes `soak/fair-price-backtest-<date>.md`.
+
+**Backtest, 3 days (2026-12-09):** most episodes last about one minute, and few minutes had a stored book, so most entries use the last price and overstate what was tradable. Examples, return in the signal direction:
+
+| Exchange | Threshold | Episodes (with book) | +5 min median (positive) | +60 min median (positive) |
+| --- | --- | --- | --- | --- |
+| Hyperliquid | 0.5 % | 27 (1) | +0.449 % (92 %) | +0.989 % (71 %) |
+| Gate | 0.5 % | 112 (32) | +0.322 % (58 %) | +0.874 % (66 %) |
+| Bybit | 0.3 % | 85 (46) | −0.329 % (27 %) | +0.521 % (59 %) |
+| Binance | 0.3 % | 55 (11) | −0.133 % (42 %) | +0.259 % (54 %) |
+
+The defaults were left unchanged: the samples are small and mostly bookless. The test is worth repeating once a few weeks of quote history exist.
+
+### 2C Funding and Spread
+
+**Funding:**
+
+- **Persistence:** each leg reports how many of the last `persistenceSettlements` (9) settlements had the same sign and how many were extreme (`fundingPersistence`). The interval of each settlement comes from the gap to the previous one (1, 2, 4 or 8 h), not an assumption. Settlements come from `funding_settlements` (1C) through the engine's `SettlementBook` (refreshed every 5 minutes). `minPersistence` (0 = off) can require a share; `extremesOnlyBeforeSettlement` (off) limits extremes to the hour before settlement.
+- **Interval changes:** a new `kind: 'interval'` signal when a contract's funding interval changes (for example 8 h → 4 h, often a sign of stress), after at least 30 minutes of the old value and 10 of the new (`intervalChange`).
+- **Carry with entry costs:** arbitrage signals now include the entry spread (long at ask, short at bid), round-trip taker fees on both venues and the funding over `holdingHours` (24) for `notionalUsd` ($1,000), giving net % and the breakeven time (`carryEntry`). With default fees the result is labelled preliminary.
+
+**Spread:**
+
+- **Corrected skew:** quotes are compared after removing each feed's median delay (0.4 latency figures); `maxQuoteSkewMs` is now 1000 ms on the corrected skew (was 3000 ms raw).
+- **Low reliability:** a leg whose feed has a p95 latency above `lowReliabilityLatencyMs` (1000) adds a risk reason.
+- **USDC conversion:** Hyperliquid legs are converted with the live rate for gross and net; the message states the rate. Paper trades keep each venue's native prices.
+- **Pair z-score:** the price gap between the two venues against its own history (quote baselines), combined with the fixed threshold through `adaptiveStrength`.
+- The scanner runs every 2 s (the depth cache is 5 s, so the VWAP is at most 5 s old).
+
+**Account fee tiers** (collector, every 6 hours, `mip:fees`, read-only):
+
+- **Hyperliquid** `POST /info {type: 'userFees'}` with `HYPERLIQUID_WALLET_ADDRESS` ([D]; `userCrossRate` taker, `userAddRate` maker). Public, no key.
+- **Bybit** `GET /v5/account/fee-rate` with a read-only key ([D], HMAC-signed, no retry).
+- **Not implemented:** Binance `/fapi/v1/commissionRate` exists but its response fields were not verified [?]; Gate, Bitget, BingX and MEXC fee endpoints were not verified. These exchanges use `DEFAULT_TAKER_FEES` and the result says "fees are default taker rates".
+- Tiers older than 26 hours are ignored. On the dev PC no key or wallet is set, so every exchange uses default fees (the collector logs the reason per exchange).
+
+### 2D TWAP
+
+- **Per-instrument trade filter.** The collector forwards trades of at least `max(TRADES_MIN_NOTIONAL_USD, TRADES_TURNOVER_SHARE × 24 h turnover)`, capped at `TRADES_MAX_MIN_NOTIONAL_USD` (defaults $100, 0.0002 %, $2,000; `tradeNotionalFilter`). BTC and ETH need $2,000; a coin with $50 M turnover needs $100. The thresholds are published to `mip:trades:filter` every minute; the engine's CVD line and the terminal's trade list name the instrument's own threshold. Hyperliquid TWAP slices are always forwarded.
+- **Binance's own pattern settings** (`binance.minSlices`, `sizeTolerancePct`, `minConfidence`, same defaults): its public stream is aggTrade, which merges fills at the same price and side within 100 ms. It produced 1 heuristic signal in 3 days, so the defaults were not changed.
+- **Price impact so far:** the price move since the first execution in the order's direction (`impactPct`, BUY: up = positive).
+- **Remaining size and time** for confirmed orders: order size minus executed, and the minutes left of the scheduled duration. When only observed slices are known it is an upper bound and says so. Heuristic patterns say "remaining size: unknown".
+- **Fill history beyond the 10 WebSocket wallets:** Hyperliquid allows 10 unique users across user subscriptions ([D]). For other TWAP wallets the engine queues `POST /info {type: 'userTwapSliceFills'}` ([D], up to 2000 fills, each with `twapId`): at most one request a minute, a wallet at most every 10 minutes, weight counted as 120. Per order the fills are summed; if the response is full (2000) the oldest order is marked as a lower bound. The fill figure is used only when it exceeds the observed slices (`executedSource: 'fills'`). Setting `hyperliquidFillHistory` turns it off.
+- **Not used:** Hyperliquid `twapHistory` / `userTwapHistory` over REST is not documented ([O] at best); the WebSocket `userTwapHistory` stays the source of order details. MEXC's `compress` option is documented for `sub.depth` only, not `sub.deal`, so it was not enabled.
+
+**Tests (2B–2D):** analytics consensus, weighted median, premium, backtest episodes, persistence, interval change, carry, trade filter; engine Fair Price (24), Funding (12), Spread (13), TWAP (18, with the recorded `userTwapSliceFills` fixture), quote baselines, `normalOnly`; connectors rate and fee parsers with recorded fixtures; collector trade forwarder.
+
+### 2B–2D deployment and live check (dev PC, 2026-12-10)
+
+- `npm test` 582 passed (7 live skipped), typecheck, build and format clean; the stack was rebuilt with `docker compose --profile app up -d --build`.
+- **Baselines:** OI book 7 days in 8.9 s, quote book 7 days in 4.4 s. Engine memory 452 MB (was 364 MB before the quote book).
+- **USDC/USDT** 1.00035 (Bybit spot) in `mip:fx:usdc-usdt`. **Fee tiers:** none fetched (no keys or wallet configured), every exchange reported with its reason.
+- **Signals live:** a Fair Price LONG FET on Bybit fired on the consensus basis (ask −0.29 % vs a 5-venue consensus, in line with funding, z still warming up). Funding extremes show persistence (BTW on Gate: 8/9 settlements same side, 6 extreme). Arbitrage signals show the carry (ETHFI: funding +0.21 %, entry −0.11 %, fees 0.23 %, net −0.14 %, breakeven 40 h, preliminary: default fees). TWAP signals carry the price impact (STRK SELL: −4.15 %).
+- **Trade stream:** before the change 17.4 k trades/min (1.37 MB/min); after it 15.9 k/min (1.35 MB/min), about 200 batches/min, so `TRADE_STREAM_MAXLEN` 20 000 holds about 95 minutes (the engine re-reads one hour).
+- **TWAP fill history** checked once against the live endpoint for one wallet: the ONDO order summed to $127.7 k over 318 fills, slightly below the slices the engine had observed ($128.3 k), so the observed figure was kept, as designed.
+- `npm run verify`: all hard checks passed (fair-price 66, open-interest 334, funding 666, spread 25, twap 10 checks; 0 mismatches).
+- **Not checked in the browser** (the dashboard needs the owner's sign-in): the new detail rows and settings labels are covered by the typecheck only.

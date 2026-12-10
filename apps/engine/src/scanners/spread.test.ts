@@ -232,3 +232,91 @@ describe('Spread scanner', () => {
       expect(html).toContain(s);
   });
 });
+
+describe('Spread, Stage 7 Phase 2C', () => {
+  const twoLegs: LegSpec[] = [
+    { exchange: 'bybit', symbol: 'PEPEUSDT', bid: 99.9, ask: 100 },
+    { exchange: 'gate', symbol: 'PEPE_USDT', bid: 101, ask: 101.1 },
+  ];
+  const ample = depthOf({
+    bybit: { asks: [[100, 1e6]] },
+    gate: { bids: [[101, 1e6]] },
+    hyperliquid: { asks: [[99.8, 1e6]], bids: [[99.7, 1e6]] },
+  });
+  const fast = { latencyMs: 50, latencyP95Ms: 120 };
+  const absolute = { ...defaults, holdingHours: 0, thresholdMode: 'absolute' as const };
+
+  it('compares quote times after removing each feed delay', async () => {
+    // Gate's quote arrived 1.5 s earlier, but its feed lags 1.4 s less than Bybit's: 100 ms apart.
+    const legs: LegSpec[] = [
+      { ...twoLegs[0]!, ts: NOW },
+      { ...twoLegs[1]!, ts: NOW - 1_500 },
+    ];
+    const latency = () => ({
+      bybit: { latencyMs: 1_450, latencyP95Ms: 1_600 },
+      gate: { latencyMs: 50, latencyP95Ms: 90 },
+    });
+    const r = await evaluateSpread(view(legs), absolute, ample, { latency }, NOW);
+    const d = r.candidates[0]!.data as SpreadData;
+    expect(d.correctedSkewMs).toBe(100);
+    expect(d.buy.lowReliability).toBe(true);
+    expect(d.sell.lowReliability).toBe(false);
+    expect(d.risk.reasons.join(' ')).toContain('low reliability: Bybit feed delay p95 1600 ms');
+    // without the correction the quotes are 1.5 s apart: over the 1 s default
+    expect((await evaluateSpread(view(legs), absolute, ample, {}, NOW)).candidates).toHaveLength(0);
+  });
+
+  it('converts Hyperliquid USDC prices with the spot rate', async () => {
+    const legs: LegSpec[] = [
+      { exchange: 'hyperliquid', symbol: 'PEPE', bid: 99.7, ask: 99.8, quote: 'USDC' },
+      { exchange: 'gate', symbol: 'PEPE_USDT', bid: 101, ask: 101.1 },
+    ];
+    const quoteRate = () => ({ rate: 1.002, bid: null, ask: null, ts: NOW, source: 'Bybit spot USDCUSDT' });
+    const latency = () => ({ hyperliquid: fast, gate: fast });
+    const d = (await evaluateSpread(view(legs), absolute, ample, { quoteRate, latency }, NOW)).candidates[0]!
+      .data as SpreadData;
+    expect(d.buy.ask).toBeCloseTo(99.8 * 1.002, 12);
+    expect(d.buy.fx).toBe(1.002);
+    expect(d.execution.buyVwap).toBeCloseTo(99.8 * 1.002, 12);
+    expect(d.grossPct).toBeCloseTo(((101 - 99.8 * 1.002) / (99.8 * 1.002)) * 100, 9);
+    expect(d.conversion).toContain('1 USDC = 1.00200 USDT');
+    expect(d.risk.reasons).not.toContain('USDT/USDC basis not included');
+    const unconverted = (await evaluateSpread(view(legs), absolute, ample, { latency }, NOW)).candidates[0]!
+      .data as SpreadData;
+    expect(unconverted.buy.fx).toBeNull();
+    expect(unconverted.risk.reasons).toContain('USDT/USDC basis not included');
+  });
+
+  it('uses account fee tiers when present and says which leg is default', async () => {
+    const fees = {
+      taker: (ex: string, fb: number) =>
+        ex === 'bybit'
+          ? { rate: 0.0002, source: 'account' as const }
+          : { rate: fb, source: 'default' as const },
+    };
+    const d = (await evaluateSpread(view(twoLegs), absolute, ample, { fees }, NOW)).candidates[0]!
+      .data as SpreadData;
+    expect(d.buyFeeRate).toBe(0.0002);
+    expect(d.feeSources).toEqual({ buy: 'account', sell: 'default' });
+    expect(d.preliminary.join(' ')).toMatch(/not your account tier: Gate$/);
+  });
+
+  it('gates on the pair z-score with the net floor', async () => {
+    const usual = { pairGap: () => ({ median: 0.95, mad: 0.05, n: 5000 }) };
+    const unusual = { pairGap: () => ({ median: 0, mad: 0.02, n: 5000 }) };
+    const both = { ...defaults, holdingHours: 0 };
+    // A 1 % gap that this pair always has: no signal in both mode.
+    expect(
+      (await evaluateSpread(view(twoLegs), both, ample, { baselines: () => usual }, NOW)).candidates,
+    ).toHaveLength(0);
+    const r = await evaluateSpread(view(twoLegs), both, ample, { baselines: () => unusual }, NOW);
+    const d = r.candidates[0]!.data as SpreadData;
+    expect(d.thresholdBasis).toBe('both');
+    expect(d.pairBaseline!.z!).toBeGreaterThan(20);
+    expect(r.candidates[0]!.title).toContain('z ');
+    // warming up: the fixed thresholds, labelled
+    const warm = await evaluateSpread(view(twoLegs), both, ample, {}, NOW);
+    expect((warm.candidates[0]!.data as SpreadData).thresholdBasis).toBe('absolute_warming_up');
+    expect(warm.warnings.join(' ')).toContain('pair baselines are still loading');
+  });
+});

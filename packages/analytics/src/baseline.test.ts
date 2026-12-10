@@ -11,6 +11,7 @@ import {
   volatilityScaledMove,
 } from './baseline.js';
 import { stdev } from './basic.js';
+import { consensusEdge, consensusPrice, executablePremium, weightedMedian } from './fair-price.js';
 
 describe('medianMad', () => {
   it('computes median and MAD, ignoring non-finite values', () => {
@@ -117,5 +118,52 @@ describe('volatility', () => {
     // BTC: σ 0.05 %/min; a small cap: σ 0.6 %/min. A 2 % move in 30 minutes:
     expect(volatilityScaledMove(2, 0.05, 30)!).toBeGreaterThan(5);
     expect(volatilityScaledMove(2, 0.6, 30)!).toBeLessThan(1);
+  });
+});
+
+describe('consensus price (Stage 7, 2B)', () => {
+  it('weighted median: the value where half the weight is reached', () => {
+    expect(weightedMedian([])).toBeNull();
+    expect(weightedMedian([{ value: 5, weight: 1 }])).toBe(5);
+    expect(
+      weightedMedian([
+        { value: 1, weight: 1 },
+        { value: 2, weight: 1 },
+        { value: 10, weight: 5 },
+      ]),
+    ).toBe(10);
+    // exactly half: midway, like the unweighted median of two
+    expect(
+      weightedMedian([
+        { value: 1, weight: 2 },
+        { value: 3, weight: 2 },
+      ]),
+    ).toBe(2);
+    expect(weightedMedian([{ value: 1, weight: 0 }])).toBeNull();
+  });
+
+  it('leave-one-out consensus and executable edges', () => {
+    const q = [
+      { key: 'a', bid: 99.9, ask: 100.1, depthUsd: 1000 },
+      { key: 'b', bid: 100.0, ask: 100.2, depthUsd: 1000 },
+      { key: 'c', bid: 98, ask: 98.2, depthUsd: 1e9 },
+    ];
+    // without exclusion the deepest book dominates; excluding it, the others decide
+    expect(consensusPrice(q, 2)!.price).toBeCloseTo(98.1, 12);
+    const c = consensusPrice(q, 2, 'c')!;
+    expect(c).toMatchObject({ venues: 2 });
+    expect(c.price).toBeCloseTo(100.05, 12);
+    expect(consensusPrice(q, 3, 'c')).toBeNull();
+    // crossed or empty books are ignored
+    expect(consensusPrice([{ key: 'x', bid: 2, ask: 1, depthUsd: 1 }], 1)).toBeNull();
+    const e = consensusEdge(98, 98.2, c.price);
+    expect(e.longPct).toBeCloseTo(((100.05 - 98.2) / 100.05) * 100, 12);
+    expect(e.shortPct).toBeLessThan(0);
+  });
+
+  it('executable premium vs the mark', () => {
+    expect(executablePremium(100, 99.5, 100.5)).toEqual({ askPct: 0.5, bidPct: -0.5 });
+    expect(executablePremium(0, 1, 1)).toEqual({ askPct: null, bidPct: null });
+    expect(executablePremium(100, null, 101).bidPct).toBeNull();
   });
 });

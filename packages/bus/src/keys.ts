@@ -23,6 +23,12 @@ export const KEYS = {
   trades: `${PREFIX}:trades`,
   /** CoinGecko spot figures and global market stats for the home page (collector → api). */
   marketOverview: `${PREFIX}:overview`,
+  /** USDC price in USDT from a public spot ticker (collector → engine; Stage 7, 2B). */
+  quoteRate: `${PREFIX}:fx:usdc-usdt`,
+  /** Account fee tiers fetched with read-only keys (collector → engine; Stage 7, 2C). */
+  feeTiers: `${PREFIX}:fees`,
+  /** The collector's per-instrument trade filter, USD (collector → engine, api; Stage 7, 2D). */
+  tradeFilter: `${PREFIX}:trades:filter`,
 } as const;
 
 export const CHANNELS = {

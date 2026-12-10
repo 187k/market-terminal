@@ -44,3 +44,16 @@ export function quantile(values: readonly number[], q: number): number | null {
   const hi = Math.ceil(pos);
   return s[lo]! + (s[hi]! - s[lo]!) * (pos - lo);
 }
+
+/**
+ * Per-instrument trade filter (Stage 7, 2D): a share of the instrument's 24 h turnover, clamped to
+ * [floor, cap], so small coins keep their small trades and big coins do not flood the stream.
+ * Without a turnover figure the floor applies.
+ */
+export function tradeNotionalFilter(
+  turnover24h: number | null,
+  o: { floorUsd: number; turnoverShare: number; capUsd: number },
+): number {
+  if (turnover24h === null || !Number.isFinite(turnover24h) || turnover24h <= 0) return o.floorUsd;
+  return Math.min(Math.max(turnover24h * o.turnoverShare, o.floorUsd), Math.max(o.capUsd, o.floorUsd));
+}

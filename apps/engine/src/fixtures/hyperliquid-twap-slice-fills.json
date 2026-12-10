@@ -1,0 +1,1002 @@
+[
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.2267",
+      "sz": "3226.0",
+      "side": "A",
+      "time": 1796846580058,
+      "startPosition": "936820.0",
+      "dir": "Close Long",
+      "closedPnl": "-15.184782",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565919155,
+      "crossed": true,
+      "fee": "0.315936",
+      "tid": 938727948100810,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22672",
+      "sz": "1764.0",
+      "side": "A",
+      "time": 1796846580058,
+      "startPosition": "938584.0",
+      "dir": "Close Long",
+      "closedPnl": "-8.267868",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565919155,
+      "crossed": true,
+      "fee": "0.172771",
+      "tid": 393004219944838,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22673",
+      "sz": "1764.0",
+      "side": "A",
+      "time": 1796846580058,
+      "startPosition": "940348.0",
+      "dir": "Close Long",
+      "closedPnl": "-8.250228",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565919155,
+      "crossed": true,
+      "fee": "0.172779",
+      "tid": 844348457072667,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22674",
+      "sz": "2248.0",
+      "side": "A",
+      "time": 1796846580058,
+      "startPosition": "942596.0",
+      "dir": "Close Long",
+      "closedPnl": "-10.491416",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565919155,
+      "crossed": true,
+      "fee": "0.220195",
+      "tid": 1047339023219221,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22675",
+      "sz": "1764.0",
+      "side": "A",
+      "time": 1796846580058,
+      "startPosition": "944360.0",
+      "dir": "Close Long",
+      "closedPnl": "-8.214948",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565919155,
+      "crossed": true,
+      "fee": "0.172794",
+      "tid": 791834462862902,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22677",
+      "sz": "1764.0",
+      "side": "A",
+      "time": 1796846580058,
+      "startPosition": "946124.0",
+      "dir": "Close Long",
+      "closedPnl": "-8.179668",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565919155,
+      "crossed": true,
+      "fee": "0.172809",
+      "tid": 73870462676730,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22694",
+      "sz": "610.0",
+      "side": "A",
+      "time": 1796846550009,
+      "startPosition": "946734.0",
+      "dir": "Close Long",
+      "closedPnl": "-2.72487",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565282768,
+      "crossed": true,
+      "fee": "0.059803",
+      "tid": 439878560640971,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22694",
+      "sz": "2413.0",
+      "side": "A",
+      "time": 1796846550009,
+      "startPosition": "949147.0",
+      "dir": "Close Long",
+      "closedPnl": "-10.778871",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565282768,
+      "crossed": true,
+      "fee": "0.236565",
+      "tid": 332946797475391,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22695",
+      "sz": "2070.0",
+      "side": "A",
+      "time": 1796846550009,
+      "startPosition": "951217.0",
+      "dir": "Close Long",
+      "closedPnl": "-9.22599",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565282768,
+      "crossed": true,
+      "fee": "0.202947",
+      "tid": 724738092937032,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22696",
+      "sz": "1762.0",
+      "side": "A",
+      "time": 1796846550009,
+      "startPosition": "952979.0",
+      "dir": "Close Long",
+      "closedPnl": "-7.835614",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565282768,
+      "crossed": true,
+      "fee": "0.172758",
+      "tid": 33463507380060,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22698",
+      "sz": "199.0",
+      "side": "A",
+      "time": 1796846550009,
+      "startPosition": "953178.0",
+      "dir": "Close Long",
+      "closedPnl": "-0.880973",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565282768,
+      "crossed": true,
+      "fee": "0.019513",
+      "tid": 524353829257030,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22699",
+      "sz": "697.0",
+      "side": "A",
+      "time": 1796846550009,
+      "startPosition": "953875.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.078649",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565282768,
+      "crossed": true,
+      "fee": "0.068347",
+      "tid": 920745811315160,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22699",
+      "sz": "710.0",
+      "side": "A",
+      "time": 1796846550009,
+      "startPosition": "954585.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.13607",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565282768,
+      "crossed": true,
+      "fee": "0.069622",
+      "tid": 603325427367589,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22704",
+      "sz": "1308.0",
+      "side": "A",
+      "time": 1796846550009,
+      "startPosition": "955893.0",
+      "dir": "Close Long",
+      "closedPnl": "-5.712036",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565282768,
+      "crossed": true,
+      "fee": "0.12829",
+      "tid": 634650063888906,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22704",
+      "sz": "855.0",
+      "side": "A",
+      "time": 1796846550009,
+      "startPosition": "956748.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.733785",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565282768,
+      "crossed": true,
+      "fee": "0.083859",
+      "tid": 465492915726491,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22707",
+      "sz": "66.0",
+      "side": "A",
+      "time": 1796846550009,
+      "startPosition": "956814.0",
+      "dir": "Close Long",
+      "closedPnl": "-0.286242",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630565282768,
+      "crossed": true,
+      "fee": "0.006474",
+      "tid": 925223004068077,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22655",
+      "sz": "628.0",
+      "side": "A",
+      "time": 1796846520056,
+      "startPosition": "957442.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.050196",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630564614699,
+      "crossed": true,
+      "fee": "0.061462",
+      "tid": 1089237593082480,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22656",
+      "sz": "2413.0",
+      "side": "A",
+      "time": 1796846520056,
+      "startPosition": "959855.0",
+      "dir": "Close Long",
+      "closedPnl": "-11.695811",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630564614699,
+      "crossed": true,
+      "fee": "0.236169",
+      "tid": 907416529522663,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22657",
+      "sz": "525.0",
+      "side": "A",
+      "time": 1796846520056,
+      "startPosition": "960380.0",
+      "dir": "Close Long",
+      "closedPnl": "-2.539425",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630564614699,
+      "crossed": true,
+      "fee": "0.051386",
+      "tid": 894185177392868,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22659",
+      "sz": "709.0",
+      "side": "A",
+      "time": 1796846520056,
+      "startPosition": "961089.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.415253",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630564614699,
+      "crossed": true,
+      "fee": "0.069401",
+      "tid": 86689170070887,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22659",
+      "sz": "789.0",
+      "side": "A",
+      "time": 1796846520056,
+      "startPosition": "961878.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.800613",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630564614699,
+      "crossed": true,
+      "fee": "0.077232",
+      "tid": 456031203302785,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.2266",
+      "sz": "5757.0",
+      "side": "A",
+      "time": 1796846520056,
+      "startPosition": "967635.0",
+      "dir": "Close Long",
+      "closedPnl": "-27.673899",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630564614699,
+      "crossed": true,
+      "fee": "0.563559",
+      "tid": 82346715857855,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22662",
+      "sz": "839.0",
+      "side": "A",
+      "time": 1796846520056,
+      "startPosition": "968474.0",
+      "dir": "Close Long",
+      "closedPnl": "-4.016293",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630564614699,
+      "crossed": true,
+      "fee": "0.082137",
+      "tid": 812298005860315,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22666",
+      "sz": "66.0",
+      "side": "A",
+      "time": 1796846520056,
+      "startPosition": "968540.0",
+      "dir": "Close Long",
+      "closedPnl": "-0.313302",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630564614699,
+      "crossed": true,
+      "fee": "0.006462",
+      "tid": 239807388929089,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.2263",
+      "sz": "4978.0",
+      "side": "A",
+      "time": 1796846490014,
+      "startPosition": "973518.0",
+      "dir": "Close Long",
+      "closedPnl": "-25.422646",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563947546,
+      "crossed": true,
+      "fee": "0.486657",
+      "tid": 250942202365420,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22631",
+      "sz": "678.0",
+      "side": "A",
+      "time": 1796846490014,
+      "startPosition": "974196.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.455766",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563947546,
+      "crossed": true,
+      "fee": "0.066285",
+      "tid": 30181984939932,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22631",
+      "sz": "659.0",
+      "side": "A",
+      "time": 1796846490014,
+      "startPosition": "974855.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.358923",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563947546,
+      "crossed": true,
+      "fee": "0.064427",
+      "tid": 992792157274577,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22632",
+      "sz": "825.0",
+      "side": "A",
+      "time": 1796846490014,
+      "startPosition": "975680.0",
+      "dir": "Close Long",
+      "closedPnl": "-4.196775",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563947546,
+      "crossed": true,
+      "fee": "0.08066",
+      "tid": 487264346292379,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22634",
+      "sz": "785.0",
+      "side": "A",
+      "time": 1796846490014,
+      "startPosition": "976465.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.977595",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563947546,
+      "crossed": true,
+      "fee": "0.076756",
+      "tid": 419509228239808,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22635",
+      "sz": "744.0",
+      "side": "A",
+      "time": 1796846490014,
+      "startPosition": "977209.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.762408",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563947546,
+      "crossed": true,
+      "fee": "0.07275",
+      "tid": 1093895692835652,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22635",
+      "sz": "746.0",
+      "side": "A",
+      "time": 1796846490014,
+      "startPosition": "977955.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.772522",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563947546,
+      "crossed": true,
+      "fee": "0.072946",
+      "tid": 761786339319709,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22635",
+      "sz": "817.0",
+      "side": "A",
+      "time": 1796846490014,
+      "startPosition": "978772.0",
+      "dir": "Close Long",
+      "closedPnl": "-4.131569",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563947546,
+      "crossed": true,
+      "fee": "0.079888",
+      "tid": 1055503339689456,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22635",
+      "sz": "47.0",
+      "side": "A",
+      "time": 1796846490014,
+      "startPosition": "978819.0",
+      "dir": "Close Long",
+      "closedPnl": "-0.237679",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563947546,
+      "crossed": true,
+      "fee": "0.004595",
+      "tid": 985765705756243,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22638",
+      "sz": "66.0",
+      "side": "A",
+      "time": 1796846490014,
+      "startPosition": "978885.0",
+      "dir": "Close Long",
+      "closedPnl": "-0.331782",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563947546,
+      "crossed": true,
+      "fee": "0.006454",
+      "tid": 550583771163635,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22639",
+      "sz": "385.0",
+      "side": "A",
+      "time": 1796846460024,
+      "startPosition": "979270.0",
+      "dir": "Close Long",
+      "closedPnl": "-1.931545",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563331863,
+      "crossed": true,
+      "fee": "0.037653",
+      "tid": 773577845483431,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22645",
+      "sz": "788.0",
+      "side": "A",
+      "time": 1796846460024,
+      "startPosition": "980058.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.906116",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563331863,
+      "crossed": true,
+      "fee": "0.077087",
+      "tid": 170474380006649,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22645",
+      "sz": "723.0",
+      "side": "A",
+      "time": 1796846460024,
+      "startPosition": "980781.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.583911",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563331863,
+      "crossed": true,
+      "fee": "0.070728",
+      "tid": 544561675334299,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22645",
+      "sz": "1766.0",
+      "side": "A",
+      "time": 1796846460024,
+      "startPosition": "982547.0",
+      "dir": "Close Long",
+      "closedPnl": "-8.754062",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563331863,
+      "crossed": true,
+      "fee": "0.172761",
+      "tid": 213171517127051,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22647",
+      "sz": "1982.0",
+      "side": "A",
+      "time": 1796846460024,
+      "startPosition": "984529.0",
+      "dir": "Close Long",
+      "closedPnl": "-9.785134",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563331863,
+      "crossed": true,
+      "fee": "0.193909",
+      "tid": 355438602564488,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22648",
+      "sz": "1166.0",
+      "side": "A",
+      "time": 1796846460024,
+      "startPosition": "985695.0",
+      "dir": "Close Long",
+      "closedPnl": "-5.744882",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563331863,
+      "crossed": true,
+      "fee": "0.11408",
+      "tid": 661299259867408,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.2265",
+      "sz": "5835.0",
+      "side": "A",
+      "time": 1796846460024,
+      "startPosition": "991530.0",
+      "dir": "Close Long",
+      "closedPnl": "-28.632345",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630563331863,
+      "crossed": true,
+      "fee": "0.570943",
+      "tid": 141735463343437,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22658",
+      "sz": "1049.0",
+      "side": "A",
+      "time": 1796846430014,
+      "startPosition": "992579.0",
+      "dir": "Close Long",
+      "closedPnl": "-5.063523",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630562673172,
+      "crossed": true,
+      "fee": "0.102678",
+      "tid": 928355624034430,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22659",
+      "sz": "1765.0",
+      "side": "A",
+      "time": 1796846430014,
+      "startPosition": "994344.0",
+      "dir": "Close Long",
+      "closedPnl": "-8.502005",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630562673172,
+      "crossed": true,
+      "fee": "0.17277",
+      "tid": 330874812965639,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.2266",
+      "sz": "1848.0",
+      "side": "A",
+      "time": 1796846430014,
+      "startPosition": "996192.0",
+      "dir": "Close Long",
+      "closedPnl": "-8.883336",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630562673172,
+      "crossed": true,
+      "fee": "0.180902",
+      "tid": 547883634957879,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22661",
+      "sz": "1765.0",
+      "side": "A",
+      "time": 1796846430014,
+      "startPosition": "997957.0",
+      "dir": "Close Long",
+      "closedPnl": "-8.466705",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630562673172,
+      "crossed": true,
+      "fee": "0.172785",
+      "tid": 242536415527040,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22663",
+      "sz": "1765.0",
+      "side": "A",
+      "time": 1796846430014,
+      "startPosition": "999722.0",
+      "dir": "Close Long",
+      "closedPnl": "-8.431405",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630562673172,
+      "crossed": true,
+      "fee": "0.1728",
+      "tid": 1095246992678936,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22665",
+      "sz": "843.0",
+      "side": "A",
+      "time": 1796846430014,
+      "startPosition": "1000565.0",
+      "dir": "Close Long",
+      "closedPnl": "-4.010151",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630562673172,
+      "crossed": true,
+      "fee": "0.08254",
+      "tid": 635699787635738,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22665",
+      "sz": "858.0",
+      "side": "A",
+      "time": 1796846430014,
+      "startPosition": "1001423.0",
+      "dir": "Close Long",
+      "closedPnl": "-4.081506",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630562673172,
+      "crossed": true,
+      "fee": "0.084009",
+      "tid": 1034087506887484,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22665",
+      "sz": "875.0",
+      "side": "A",
+      "time": 1796846430014,
+      "startPosition": "1002298.0",
+      "dir": "Close Long",
+      "closedPnl": "-4.162375",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630562673172,
+      "crossed": true,
+      "fee": "0.085673",
+      "tid": 350994659419267,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  },
+  {
+    "fill": {
+      "coin": "ONDO",
+      "px": "0.22668",
+      "sz": "644.0",
+      "side": "A",
+      "time": 1796846430014,
+      "startPosition": "1002942.0",
+      "dir": "Close Long",
+      "closedPnl": "-3.044188",
+      "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "oid": 630562673172,
+      "crossed": true,
+      "fee": "0.063064",
+      "tid": 649545076383583,
+      "feeToken": "USDC",
+      "twapId": null
+    },
+    "twapId": 3021501
+  }
+]

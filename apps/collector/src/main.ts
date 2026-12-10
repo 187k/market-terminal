@@ -20,13 +20,16 @@ import {
   HistoryFetcher,
   KlineFetcher,
   LIQUIDATION_FEEDS,
+  FeeTierFetcher,
   pauseSharedLimiter,
+  QuoteRateFetcher,
   type Credentials,
 } from '@mip/connectors';
 import {
   collectorEnvSchema,
   ConfigError,
   createLogger,
+  EXCHANGE_IDS,
   handleShutdown,
   loadDotEnv,
   parseEnv,
@@ -50,6 +53,7 @@ import { HistoryRollup, prismaRollupStore } from './history/rollup.js';
 import { instrumentRefs, LiquidationRecorder } from './liquidations.js';
 import { MarketState } from './market-state.js';
 import { MarketOverviewPoller } from './overview.js';
+import { FeeTierPoller, QuoteRatePoller } from './rates.js';
 import { symbolsFor } from './universe/select.js';
 import { SnapshotWriter } from './snapshots.js';
 import { TradeForwarder } from './trades.js';
@@ -241,8 +245,32 @@ async function main(): Promise<void> {
   });
   let refreshScheduled = false;
 
-  const trades = env.TRADES_ENABLED ? new TradeForwarder(redis, env.TRADES_MIN_NOTIONAL_USD, logger) : null;
+  // Stage 7, 2D: each instrument's trade filter follows its 24 h turnover.
+  const trades = env.TRADES_ENABLED
+    ? new TradeForwarder(
+        redis,
+        {
+          floorUsd: env.TRADES_MIN_NOTIONAL_USD,
+          turnoverShare: env.TRADES_TURNOVER_SHARE,
+          capUsd: env.TRADES_MAX_MIN_NOTIONAL_USD,
+        },
+        (exchange, symbol) => {
+          const f = state.field(exchange, symbol, 'turnover24h');
+          return f.available ? f.value : null;
+        },
+        logger,
+      )
+    : null;
   trades?.start();
+  const publishTradeFilter = () =>
+    trades
+      ?.publishFilter(
+        state
+          .exchanges()
+          .flatMap((exchange) => state.tracked(exchange).map((symbol) => ({ exchange, symbol }))),
+      )
+      .catch((err: Error) => logger.warn({ err: err.message }, 'publishing the trade filter failed'));
+  const tradeFilterTimer = trades ? setInterval(() => void publishTradeFilter(), 60_000) : null;
 
   const mexcEndpoints = {
     ...(env.MEXC_REST_URL ? { restUrl: env.MEXC_REST_URL } : {}),
@@ -351,11 +379,23 @@ async function main(): Promise<void> {
   );
 
   const stopHeartbeat = startHeartbeat(redis, 'collector', logger);
+  // Stage 7, 2B: USDC/USDT for converting Hyperliquid prices (Fair Price consensus, Spread).
+  const quoteRate = new QuoteRatePoller(new QuoteRateFetcher(logger), redis, logger);
+  // Stage 7, 2C: account fee tiers for Spread and Funding net figures (read-only endpoints only).
+  const feeTiers = new FeeTierPoller(
+    new FeeTierFetcher({ credentials, hyperliquidWallet: env.HYPERLIQUID_WALLET_ADDRESS, logger }),
+    redis,
+    EXCHANGE_IDS,
+    logger,
+  );
   const snapshots = new SnapshotWriter(prisma, state, logger);
   snapshots.start();
 
   handleShutdown(logger, async () => {
     overview.stop();
+    quoteRate.stop();
+    if (tradeFilterTimer) clearInterval(tradeFilterTimer);
+    feeTiers.stop();
     snapshots.stop();
     clearInterval(storageTimer);
     pacer.stop();
@@ -397,6 +437,10 @@ async function main(): Promise<void> {
   clockTimer = setInterval(probeClock, CLOCK_PROBE_MS);
   await publish();
   overview.start();
+  quoteRate.start();
+  // The first filter once the instruments are known; then every minute.
+  setTimeout(() => void publishTradeFilter(), 15_000).unref();
+  feeTiers.start();
   fundingSync?.start();
   candleSync?.start();
   // The first roll-up waits a little so start-up requests go first.

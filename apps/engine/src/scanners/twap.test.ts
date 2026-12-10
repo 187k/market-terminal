@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   available,
+  createLogger,
   defaultSettings,
   MARKET_FIELDS,
   unavailable,
@@ -11,7 +13,13 @@ import {
   type TradeEvent,
   type TwapSettings,
 } from '@mip/core';
-import { parseTwapHistory, type TwapOrder } from '../hl-twap.js';
+import {
+  parseTwapHistory,
+  summarizeTwapFills,
+  TWAP_FILLS_MAX,
+  TwapFillQueue,
+  type TwapOrder,
+} from '../hl-twap.js';
 import { TradeBuffer } from '../trades.js';
 import { buildView } from '../view.js';
 import {
@@ -332,5 +340,161 @@ describe('TWAP thresholds (Stage 7)', () => {
       NOW,
     ).candidates;
     expect(c!.strength).toBeCloseTo(4, 1);
+  });
+});
+
+describe('TWAP, Stage 7 Phase 2D', () => {
+  const wallet = '0xabc0000000000000000000000000000000000002';
+  const zero = '0x' + '0'.repeat(64);
+  const slices = Array.from({ length: 6 }, (_, i) =>
+    trade(NOW - 60_000 + i * 10_000, 'sell', 100, 100, 'hyperliquid', {
+      symbol: 'BTC',
+      hash: zero,
+      users: ['0xmaker', wallet],
+    }),
+  );
+  const order: TwapOrder = {
+    coin: 'BTC',
+    user: wallet,
+    side: 'A',
+    sz: 2000,
+    executedSz: 0,
+    executedNtl: 0,
+    minutes: 30,
+    randomize: false,
+    reduceOnly: false,
+    startedAt: NOW - 600_000,
+    status: 'activated',
+    statusAt: NOW - 600_000,
+  };
+
+  it('price impact in the order direction and remaining size (upper bound from observed slices)', () => {
+    const buffer = new TradeBuffer(30 * 60_000);
+    buffer.add(slices);
+    const c = evaluateTwap(
+      viewFor('hyperliquid', 'BTC'),
+      defaults,
+      buffer,
+      { watch: () => undefined, orders: () => [order] },
+      NOW,
+    ).candidates[0]!;
+    const d = c.data as TwapData;
+    // SELL order, price up 2 % since the first slice: moved against it
+    expect(d.impactPct).toBeCloseTo(-2, 9);
+    expect(d.remaining).toMatchObject({ qty: 1400, basis: 'upper_bound' });
+    expect(d.remaining!.minutes).toBeCloseTo(20, 9);
+    expect(d.remaining!.notional).toBeCloseTo(1400 * 102, 9);
+    const html = formatTwap(c, { state: 'active', firstSeenAt: NOW, updatedAt: NOW, updates: 0 });
+    expect(html).toContain('Price impact so far');
+    expect(html).toContain('Remaining: at most');
+  });
+
+  it('uses the wallet fill history when it shows more than the slices seen', () => {
+    const buffer = new TradeBuffer(30 * 60_000);
+    buffer.add(slices);
+    const requested: string[] = [];
+    const fills = {
+      request: (w: string) => void requested.push(w),
+      orders: () => ({
+        at: NOW,
+        orders: [
+          {
+            twapId: 7,
+            coin: 'BTC',
+            side: 'A',
+            executedSz: 900,
+            executedNtl: 90_500,
+            fills: 30,
+            firstTs: NOW - 590_000,
+            lastTs: NOW - 5_000,
+            complete: true,
+          },
+        ],
+      }),
+    };
+    const d = evaluateTwap(
+      viewFor('hyperliquid', 'BTC'),
+      defaults,
+      buffer,
+      { watch: () => undefined, orders: () => [order] },
+      NOW,
+      fills,
+    ).candidates[0]!.data as TwapData;
+    expect(requested).toEqual([wallet]);
+    expect(d).toMatchObject({ executedSource: 'fills', executedNotional: 90_500, executedQty: 900 });
+    expect(d.remaining).toMatchObject({ qty: 1100, basis: 'exchange' });
+    const off = evaluateTwap(
+      viewFor('hyperliquid', 'BTC'),
+      { ...defaults, hyperliquidFillHistory: false },
+      buffer,
+      null,
+      NOW,
+      fills,
+    );
+    expect(off.candidates[0]!.data).toMatchObject({ executedSource: 'observed' });
+  });
+
+  it('heuristic patterns have no remaining size; Binance uses its own settings', () => {
+    const buffer = new TradeBuffer(30 * 60_000);
+    buffer.add(
+      twapTrades(20, 50, 30_000, { jitter: 1_000 }).map((t) => ({ ...t, exchange: 'binance' as const })),
+    );
+    const v = viewFor('binance', 'XUSDT');
+    const c = evaluateTwap(v, defaults, buffer, null, NOW).candidates[0]!;
+    expect((c.data as TwapData).remaining).toBeNull();
+    expect(formatTwap(c, { state: 'active', firstSeenAt: NOW, updatedAt: NOW, updates: 0 })).toContain(
+      'Remaining size: unknown',
+    );
+    const strict = { ...defaults, binance: { ...defaults.binance, minSlices: 30 } };
+    expect(evaluateTwap(v, strict, buffer, null, NOW).candidates).toHaveLength(0);
+  });
+});
+
+describe('Hyperliquid TWAP fill history', () => {
+  const recorded = JSON.parse(
+    readFileSync(new URL('../fixtures/hyperliquid-twap-slice-fills.json', import.meta.url), 'utf8'),
+  );
+
+  it('sums the recorded userTwapSliceFills per TWAP order', () => {
+    const orders = summarizeTwapFills(recorded);
+    expect(orders.length).toBeGreaterThan(0);
+    const total = orders.reduce((n, o) => n + o.fills, 0);
+    expect(total).toBe(recorded.length);
+    const o = orders[0]!;
+    const own = recorded.filter((e: { twapId: number }) => e.twapId === o.twapId);
+    expect(o.executedSz).toBeCloseTo(
+      own.reduce((n: number, e: { fill: { sz: string } }) => n + Number(e.fill.sz), 0),
+      6,
+    );
+    // 50 entries (< 2000): nothing truncated
+    expect(orders.every((x) => x.complete)).toBe(true);
+    expect(summarizeTwapFills({})).toEqual([]);
+  });
+
+  it('marks the oldest order of a full response as a lower bound', () => {
+    const full = Array.from({ length: TWAP_FILLS_MAX }, (_, i) => ({
+      twapId: i < 10 ? 1 : 2,
+      fill: { coin: 'X', px: '1', sz: '1', side: 'B', time: 1000 + i },
+    }));
+    const byId = Object.fromEntries(summarizeTwapFills(full).map((o) => [o.twapId, o.complete]));
+    expect(byId).toEqual({ 1: false, 2: true });
+  });
+
+  it('queues one wallet per request and does not repeat a fresh one', async () => {
+    const sent: unknown[] = [];
+    const q = new TwapFillQueue(
+      { request: async (r) => (sent.push(r.body), full1) },
+      createLogger({ service: 'test', level: 'silent' }),
+    );
+    const full1 = recorded;
+    q.request('0xA', NOW);
+    q.request('0xa', NOW);
+    q.request('0xB', NOW);
+    expect(q.queued()).toBe(2);
+    await q.next(NOW);
+    expect(sent).toEqual([{ type: 'userTwapSliceFills', user: '0xa' }]);
+    expect(q.orders('0xA')!.orders.length).toBeGreaterThan(0);
+    q.request('0xa', NOW + 60_000); // fetched a minute ago: not again
+    expect(q.queued()).toBe(1);
   });
 });

@@ -38,6 +38,55 @@ export interface FairPriceData extends Record<string, unknown> {
   maxLeverageNote: string | null;
   quote: string;
   risk: RiskAssessment;
+  // Stage 7, Phase 2B (absent in older signals).
+  /** What the signal fired on: the deviation from its own mark, from the other venues, or both. */
+  basis?: 'mark' | 'consensus' | 'both';
+  /** Direction of this finding (the mark deviation may point the other way when basis = consensus). */
+  direction?: 'LONG' | 'SHORT';
+  thresholdBasis?: ThresholdBasis | null;
+  zThreshold?: number;
+  /** Executable premium vs the mark on the side taken (ask for LONG, bid for SHORT). */
+  premium?: FairPricePremium;
+  consensus?: FairPriceConsensus | null;
+  /** Funding per 24 h, percent; null when the rate or interval is unknown. */
+  funding24hPct?: number | null;
+  /** LONG while funding is negative or SHORT while it is positive: kept at normal importance. */
+  fundingAligned?: boolean;
+  /** Thresholds used for this venue (Hyperliquid has its own). */
+  thresholds?: { minDeviationPct: number; minExecutableEdgePct: number; minConsensusEdgePct: number };
+}
+
+/** A value's robust z-score against the instrument's own history (null with a note when unavailable). */
+export interface BaselineScore {
+  z: number | null;
+  /** `warming_up` (too little history), `no_variation` (MAD 0) or `no_book` (no quote now). */
+  zNote: 'warming_up' | 'no_variation' | 'no_book' | null;
+  /** Median of the history, same unit as the value. */
+  medianPct: number | null;
+  /** 1.4826 × MAD: one robust standard deviation. */
+  typicalPct: number | null;
+}
+
+export interface FairPricePremium extends BaselineScore {
+  side: 'ask' | 'bid';
+  /** (ask − mark) / mark × 100 or (bid − mark) / mark × 100. */
+  pct: number | null;
+}
+
+export interface FairPriceConsensus extends BaselineScore {
+  /** Depth-weighted median mid of the other venues, per asset unit, in USDT terms. */
+  price: number;
+  /** Other venues in it. */
+  venues: number;
+  /** This venue's executable price vs the consensus: positive = cheaper ask (LONG) / dearer bid (SHORT). */
+  edgePct: number;
+  /** This venue's best bid and ask on the same basis as `price` (per asset unit, USDT terms). */
+  bid: number;
+  ask: number;
+  /** Per-venue mids used (per asset unit, USDT terms) with their best-level depth. */
+  legs: { exchange: string; mid: number; depthUsd: number; converted: boolean }[];
+  /** USDC → USDT conversion applied to Hyperliquid, e.g. "1 USDC = 1.00025 USDT (Bybit spot USDCUSDT)". */
+  conversion: string | null;
 }
 
 /**
@@ -173,10 +222,47 @@ export interface FundingLegData {
   lastSettled: FundingSettlement | null;
   mark: number | null;
   turnover24h: number | null;
+  // Stage 7, Phase 2C (absent in older signals).
+  /** Best bid / ask per asset unit (multiplier applied), for the arbitrage entry. */
+  bid?: number | null;
+  ask?: number | null;
+  /** Persistence of the current sign over the last settled rates (funding_settlements). */
+  persistence?: FundingPersistenceData | null;
+  /** Why persistence is missing: settlements not loaded yet or none stored. */
+  persistenceNote?: string | null;
+}
+
+export interface FundingPersistenceData {
+  n: number;
+  sameSign: number;
+  share: number;
+  extreme: number;
+  median24h: number | null;
+}
+
+/** Funding arbitrage at the current book (Stage 7, 2C). Percentages of notional. */
+export interface FundingCarry {
+  entrySpreadPct: number;
+  roundTripFeesPct: number;
+  fundingPct: number;
+  netPct: number;
+  breakevenHours: number | null;
+  holdingHours: number;
+  notionalUsd: number;
+  longFee: number;
+  shortFee: number;
+  /** "account" when both legs use fee tiers fetched with read-only keys, else "default". */
+  feeSource: 'account' | 'default';
 }
 
 export interface FundingData extends Record<string, unknown> {
-  kind: 'extreme' | 'arbitrage';
+  kind: 'extreme' | 'arbitrage' | 'interval';
+  /** interval: the change observed in the live data. */
+  interval?: { from: number; to: number; at: number };
+  /** arbitrage: entry at the current book, fees and net (absent when a book is missing). */
+  carry?: FundingCarry | null;
+  /** What makes the arbitrage figures preliminary. */
+  preliminary?: string[];
   asset: string;
   /** Every exchange with fresh funding for this asset, highest 24 h first. */
   legs: FundingLegData[];
@@ -212,6 +298,14 @@ export interface SpreadLeg {
   funding24h: number | null;
   turnover24h: number | null;
   quoteTs: number;
+  // Stage 7, Phase 2C (absent in older signals).
+  /** USDT per USDC applied to `bid`/`ask` (Hyperliquid); null = prices as quoted. */
+  fx?: number | null;
+  /** The exchange's measured feed delay (median, ms), used to correct the quote time. */
+  latencyMs?: number | null;
+  latencyP95Ms?: number | null;
+  /** Delay p95 above the setting, or unknown: the quote may be older than it looks. */
+  lowReliability?: boolean;
 }
 
 export interface SpreadExecution {
@@ -259,6 +353,17 @@ export interface SpreadData extends Record<string, unknown> {
   preliminary: string[];
   compatibility: string[];
   risk: RiskAssessment;
+  // Stage 7, Phase 2C (absent in older signals).
+  /** Time between the two quotes after removing each exchange's measured delay, ms. */
+  correctedSkewMs?: number;
+  thresholdBasis?: ThresholdBasis | null;
+  zThreshold?: number;
+  /** This pair's gross gap (before any USDC conversion) against its own history. */
+  pairBaseline?: (BaselineScore & { gapPct: number }) | null;
+  /** "account" when the fee came from a read-only key / wallet lookup, else "default". */
+  feeSources?: { buy: 'account' | 'default'; sell: 'account' | 'default' };
+  /** USDC → USDT conversion applied, e.g. "1 USDC = 1.00025 USDT (Bybit spot USDCUSDT)". */
+  conversion?: string | null;
 }
 
 export interface TwapData extends Record<string, unknown> {
@@ -284,8 +389,11 @@ export interface TwapData extends Record<string, unknown> {
   executedPct: number | null;
   /** Active confirmed TWAP: share of its scheduled duration that has elapsed (time-based, not fills). */
   elapsedPct: number | null;
-  /** Where executedNotional comes from: the exchange's final figure, or slices we observed. */
-  executedSource: 'exchange' | 'observed';
+  /**
+   * Where executedNotional comes from: the exchange's final figure, its TWAP fill history
+   * (`fills`, Stage 7 2D), or slices we observed.
+   */
+  executedSource: 'exchange' | 'observed' | 'fills';
   confidence: number | null;
   wallet: string | null;
   twap: { minutes: number; randomize: boolean; reduceOnly: boolean; startedAt: number } | null;
@@ -300,4 +408,15 @@ export interface TwapData extends Record<string, unknown> {
     oneSided: number | null;
   };
   note: string | null;
+  // Stage 7, Phase 2D (absent in older signals).
+  /** Price move since the first execution in the order's direction (BUY: up = positive), percent. */
+  impactPct?: number | null;
+  /** What is left of a confirmed order; null for heuristic patterns (their total size is unknown). */
+  remaining?: {
+    qty: number | null;
+    notional: number | null;
+    minutes: number | null;
+    /** `exchange`: order size − executed reported by Hyperliquid; `upper_bound`: − executed seen so far. */
+    basis: 'exchange' | 'upper_bound';
+  } | null;
 }

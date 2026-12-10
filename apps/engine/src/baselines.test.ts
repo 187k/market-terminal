@@ -113,3 +113,69 @@ describe('VolatilityBook', () => {
     expect(book.sigma('bybit', 'B')).toBeNull();
   });
 });
+
+describe('BaselineBook quote baselines (Stage 7, 2B)', () => {
+  const quoteRows = (from: number, to: number) => {
+    const out: BucketRow[] = [];
+    for (let ts = from, i = 0; ts < to; ts += BUCKET_MS, i++) {
+      // A: ask 0.1 % above mark, B and C around 100; A's book sits 0.2 % below them.
+      const wobble = (i % 3) * 0.01;
+      out.push({
+        exchange: 'a',
+        symbol: 'X',
+        ts,
+        values: { mark: 99.8, bid: 99.7 + wobble, ask: 99.9 + wobble, bidSize: 10, askSize: 10 },
+      });
+      out.push({
+        exchange: 'b',
+        symbol: 'X',
+        ts,
+        values: { mark: 100, bid: 99.95, ask: 100.05, bidSize: 10, askSize: 10 },
+      });
+      // C is a 1000× contract: prices per contract
+      out.push({
+        exchange: 'c',
+        symbol: '1000X',
+        ts,
+        values: { mark: 100_000, bid: 99_950, ask: 100_050, bidSize: 0.01, askSize: 0.01 },
+      });
+    }
+    return out;
+  };
+
+  it('premium median and MAD per side', async () => {
+    const book = new BaselineBook(
+      source(quoteRows(NOW - DAY, NOW)),
+      ['mark', 'bid', 'ask', 'bidSize', 'askSize'],
+      1,
+    );
+    await book.refresh(NOW);
+    const ask = book.premium('a', 'X', 'ask', 1)!;
+    expect(ask.n).toBeGreaterThan(250);
+    // values are stored as Float32
+    expect(ask.median).toBeCloseTo(((99.91 - 99.8) / 99.8) * 100, 4);
+    expect(ask.mad).toBeGreaterThan(0);
+    expect(book.premium('b', 'X', 'bid', 1)).toMatchObject({ mad: 0 });
+    expect(book.premium('zz', 'X', 'bid', 1)).toBeNull();
+  });
+
+  it('consensus edge history, multiplier-normalised, leave-one-out', async () => {
+    const book = new BaselineBook(
+      source(quoteRows(NOW - DAY, NOW)),
+      ['mark', 'bid', 'ask', 'bidSize', 'askSize'],
+      1,
+    );
+    await book.refresh(NOW);
+    const legs = [
+      { exchange: 'a', symbol: 'X', multiplier: 1 },
+      { exchange: 'b', symbol: 'X', multiplier: 1 },
+      { exchange: 'c', symbol: '1000X', multiplier: 1000 },
+    ];
+    // A's ask vs the consensus of B and C (both mid 100): about 0.09 % below
+    const a = book.consensus(legs, { exchange: 'a', symbol: 'X' }, 'long', 1, 2)!;
+    expect(a.median).toBeCloseTo(((100 - 99.91) / 100) * 100, 3);
+    // B's bid vs A and C: never above them by much; three venues needed for two others each
+    expect(book.consensus(legs, { exchange: 'b', symbol: 'X' }, 'short', 1, 2)!.n).toBeGreaterThan(250);
+    expect(book.consensus(legs, { exchange: 'a', symbol: 'X' }, 'long', 1, 3)).toBeNull();
+  });
+});

@@ -332,8 +332,8 @@ export interface OiContextSource {
   trades(exchange: string, symbol: string): readonly TradeEvent[];
   /** How far back the trade buffer reaches now (the TWAP scanner sets its window). */
   tradeWindowMs(): number;
-  /** The collector's trade filter (smaller trades are not in the stream). */
-  minTradeUsd: number;
+  /** The collector's trade filter of the instrument (smaller trades are not in the stream). */
+  minTradeUsd(exchange: string, symbol: string): number;
 }
 
 /** ΔOI ÷ volume over the part of the window the stored candles cover. */
@@ -456,7 +456,13 @@ export async function enrichOpenInterest(
       const cw = cvdWindow(w, source.tradeWindowMs());
       d.oiVolume = vol;
       d.liquidations = liq;
-      d.cvd = cvdOf(source.trades(d.exchange, d.symbol), cw.ms, cw.label, now, source.minTradeUsd);
+      d.cvd = cvdOf(
+        source.trades(d.exchange, d.symbol),
+        cw.ms,
+        cw.label,
+        now,
+        source.minTradeUsd(d.exchange, d.symbol),
+      );
     }),
   );
 }

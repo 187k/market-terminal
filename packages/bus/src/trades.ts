@@ -87,3 +87,35 @@ export async function readNewTrades(
   const entries = res?.[0]?.[1] ?? [];
   return { lastId: entries.at(-1)?.[0] ?? lastId, trades: decodeEntries(entries) };
 }
+
+/** The collector's per-instrument trade filter (Stage 7, 2D). */
+export interface StoredTradeFilter {
+  floorUsd: number;
+  capUsd: number;
+  turnoverShare: number;
+  /** `${exchange}:${symbol}` → threshold, USD. Instruments missing here use the floor. */
+  thresholds: Record<string, number>;
+  ts: number;
+}
+
+/** Expires when the collector stops: readers fall back to their configured floor. */
+const TRADE_FILTER_TTL_MS = 10 * 60_000;
+
+export async function writeTradeFilter(redis: Redis, value: StoredTradeFilter): Promise<void> {
+  await redis.set(KEYS.tradeFilter, JSON.stringify(value), 'PX', TRADE_FILTER_TTL_MS);
+}
+
+export async function readTradeFilter(redis: Redis): Promise<StoredTradeFilter | null> {
+  const raw = await redis.get(KEYS.tradeFilter);
+  return raw ? (JSON.parse(raw) as StoredTradeFilter) : null;
+}
+
+/** The threshold of one instrument from a stored filter, else `fallback`. */
+export function tradeThreshold(
+  f: StoredTradeFilter | null,
+  exchange: string,
+  symbol: string,
+  fallback: number,
+): number {
+  return f?.thresholds[`${exchange}:${symbol}`] ?? f?.floorUsd ?? fallback;
+}

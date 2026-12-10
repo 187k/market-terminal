@@ -94,7 +94,7 @@ function setup(over: Partial<TerminalDeps> = {}) {
     },
     trades: { get: () => trades },
     tradesSince: () => T0 - 3_600_000,
-    tradesMinNotional: 500,
+    tradesMinNotional: () => 500,
     bookRefreshMs: 2_000,
     candleSyncMs: 10_000,
     now: () => now,

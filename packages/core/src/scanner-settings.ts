@@ -102,6 +102,40 @@ export const fairPriceSettingsSchema = z.object({
   minTopOfBookUsd: z.number().min(0).default(1_000),
   /** Ignore books wider than this (bid–ask spread, percent of mid). */
   maxSpreadPct: z.number().min(0).max(100).default(2),
+  // Stage 7, Phase 2B.
+  ...adaptiveSettingsShape,
+  /**
+   * Robust z-score of the executable premium (ask vs mark for LONG, bid vs mark for SHORT) against
+   * the instrument's own premium in the baseline period. The fixed thresholds above are the floors.
+   */
+  zThreshold: z.number().min(0.5).max(50).default(4),
+  /**
+   * Cross-exchange consensus: also signal when a venue's executable price (ask for LONG, bid for
+   * SHORT) is this far from the depth-weighted median mid of the same coin's other venues, percent.
+   * 0 switches the consensus check off.
+   */
+  minConsensusEdgePct: z.number().min(0).max(100).default(0.3),
+  /** Other venues needed for a consensus (the venue itself is never part of its own consensus). */
+  minConsensusVenues: z.number().int().min(1).max(6).default(2),
+  /**
+   * Mark a deviation as "in line with funding" (LONG while funding is negative, SHORT while it is
+   * positive, beyond `fundingAlignMin24hPct` per 24 h) and keep it at normal importance: the
+   * discount or premium is already priced into funding.
+   */
+  fundingAlignment: z.boolean().default(true),
+  fundingAlignMin24hPct: z.number().min(0).max(100).default(0.05),
+  /**
+   * Hyperliquid's own thresholds: its mark is a median of oracle, book and external prices and its
+   * prices are in USDC, so its deviations behave differently. Same defaults as the others; adjust
+   * after looking at the backtest (`tools/backtest-fair-price.ts`).
+   */
+  hyperliquid: z
+    .object({
+      minDeviationPct: z.number().min(0).max(100),
+      minExecutableEdgePct: z.number().min(0).max(100),
+      minConsensusEdgePct: z.number().min(0).max(100),
+    })
+    .default({ minDeviationPct: 0.5, minExecutableEdgePct: 0.1, minConsensusEdgePct: 0.3 }),
 });
 
 export const OI_WINDOW_MS: Record<OiWindow, number> = {
@@ -169,6 +203,24 @@ export const fundingSettingsSchema = z.object({
    * settlement is this close, minutes (0 = off).
    */
   preSettlementMinutes: z.number().min(0).max(1440).default(30),
+  // Stage 7, Phase 2C.
+  /** Signal extreme funding only within `preSettlementMinutes` of the next settlement. */
+  extremesOnlyBeforeSettlement: z.boolean().default(false),
+  /** Settled rates (funding_settlements) behind the persistence score. */
+  persistenceSettlements: z.number().int().min(3).max(24).default(9),
+  /**
+   * Extreme funding needs at least this share of those settlements on the same side (0–1). 0 = the
+   * score is shown but does not filter.
+   */
+  minPersistence: z.number().min(0).max(1).default(0),
+  /** Signal when an exchange changes a contract's funding interval (e.g. 8 h → 4 h). */
+  signalIntervalChanges: z.boolean().default(true),
+  /** How long after the change it stays a signal, hours. */
+  intervalChangeHours: z.number().min(1).max(8).default(6),
+  /** Arbitrage block: holding period for the net figure (entry spread + funding − round-trip fees), hours. */
+  holdingHours: z.number().min(1).max(720).default(24),
+  /** Arbitrage block: notional per leg for the dollar figures. */
+  notionalUsd: z.number().min(1).default(1_000),
 });
 
 const fee = (v: number) => z.number().min(0).max(0.01).default(v);
@@ -207,10 +259,22 @@ export const spreadSettingsSchema = z.object({
   paperMaxHoldingHours: z.number().min(0.1).max(720).default(24),
   /** Larger gaps are treated as a probable instrument-mapping problem, never as a signal. */
   maxPlausibleSpreadPct: z.number().min(0).max(1000).default(5),
-  /** Both quotes must have been confirmed within this many ms of each other. */
-  maxQuoteSkewMs: z.number().min(0).max(600_000).default(3_000),
-  /** Compare USDC-quoted (Hyperliquid) with USDT-quoted contracts (the USDT/USDC basis is ignored). */
+  /**
+   * Both quotes must be this close in time, ms, after removing each exchange's measured feed delay
+   * (Stage 7, 2C: event time ≈ receive time − median delay).
+   */
+  maxQuoteSkewMs: z.number().min(0).max(600_000).default(1_000),
+  /** A leg whose feed delay p95 exceeds this (or is unknown) is marked "low reliability", ms. */
+  lowReliabilityLatencyMs: z.number().min(0).max(60_000).default(1_000),
+  /**
+   * Compare USDC-quoted (Hyperliquid) with USDT-quoted contracts. Hyperliquid prices are converted
+   * with the USDC/USDT spot rate when it is available; otherwise the basis is ignored and flagged.
+   */
   allowMixedQuotes: z.boolean().default(true),
+  // Stage 7, Phase 2C: the pair's own gap history (asset, buy venue, sell venue).
+  ...adaptiveSettingsShape,
+  /** Robust z-score of the gross gap against this venue pair's history. The net floor still applies. */
+  zThreshold: z.number().min(0.5).max(50).default(4),
   takerFees: z
     .object({
       bybit: fee(DEFAULT_TAKER_FEES.bybit),
@@ -252,6 +316,23 @@ export const twapSettingsSchema = z.object({
   minConfidence: z.number().min(0).max(1).default(0.75),
   /** Report Hyperliquid TWAP slices (zero transaction hash) as exchange-confirmed. */
   hyperliquidConfirmed: z.boolean().default(true),
+  /**
+   * Binance's own pattern settings (Stage 7, 2D): its public stream is aggTrade, which merges fills
+   * at the same price and side within 100 ms, so one "execution" can be several fills. Same
+   * defaults as the others (Binance produced 1 heuristic signal in 3 days when this was added).
+   */
+  binance: z
+    .object({
+      minSlices: z.number().int().min(3).max(1000),
+      sizeTolerancePct: z.number().min(1).max(100),
+      minConfidence: z.number().min(0).max(1),
+    })
+    .default({ minSlices: 10, sizeTolerancePct: 15, minConfidence: 0.75 }),
+  /**
+   * Fetch the fill history of TWAP wallets (Hyperliquid `userTwapSliceFills`, one request a minute
+   * at most), for executed figures beyond the 10 wallets the WebSocket can follow.
+   */
+  hyperliquidFillHistory: z.boolean().default(true),
 });
 
 export type CommonSettings = z.output<z.ZodObject<typeof commonSettingsShape>>;

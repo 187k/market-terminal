@@ -66,7 +66,8 @@ export interface TerminalDeps {
   depth: { fetch(exchange: ExchangeId, symbol: string, contractSize: number): Promise<OrderBook> };
   trades: { get(exchange: string, symbol: string): readonly TradeEvent[] };
   tradesSince: () => number | null;
-  tradesMinNotional: number;
+  /** The collector's trade filter for this instrument, USD (Stage 7, 2D: per instrument). */
+  tradesMinNotional: (exchange: ExchangeId, symbol: string) => number;
   bookRefreshMs: number;
   candleSyncMs: number;
   now?: () => number;
@@ -200,7 +201,7 @@ export function createTerminalSource(deps: TerminalDeps): TerminalSource {
         book: null,
         bookError: null,
         trades: [],
-        tradesMinNotional: deps.tradesMinNotional,
+        tradesMinNotional: deps.tradesMinNotional(exchange, symbol),
         tradesSince: deps.tradesSince(),
         notes: [...(KLINE_NOTES[exchange] ?? [])],
         ts: t,

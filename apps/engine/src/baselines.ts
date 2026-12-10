@@ -1,4 +1,13 @@
-import { lagChangesPct, medianMad, stdevFromMoments, type Baseline, type Moments } from '@mip/analytics';
+import {
+  consensusEdge,
+  consensusPrice,
+  lagChangesPct,
+  medianMad,
+  stdevFromMoments,
+  type Baseline,
+  type ConsensusQuote,
+  type Moments,
+} from '@mip/analytics';
 import type { Logger } from '@mip/core';
 import { Prisma, type PrismaClient } from '@mip/db';
 
@@ -151,29 +160,143 @@ export class BaselineBook {
     }
   }
 
-  /** The last `days` of one field, oldest first, NaN where a bucket is missing. */
-  series(field: BucketField, exchange: string, symbol: string): Float64Array {
-    const ring = this.#rings.get(`${field}|${exchange}:${symbol}`);
-    const n = ring?.capacity ?? 0;
+  /**
+   * One field over the book's period (or its last `days`), oldest first, NaN where a bucket is
+   * missing. Every series of the book has the same length and ends at the same bucket.
+   */
+  series(field: BucketField, exchange: string, symbol: string, days?: number): Float64Array {
+    const full = Math.max(1, Math.round((this.#days * DAY) / BUCKET_MS));
+    const n = days === undefined ? full : Math.min(full, Math.max(1, Math.round((days * DAY) / BUCKET_MS)));
     const out = new Float64Array(n).fill(Number.NaN);
+    const ring = this.#rings.get(`${field}|${exchange}:${symbol}`);
     if (!ring || this.#loadedTo === 0) return out;
     const last = this.#loadedTo / BUCKET_MS - 1;
     for (let i = 0; i < n; i++) out[i] = ring.get(last - n + 1 + i);
     return out;
   }
 
+  #cached(key: string, compute: () => Baseline | null): Baseline | null {
+    const hit = this.#cache.get(key);
+    if (hit && hit.generation === this.#generation) return hit.baseline;
+    const baseline = compute();
+    this.#cache.set(key, { generation: this.#generation, baseline });
+    return baseline;
+  }
+
+  /**
+   * Median and MAD of the instrument's executable premium vs its mark, percent (Fair Price, 2B):
+   * `ask` → (ask − mark) / mark × 100 (LONG side), `bid` → (bid − mark) / mark × 100 (SHORT side).
+   */
+  premium(exchange: string, symbol: string, side: 'ask' | 'bid', days: number): Baseline | null {
+    return this.#cached(`prem|${exchange}:${symbol}|${side}|${days}`, () => {
+      const px = this.series(side, exchange, symbol, days);
+      const mark = this.series('mark', exchange, symbol, days);
+      const xs = new Float64Array(px.length);
+      for (let i = 0; i < px.length; i++)
+        xs[i] = mark[i]! > 0 ? ((px[i]! - mark[i]!) / mark[i]!) * 100 : Number.NaN;
+      return medianMad(xs);
+    });
+  }
+
+  /**
+   * Median and MAD of a venue's executable edge vs the consensus of the other venues of its asset
+   * (Fair Price, 2B), percent: `long` = how far its ask was below the consensus, `short` = how far
+   * its bid was above it, per bucket. Prices are divided by the contract multiplier and NOT
+   * converted between quote currencies (no historical USDC/USDT rate is stored), so a steady
+   * USDC basis is part of Hyperliquid's normal range. Computed for the whole asset at once.
+   */
+  consensus(
+    legs: readonly { exchange: string; symbol: string; multiplier: number }[],
+    target: { exchange: string; symbol: string },
+    side: 'long' | 'short',
+    days: number,
+    minVenues: number,
+  ): Baseline | null {
+    const group = legs
+      .map((l) => `${l.exchange}:${l.symbol}`)
+      .sort()
+      .join(',');
+    const keyOf = (ex: string, sym: string, sd: string) =>
+      `cons|${group}|${ex}:${sym}|${sd}|${days}|${minVenues}`;
+    const want = keyOf(target.exchange, target.symbol, side);
+    const hit = this.#cache.get(want);
+    if (hit && hit.generation === this.#generation) return hit.baseline;
+    const data = legs.map((l) => ({
+      key: `${l.exchange}:${l.symbol}`,
+      leg: l,
+      bid: this.series('bid', l.exchange, l.symbol, days),
+      ask: this.series('ask', l.exchange, l.symbol, days),
+      bidSize: this.series('bidSize', l.exchange, l.symbol, days),
+      askSize: this.series('askSize', l.exchange, l.symbol, days),
+    }));
+    const n = data[0]?.bid.length ?? 0;
+    const edges = new Map(data.map((d) => [d.key, { long: [] as number[], short: [] as number[] }]));
+    for (let i = 0; i < n; i++) {
+      const quotes: ConsensusQuote[] = [];
+      for (const d of data) {
+        const m = d.leg.multiplier || 1;
+        const bid = d.bid[i]! / m;
+        const ask = d.ask[i]! / m;
+        // Depth in quote currency is unchanged by the multiplier: price × size.
+        const depth = (d.bid[i]! * d.bidSize[i]! + d.ask[i]! * d.askSize[i]!) / 2;
+        if (bid > 0 && ask >= bid && depth > 0) quotes.push({ key: d.key, bid, ask, depthUsd: depth });
+      }
+      for (const q of quotes) {
+        const c = consensusPrice(quotes, minVenues, q.key);
+        if (!c) continue;
+        const e = consensusEdge(q.bid, q.ask, c.price);
+        const list = edges.get(q.key)!;
+        list.long.push(e.longPct);
+        list.short.push(e.shortPct);
+      }
+    }
+    let result: Baseline | null = null;
+    for (const d of data)
+      for (const sd of ['long', 'short'] as const) {
+        const b = medianMad(edges.get(d.key)![sd]);
+        this.#cache.set(keyOf(d.leg.exchange, d.leg.symbol, sd), {
+          generation: this.#generation,
+          baseline: b,
+        });
+        if (d.leg.exchange === target.exchange && d.leg.symbol === target.symbol && sd === side) result = b;
+      }
+    return result;
+  }
+
   /**
    * Median and MAD of the instrument's open-interest change over `windowMs` (percent), from every
    * pair of buckets that far apart in the baseline period. Cached until the next bucket arrives.
    */
+  /**
+   * Median and MAD of a venue pair's gross gap, percent (Spread, 2C): per bucket, selling at the
+   * sell venue's bid vs buying at the buy venue's ask, (bid − ask) / ask × 100, prices divided by
+   * each contract's multiplier and not converted between quote currencies.
+   */
+  pairGap(
+    buy: { exchange: string; symbol: string; multiplier: number },
+    sell: { exchange: string; symbol: string; multiplier: number },
+    days: number,
+  ): Baseline | null {
+    return this.#cached(`pair|${buy.exchange}:${buy.symbol}|${sell.exchange}:${sell.symbol}|${days}`, () => {
+      const ask = this.series('ask', buy.exchange, buy.symbol, days);
+      const bid = this.series('bid', sell.exchange, sell.symbol, days);
+      const mb = buy.multiplier || 1;
+      const ms = sell.multiplier || 1;
+      const xs = new Float64Array(ask.length);
+      for (let i = 0; i < ask.length; i++) {
+        const a = ask[i]! / mb;
+        const b = bid[i]! / ms;
+        xs[i] = a > 0 && b > 0 ? ((b - a) / a) * 100 : Number.NaN;
+      }
+      return medianMad(xs);
+    });
+  }
+
   oiChange(exchange: string, symbol: string, windowMs: number): Baseline | null {
     const lag = Math.round(windowMs / BUCKET_MS);
-    const key = `oi|${exchange}:${symbol}|${lag}`;
-    const hit = this.#cache.get(key);
-    if (hit && hit.generation === this.#generation) return hit.baseline;
-    const baseline = medianMad(lagChangesPct(this.series('openInterest', exchange, symbol), lag));
-    this.#cache.set(key, { generation: this.#generation, baseline });
-    return baseline;
+    return this.#cached(`oi|${exchange}:${symbol}|${lag}`, () =>
+      medianMad(lagChangesPct(this.series('openInterest', exchange, symbol), lag)),
+    );
   }
 }
 

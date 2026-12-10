@@ -5,13 +5,25 @@ import {
   defaultSettings,
   MARKET_FIELDS,
   unavailable,
+  type ExchangeId,
   type ExchangeMarketSnapshot,
   type FairPriceSettings,
   type Field,
+  type InstrumentInfo,
   type MarketField,
+  type QuoteRate,
+  type UniverseInfo,
 } from '@mip/core';
+import type { Baseline } from '@mip/analytics';
 import { buildView } from '../view.js';
-import { assessRisk, evaluateFairPrice, fairPriceScanner, type FairPriceData } from './fair-price.js';
+import {
+  assessRisk,
+  evaluateFairPrice,
+  fairPriceScanner,
+  type FairPriceBaselines,
+  type FairPriceData,
+  type FairPriceDeps,
+} from './fair-price.js';
 
 const defaults = defaultSettings('fair-price') as FairPriceSettings;
 const NOW = 1_800_000_000_000;
@@ -209,5 +221,258 @@ describe('Fair Price scanner on a recorded market view (real data, 2026-11-17)',
       expect(d.executableEdgePct!).toBeGreaterThanOrEqual(defaults.minExecutableEdgePct);
       expect(d.turnover24h!).toBeGreaterThanOrEqual(defaults.minTurnover24hUsd);
     }
+  });
+});
+
+// --- Stage 7, Phase 2B ------------------------------------------------------------------------
+
+interface Venue {
+  exchange: ExchangeId;
+  symbol?: string;
+  bid: number;
+  ask: number;
+  last?: number;
+  mark?: number;
+  multiplier?: number;
+  quote?: string;
+  fundingRate?: number;
+  depth?: number;
+}
+
+function multiView(venues: Venue[]) {
+  const snapshots: ExchangeMarketSnapshot[] = venues.map((v) => {
+    const mid = (v.bid + v.ask) / 2;
+    return {
+      exchange: v.exchange,
+      ts: NOW,
+      rows: [
+        {
+          symbol: v.symbol ?? 'XUSDT',
+          fields: fields({
+            ...liquid,
+            index: v.mark ?? mid,
+            fundingRate: v.fundingRate ?? 0.0001,
+            bid: v.bid,
+            ask: v.ask,
+            bidSize: v.depth ?? 1000,
+            askSize: v.depth ?? 1000,
+            last: v.last ?? mid,
+            mark: v.mark ?? mid,
+          }),
+        },
+      ],
+    };
+  });
+  const universe: UniverseInfo = {
+    source: 'coingecko',
+    builtAt: NOW,
+    size: 1,
+    problems: [],
+    warnings: [],
+    assets: [
+      {
+        id: 'x',
+        symbol: 'X',
+        name: 'X',
+        rank: 1,
+        marketCapRank: 1,
+        marketCapUsd: 1,
+        priceUsd: 1,
+        instruments: venues.map((v) => ({ exchange: v.exchange, symbol: v.symbol ?? 'XUSDT' })),
+      },
+    ],
+  } as UniverseInfo;
+  const instruments = {
+    ts: NOW,
+    capabilities: {},
+    instruments: Object.fromEntries(
+      venues.map((v) => [
+        v.exchange,
+        [
+          {
+            exchange: v.exchange,
+            symbol: v.symbol ?? 'XUSDT',
+            multiplier: v.multiplier ?? 1,
+            contractSize: 1,
+            quote: v.quote ?? 'USDT',
+            indexKind: 'index',
+            url: null,
+          } as unknown as InstrumentInfo,
+        ],
+      ]),
+    ),
+  };
+  return buildView(snapshots, instruments as never, universe, NOW);
+}
+
+const RATE: QuoteRate = {
+  rate: 1.001,
+  bid: 1.0009,
+  ask: 1.0011,
+  ts: NOW - 30_000,
+  source: 'Bybit spot USDCUSDT',
+};
+const deps = (over: Partial<FairPriceDeps> = {}): FairPriceDeps => ({
+  baselines: null,
+  quoteRate: () => RATE,
+  ...over,
+});
+const absolute = { ...defaults, thresholdMode: 'absolute' as const };
+
+describe('Fair Price, Phase 2B consensus', () => {
+  const base: Venue[] = [
+    { exchange: 'bybit', bid: 100, ask: 100.02 },
+    { exchange: 'gate', bid: 100.01, ask: 100.03 },
+  ];
+
+  it('flags a venue whose ask is below the other venues even when it matches its own mark', () => {
+    const v = multiView([...base, { exchange: 'mexc', bid: 99.5, ask: 99.6 }]);
+    const r = evaluateFairPrice(v, absolute, deps(), NOW);
+    expect(r.candidates.map((c) => c.key)).toEqual(['mexc:XUSDT:LONG']);
+    const d = r.candidates[0]!.data as FairPriceData;
+    expect(d.basis).toBe('consensus');
+    expect(d.consensus!.venues).toBe(2);
+    // Depth-weighted median of the two other mids: Gate's book is marginally deeper in USDT
+    // (same sizes at higher prices), so its mid wins.
+    expect(d.consensus!.price).toBeCloseTo(100.02, 9);
+    expect(d.consensus!.edgePct).toBeCloseTo(((100.02 - 99.6) / 100.02) * 100, 9);
+    expect(r.candidates[0]!.title).toContain('2-venue consensus');
+  });
+
+  it('needs minConsensusVenues other venues', () => {
+    const v = multiView([base[0]!, { exchange: 'mexc', bid: 99.5, ask: 99.6 }]);
+    expect(evaluateFairPrice(v, absolute, deps(), NOW).candidates).toHaveLength(0);
+    // With one other venue each is the other's consensus: both sides of the gap are flagged,
+    // which is why the default asks for two.
+    const one = evaluateFairPrice(v, { ...absolute, minConsensusVenues: 1 }, deps(), NOW);
+    expect(one.candidates.map((c) => c.key).sort()).toEqual(['bybit:XUSDT:SHORT', 'mexc:XUSDT:LONG']);
+  });
+
+  it('weights the consensus by best-level depth', () => {
+    const v = multiView([
+      { exchange: 'bybit', bid: 100, ask: 100.02, depth: 10_000 },
+      { exchange: 'gate', bid: 101, ask: 101.02, depth: 10 },
+      { exchange: 'bitget', bid: 100.4, ask: 100.42, depth: 10 },
+      { exchange: 'mexc', bid: 99.5, ask: 99.6 },
+    ]);
+    const d = evaluateFairPrice(v, absolute, deps(), NOW).candidates.find((c) => c.exchange === 'mexc')!
+      .data as FairPriceData;
+    expect(d.consensus!.price).toBeCloseTo(100.01, 9);
+  });
+
+  it('divides by the contract multiplier before comparing', () => {
+    const v = multiView([
+      ...base,
+      { exchange: 'mexc', symbol: '1000XUSDT', bid: 100_005, ask: 100_025, multiplier: 1000 },
+    ]);
+    expect(evaluateFairPrice(v, absolute, deps(), NOW).candidates).toHaveLength(0);
+  });
+
+  it('converts Hyperliquid USDC prices with the USDC/USDT rate, and leaves it out without one', () => {
+    // 99.92 USDC × 1.001 = 100.02 USDT: in line once converted, 0.1 % cheap if not.
+    const hl: Venue = { exchange: 'hyperliquid', symbol: 'X', bid: 99.9, ask: 99.92, quote: 'USDC' };
+    const v = multiView([...base, hl]);
+    const tight = { ...absolute, hyperliquid: { ...absolute.hyperliquid, minConsensusEdgePct: 0.05 } };
+    expect(evaluateFairPrice(v, tight, deps(), NOW).candidates).toHaveLength(0);
+    const noRate = evaluateFairPrice(v, tight, deps({ quoteRate: () => null }), NOW);
+    expect(noRate.candidates).toHaveLength(0);
+    expect(noRate.warnings.join(' ')).toContain('USDC/USDT rate unavailable');
+    const stale = evaluateFairPrice(
+      v,
+      tight,
+      deps({ quoteRate: () => ({ ...RATE, ts: NOW - 3_600_000 }) }),
+      NOW,
+    );
+    expect(stale.warnings.join(' ')).toContain('USDC/USDT rate unavailable');
+    // A real discount on Hyperliquid, converted: flagged with the conversion stated.
+    const cheap = multiView([...base, { ...hl, bid: 99.4, ask: 99.42 }]);
+    const c = evaluateFairPrice(cheap, absolute, deps(), NOW).candidates[0]!;
+    expect(c.key).toBe('hyperliquid:X:LONG');
+    expect((c.data as FairPriceData).consensus!.conversion).toContain('1 USDC = 1.00100 USDT');
+  });
+
+  it('uses Hyperliquid thresholds for Hyperliquid only', () => {
+    const v = multiView([
+      { exchange: 'bybit', bid: 98.9, ask: 99.1, last: 99, mark: 100 },
+      { exchange: 'hyperliquid', symbol: 'X', bid: 98.9, ask: 99.1, last: 99, mark: 100, quote: 'USDC' },
+    ]);
+    const s = {
+      ...absolute,
+      minConsensusEdgePct: 0,
+      hyperliquid: { ...absolute.hyperliquid, minDeviationPct: 3 },
+    };
+    const r = evaluateFairPrice(v, s, deps(), NOW);
+    expect(r.candidates.map((c) => c.key)).toEqual(['bybit:XUSDT:LONG']);
+  });
+});
+
+describe('Fair Price, Phase 2B premium z-score and funding alignment', () => {
+  const stub = (b: Baseline | null): FairPriceBaselines => ({ premium: () => b, consensus: () => null });
+  const deviating = [{ exchange: 'bybit' as const, bid: 99.1, ask: 99.3, last: 99.2, mark: 100 }];
+
+  it('in both mode an unusual premium signals and a normal one does not', () => {
+    const v = multiView(deviating);
+    // Normal ask premium −0.01 %, typical ±0.0074 %: −0.7 % is far outside.
+    const unusual = evaluateFairPrice(
+      v,
+      defaults,
+      deps({ baselines: stub({ median: -0.01, mad: 0.005, n: 5000 }) }),
+      NOW,
+    );
+    expect(unusual.candidates).toHaveLength(1);
+    const d = unusual.candidates[0]!.data as FairPriceData;
+    expect(d.thresholdBasis).toBe('both');
+    expect(d.premium!.z!).toBeLessThan(-50);
+    // This coin always trades about 0.8 % under its mark: −0.7 % is ordinary.
+    const usual = evaluateFairPrice(
+      v,
+      defaults,
+      deps({ baselines: stub({ median: -0.8, mad: 0.1, n: 5000 }) }),
+      NOW,
+    );
+    expect(usual.candidates).toHaveLength(0);
+  });
+
+  it('falls back to the fixed threshold while warming up and says so', () => {
+    const v = multiView(deviating);
+    const r = evaluateFairPrice(v, defaults, deps({ baselines: stub({ median: 0, mad: 0.01, n: 10 }) }), NOW);
+    const d = r.candidates[0]!.data as FairPriceData;
+    expect(d.thresholdBasis).toBe('absolute_warming_up');
+    expect(d.premium!.zNote).toBe('warming_up');
+    const none = evaluateFairPrice(v, defaults, deps(), NOW);
+    expect(none.warnings.join(' ')).toContain('baselines are still loading');
+    const strict = { ...defaults, absoluteWhileWarmingUp: false };
+    expect(evaluateFairPrice(v, strict, deps(), NOW).candidates).toHaveLength(0);
+  });
+
+  it('keeps a deviation that funding already pays for at normal importance', () => {
+    const v = multiView([{ ...deviating[0]!, fundingRate: -0.0005 }]);
+    const c = evaluateFairPrice(v, absolute, deps(), NOW).candidates[0]!;
+    expect((c.data as FairPriceData).fundingAligned).toBe(true);
+    expect(c.normalOnly).toContain('in line with funding');
+    expect(c.title).toContain('in line with funding');
+    // Positive funding does not explain a discount.
+    const against = multiView([{ ...deviating[0]!, fundingRate: 0.0005 }]);
+    expect(evaluateFairPrice(against, absolute, deps(), NOW).candidates[0]!.normalOnly).toBeNull();
+    const off = evaluateFairPrice(v, { ...absolute, fundingAlignment: false }, deps(), NOW);
+    expect(off.candidates[0]!.normalOnly).toBeNull();
+  });
+
+  it('the message shows consensus, z-score and funding alignment', () => {
+    const v = multiView([
+      { exchange: 'bybit', bid: 100, ask: 100.02 },
+      { exchange: 'gate', bid: 100.01, ask: 100.03 },
+      { exchange: 'mexc', bid: 99.5, ask: 99.6, fundingRate: -0.0005 },
+    ]);
+    const c = evaluateFairPrice(v, absolute, deps(), NOW).candidates[0]!;
+    const text = fairPriceScanner.format(c, {
+      state: 'active',
+      firstSeenAt: NOW,
+      updatedAt: NOW,
+      updates: 0,
+    });
+    expect(text).toContain('Consensus of 2 other exchanges');
+    expect(text).toContain('In line with funding');
+    expect(text).toContain('z-score: baseline warming up');
   });
 });

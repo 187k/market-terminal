@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { coefficientOfVariation, mean, median, pctDiff, quantile, stdev } from './basic.js';
+import {
+  coefficientOfVariation,
+  mean,
+  median,
+  pctDiff,
+  quantile,
+  stdev,
+  tradeNotionalFilter,
+} from './basic.js';
 import { fairPriceMetrics } from './fair-price.js';
-import { bestFundingPair, funding24h } from './funding.js';
+import { bestFundingPair, carryEntry, funding24h, fundingPersistence, intervalChange } from './funding.js';
 import { oiChange, oiScenario, sampleAt } from './open-interest.js';
 import { grossSpreadPct, profit, vwap } from './spread.js';
 
@@ -157,5 +165,67 @@ describe('spread and profit', () => {
     expect(p.fees).toBeCloseTo(0.5 + 0.606, 12);
     expect(p.netProfit).toBeCloseTo(10 - 1.106 - 0.2, 12);
     expect(p.netPct).toBeCloseTo((8.694 / 1000) * 100, 9);
+  });
+});
+
+describe('funding, Stage 7 2C', () => {
+  const H = 3_600_000;
+  it('persistence normalises each settlement by its own interval', () => {
+    // 8 h settlements, then the exchange moved to 4 h
+    const settled = [
+      { at: 0, rate: 0.001 },
+      { at: 8 * H, rate: 0.001 },
+      { at: 16 * H, rate: -0.0001 },
+      { at: 20 * H, rate: 0.001 },
+    ];
+    const p = fundingPersistence(settled, 0.003, 0.003, 9, 8)!;
+    expect(p).toMatchObject({ n: 4, sameSign: 3, extreme: 3 });
+    // first: fallback 8 h → 0.003; second 8 h → 0.003; third −0.0003; fourth 4 h → 0.006
+    expect(p.median24h).toBeCloseTo(0.003, 12);
+    expect(fundingPersistence(settled, 0.003, 0.003, 2, 8)).toMatchObject({ n: 2, sameSign: 1 });
+    expect(fundingPersistence([], 0.003, 0.003, 9, 8)).toBeNull();
+  });
+
+  it('interval change needs both values to hold', () => {
+    const M = 60_000;
+    const pts = (vals: (number | null)[]) => vals.map((v, i) => ({ ts: i * M, interval: v }));
+    const series = pts([...Array(40).fill(8), ...Array(15).fill(4)]);
+    expect(intervalChange(series, 30 * M, 10 * M)).toEqual({ from: 8, to: 4, at: 40 * M });
+    // a single odd reading is not a change
+    expect(intervalChange(pts([...Array(40).fill(8), 4, ...Array(15).fill(8)]), 30 * M, 10 * M)).toBeNull();
+    expect(intervalChange(pts([...Array(40).fill(8), ...Array(5).fill(4)]), 30 * M, 10 * M)).toBeNull();
+    expect(intervalChange(pts([...Array(10).fill(8), ...Array(15).fill(4)]), 30 * M, 10 * M)).toBeNull();
+    expect(intervalChange(pts([8, null, 8, 8]), 0, 0)).toBeNull();
+  });
+
+  it('carry entry: entry spread, round-trip fees, break-even', () => {
+    const c = carryEntry({
+      longAsk: 100,
+      shortBid: 100.05,
+      longFee: 0.0005,
+      shortFee: 0.0005,
+      difference24h: 0.0024,
+      holdingHours: 24,
+    })!;
+    expect(c.entrySpreadPct).toBeCloseTo(0.05, 12);
+    expect(c.roundTripFeesPct).toBeCloseTo(0.2, 12);
+    expect(c.fundingPct).toBeCloseTo(0.24, 12);
+    expect(c.netPct).toBeCloseTo(0.09, 12);
+    expect(c.breakevenHours).toBeCloseTo(15, 9);
+    expect(
+      carryEntry({ longAsk: 100, shortBid: 99, longFee: 0, shortFee: 0, difference24h: 0, holdingHours: 8 })!
+        .breakevenHours,
+    ).toBeNull();
+  });
+});
+
+describe('trade filter (Stage 7, 2D)', () => {
+  const o = { floorUsd: 100, turnoverShare: 0.000002, capUsd: 2000 };
+  it('share of turnover clamped to floor and cap', () => {
+    expect(tradeNotionalFilter(null, o)).toBe(100);
+    expect(tradeNotionalFilter(5e6, o)).toBe(100); // $10 → floor
+    expect(tradeNotionalFilter(2e8, o)).toBe(400);
+    expect(tradeNotionalFilter(1e10, o)).toBe(2000); // $20k → cap
+    expect(tradeNotionalFilter(1e10, { ...o, capUsd: 50 })).toBe(100); // cap below floor: floor wins
   });
 });

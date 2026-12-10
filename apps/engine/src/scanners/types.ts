@@ -30,6 +30,11 @@ export interface Candidate {
   strength: number;
   /** Makes the signal `high` regardless of strength; the text is the reason shown. */
   forceHigh?: string | null;
+  /**
+   * Keeps the signal at `normal` importance whatever its strength (unless `forceHigh`); the text
+   * is the reason shown, e.g. a fair-price deviation that funding already pays for (Stage 7, 2B).
+   */
+  normalOnly?: string | null;
 }
 
 export interface EvaluationResult {

@@ -372,6 +372,25 @@ describe('SignalEngine noise controls (Stage 7)', () => {
     expect(t.engine.active('fair-price')[0]!.importance).toBe('high');
   });
 
+  it('normalOnly keeps a strong finding at normal importance; forceHigh still wins', async () => {
+    const t = setup(stage7);
+    await t.step(0, c({ key: 'f', asset: 'SOL', strength: 50, normalOnly: 'in line with funding' }));
+    const [s] = t.engine.active('fair-price');
+    expect(s).toMatchObject({ importance: 'normal', importanceReason: 'in line with funding' });
+    expect(t.notifier.sent).toHaveLength(0);
+    await t.step(
+      60_000,
+      c({
+        key: 'f',
+        asset: 'SOL',
+        strength: 50,
+        normalOnly: 'in line with funding',
+        forceHigh: 'settles in 5m',
+      }),
+    );
+    expect(t.engine.active('fair-price')[0]!.importance).toBe('high');
+  });
+
   it('restart: signals waiting for the digest are listed in the next digest; the budget is restored', async () => {
     const start = 10 * HOUR + 5 * 60_000;
     const t = setup(stage7, start);

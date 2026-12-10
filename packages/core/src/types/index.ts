@@ -11,3 +11,4 @@ export * from './signal-data.js';
 export * from './terminal.js';
 export * from './overview.js';
 export * from './liquidations.js';
+export * from './rates.js';

@@ -1,5 +1,26 @@
-import { funding24h, grossSpreadPct, mean, profit, vwap } from '@mip/analytics';
-import type { ExchangeId, Field, SpreadData, SpreadExecution, SpreadLeg, SpreadSettings } from '@mip/core';
+import {
+  adaptiveStrength,
+  funding24h,
+  grossSpreadPct,
+  mean,
+  profit,
+  robustZ,
+  typicalMove,
+  vwap,
+  type Baseline,
+  type ZScore,
+} from '@mip/analytics';
+import {
+  QUOTE_RATE_MAX_AGE_MS,
+  type ExchangeId,
+  type Field,
+  type QuoteRate,
+  type SpreadData,
+  type SpreadExecution,
+  type SpreadLeg,
+  type SpreadSettings,
+} from '@mip/core';
+import { DEFAULT_FEES_ONLY, type FeeLookup } from '../fees.js';
 import { esc, exchangeName, footer, link, pct, price, rate, usd } from '../format.js';
 import { val, type MarketView, type ViewRow } from '../view.js';
 import {
@@ -22,11 +43,45 @@ export interface DepthSource {
 
 const fieldTs = (f: Field<number>) => (f.available ? f.ts : 0);
 
-export function legOf(row: ViewRow): SpreadLeg | null {
+/** Feed delay of an exchange (median and p95 over the last minute), from the collector's health. */
+export interface ExchangeLatency {
+  latencyMs: number | null;
+  latencyP95Ms: number | null;
+}
+
+/** The venue pair's own gap history (the engine's quote BaselineBook). */
+export interface SpreadBaselines {
+  pairGap(
+    buy: { exchange: string; symbol: string; multiplier: number },
+    sell: { exchange: string; symbol: string; multiplier: number },
+    days: number,
+  ): Baseline | null;
+}
+
+/** Optional Phase 2C inputs; without them the scanner behaves as before 2C. */
+export interface SpreadExtras {
+  baselines?: () => SpreadBaselines | null;
+  quoteRate?: () => QuoteRate | null;
+  latency?: () => Partial<Record<ExchangeId, ExchangeLatency>>;
+  fees?: FeeLookup;
+}
+
+/** 5-minute baseline buckets per hour (minBaselineHours → samples). */
+const SAMPLES_PER_HOUR = 12;
+
+/**
+ * One exchange's quote per asset unit. `fx` (USDT per USDC) converts a USDC-quoted contract so it
+ * compares with USDT contracts; without it the prices stay as quoted.
+ */
+export function legOf(row: ViewRow, fx: number | null = null): SpreadLeg | null {
   const f = row.fields;
-  const bid = val(f.bid);
-  const ask = val(f.ask);
-  if (bid === null || ask === null || bid <= 0 || ask <= 0 || bid >= ask) return null;
+  const rb = val(f.bid);
+  const ra = val(f.ask);
+  if (rb === null || ra === null || rb <= 0 || ra <= 0 || rb >= ra) return null;
+  const usdc = row.instrument?.quote === 'USDC';
+  const k = usdc && fx !== null ? fx : 1;
+  const bid = rb * k;
+  const ask = ra * k;
   const m = row.instrument?.multiplier ?? 1;
   const rateV = val(f.fundingRate);
   const interval = val(f.fundingIntervalHours);
@@ -41,8 +96,8 @@ export function legOf(row: ViewRow): SpreadLeg | null {
     contractSize: row.instrument?.contractSize ?? 1,
     bid: bid / m,
     ask: ask / m,
-    rawBid: bid,
-    rawAsk: ask,
+    rawBid: rb,
+    rawAsk: ra,
     bidSizeAsset: bs === null ? null : bs * m,
     askSizeAsset: as === null ? null : as * m,
     mark: val(f.mark),
@@ -53,6 +108,7 @@ export function legOf(row: ViewRow): SpreadLeg | null {
     funding24h: rateV !== null && interval !== null ? funding24h(rateV, interval) : null,
     turnover24h: val(f.turnover24h),
     quoteTs: Math.min(fieldTs(f.bid), fieldTs(f.ask)),
+    fx: usdc && fx !== null ? fx : null,
   };
 }
 
@@ -86,8 +142,9 @@ async function execute(
     // Books are per base unit of each contract: convert the asset quantity, then back to asset prices.
     const b = vwap(bb.asks, qty / buy.multiplier);
     const s = vwap(sb.bids, qty / sell.multiplier);
-    const buyVwap = b ? b.vwap / buy.multiplier : null;
-    const sellVwap = s ? s.vwap / sell.multiplier : null;
+    // Same units as the legs: per asset unit, USDC converted where the leg was (fx).
+    const buyVwap = b ? (b.vwap / buy.multiplier) * (buy.fx ?? 1) : null;
+    const sellVwap = s ? (s.vwap / sell.multiplier) * (sell.fx ?? 1) : null;
     return {
       buyVwap,
       sellVwap,
@@ -128,17 +185,37 @@ export async function evaluateSpread(
   view: MarketView,
   s: SpreadSettings,
   depth: DepthSource,
+  extras: SpreadExtras = {},
+  now: number = view.ts,
 ): Promise<EvaluationResult> {
   const candidates: Candidate[] = [];
   const warnings: string[] = [];
   let evaluated = 0;
+  let rate = extras.quoteRate?.() ?? null;
+  if (rate && now - rate.ts > QUOTE_RATE_MAX_AGE_MS) rate = null;
+  const latency = extras.latency?.() ?? {};
+  const fees = extras.fees ?? DEFAULT_FEES_ONLY;
+  const baselines = extras.baselines?.() ?? null;
+  const minSamples = s.minBaselineHours * SAMPLES_PER_HOUR;
+  const withLatency = (l: SpreadLeg): SpreadLeg => {
+    const lat = latency[l.exchange];
+    const latencyMs = lat?.latencyMs ?? null;
+    const latencyP95Ms = lat?.latencyP95Ms ?? null;
+    return {
+      ...l,
+      latencyMs,
+      latencyP95Ms,
+      lowReliability: latencyP95Ms === null || latencyP95Ms > s.lowReliabilityLatencyMs,
+    };
+  };
   for (const [assetId, rows] of view.byAsset) {
     const assetCode = rows[0]?.asset?.symbol ?? assetId;
     if (!passesCommonFilters(s, null, assetCode)) continue;
     const legs = rows
       .filter((r) => s.exchanges.length === 0 || s.exchanges.includes(r.exchange))
-      .map(legOf)
+      .map((r) => legOf(r, rate?.rate ?? null))
       .filter((l): l is SpreadLeg => l !== null)
+      .map(withLatency)
       .filter(
         (l) => s.minTurnover24hUsd <= 0 || (l.turnover24h !== null && l.turnover24h >= s.minTurnover24hUsd),
       );
@@ -154,7 +231,11 @@ export async function evaluateSpread(
       );
       continue;
     }
-    if (Math.abs(buy.quoteTs - sell.quoteTs) > s.maxQuoteSkewMs) continue;
+    // Quote times are receive times: remove each feed's measured delay to compare event times.
+    const correctedSkewMs = Math.abs(
+      buy.quoteTs - (buy.latencyMs ?? 0) - (sell.quoteTs - (sell.latencyMs ?? 0)),
+    );
+    if (correctedSkewMs > s.maxQuoteSkewMs) continue;
 
     const qty = s.positionUsd / buy.ask;
     const execution = await execute(depth, buy, sell, qty);
@@ -165,9 +246,14 @@ export async function evaluateSpread(
       preliminary.push('visible order book thinner than the position; VWAP covers part of it');
     const buyPrice = execution.buyVwap ?? buy.ask;
     const sellPrice = execution.sellVwap ?? sell.bid;
-    const buyFeeRate = s.takerFees[buy.exchange];
-    const sellFeeRate = s.takerFees[sell.exchange];
-    preliminary.push('fees are default taker rates (configurable), not your account tier');
+    const buyFee = fees.taker(buy.exchange, s.takerFees[buy.exchange]);
+    const sellFee = fees.taker(sell.exchange, s.takerFees[sell.exchange]);
+    const buyFeeRate = buyFee.rate;
+    const sellFeeRate = sellFee.rate;
+    if (buyFee.source === 'default' || sellFee.source === 'default')
+      preliminary.push(
+        `fees are default taker rates (configurable), not your account tier: ${[buyFee.source === 'default' ? exchangeName(buy.exchange) : null, sellFee.source === 'default' ? exchangeName(sell.exchange) : null].filter(Boolean).join(', ')}`,
+      );
     let fundingCost = 0;
     if (s.holdingHours > 0) {
       if (buy.funding24h === null || sell.funding24h === null)
@@ -175,7 +261,21 @@ export async function evaluateSpread(
       else fundingCost = s.positionUsd * (buy.funding24h - sell.funding24h) * (s.holdingHours / 24);
     }
     const breakdown = profit({ qty, buyPrice, sellPrice, buyFeeRate, sellFeeRate, fundingCost });
-    const strength = spreadStrength(grossPct, breakdown.netPct, s);
+    // Phase 2C: the gross gap against this venue pair's own history, compared like with like
+    // (unconverted prices, as stored); the fixed gross and net thresholds are the floors.
+    const absStrength = spreadStrength(grossPct, breakdown.netPct, s);
+    const rawGap = grossSpreadPct(buy.rawAsk / buy.multiplier, sell.rawBid / sell.multiplier);
+    const pb = baselines && rawGap !== null ? baselines.pairGap(buy, sell, s.baselineDays) : null;
+    const rawZ = rawGap === null ? null : robustZ(rawGap, pb, minSamples);
+    const z: ZScore = rawZ ?? { available: false, reason: 'warming_up' };
+    const adaptive = adaptiveStrength({
+      mode: s.thresholdMode,
+      absRatio: absStrength,
+      z,
+      zThreshold: s.zThreshold,
+      absoluteWhileWarmingUp: s.absoluteWhileWarmingUp,
+    });
+    const strength = adaptive?.strength ?? 0;
     if (strength < s.resolveRatio) continue;
 
     const mids = legs.map((l) => (l.bid + l.ask) / 2);
@@ -187,13 +287,20 @@ export async function evaluateSpread(
         : 'same contract unit',
       buy.quote === sell.quote
         ? `same quote currency (${buy.quote})`
-        : `different quote currencies (${buy.quote} vs ${sell.quote})`,
+        : buy.fx || sell.fx
+          ? `different quote currencies (${buy.quote} vs ${sell.quote}); USDC converted at ${(buy.fx ?? sell.fx)!.toFixed(5)} USDT`
+          : `different quote currencies (${buy.quote} vs ${sell.quote}); not converted`,
       `price check passed (gap below ${s.maxPlausibleSpreadPct} %)`,
     ];
     const reasons: string[] = [];
     if (preliminary.some((p) => p.startsWith('order book') || p.startsWith('visible')))
       reasons.push('depth incomplete');
-    if (buy.quote !== sell.quote) reasons.push('USDT/USDC basis not included');
+    if (buy.quote !== sell.quote && !buy.fx && !sell.fx) reasons.push('USDT/USDC basis not included');
+    for (const l of [buy, sell])
+      if (l.lowReliability)
+        reasons.push(
+          `low reliability: ${exchangeName(l.exchange)} feed delay ${l.latencyP95Ms === null || l.latencyP95Ms === undefined ? 'unknown' : `p95 ${Math.round(l.latencyP95Ms)} ms`}`,
+        );
     if (grossPct > 2) reasons.push('unusually large gap: check both markets before acting');
     if ((buy.turnover24h ?? 0) < 5e6 || (sell.turnover24h ?? 0) < 5e6) reasons.push('low volume on one leg');
     if (fundingCost > 0) reasons.push('funding works against the position');
@@ -219,6 +326,22 @@ export async function evaluateSpread(
       preliminary,
       compatibility,
       risk: { level: reasons.length >= 3 ? 'high' : reasons.length === 2 ? 'medium' : 'low', reasons },
+      correctedSkewMs,
+      thresholdBasis: adaptive?.basis ?? null,
+      zThreshold: s.zThreshold,
+      pairBaseline:
+        rawGap === null
+          ? null
+          : {
+              gapPct: rawGap,
+              z: rawZ?.available ? rawZ.z : null,
+              zNote: rawZ?.available ? null : (rawZ?.reason ?? 'warming_up'),
+              medianPct: pb ? pb.median : null,
+              typicalPct: pb && pb.mad > 0 ? typicalMove(pb) : null,
+            },
+      feeSources: { buy: buyFee.source, sell: sellFee.source },
+      conversion:
+        rate && (buy.fx || sell.fx) ? `1 USDC = ${rate.rate.toFixed(5)} USDT (${rate.source})` : null,
     };
     candidates.push({
       key: `${assetId}:${buy.exchange}:${sell.exchange}`,
@@ -227,11 +350,13 @@ export async function evaluateSpread(
       asset: assetCode,
       direction: `BUY ${buy.exchange} / SELL ${sell.exchange}`,
       value: breakdown.netPct,
-      title: `${assetCode}: buy ${exchangeName(buy.exchange)}, sell ${exchangeName(sell.exchange)} · gross ${pct(grossPct)} · net ${pct(breakdown.netPct)}`,
+      title: `${assetCode}: buy ${exchangeName(buy.exchange)}, sell ${exchangeName(sell.exchange)} · gross ${pct(grossPct)} · net ${pct(breakdown.netPct)}${rawZ?.available ? ` · z ${rawZ.z.toFixed(1)}` : ''}`,
       data,
       strength,
     });
   }
+  if (!baselines && s.thresholdMode !== 'absolute')
+    warnings.push('Spread pair baselines are still loading: z-scores are warming up');
   return { candidates, evaluated, warnings };
 }
 
@@ -250,6 +375,19 @@ export function formatSpread(
     `Position ${usd(d.positionUsd)} (${d.qty.toPrecision(4)} ${esc(d.asset)}): cost ${usd(b.purchaseCost)}, proceeds ${usd(b.saleProceeds)}, gross ${usd(b.grossProfit)}`,
     `− fees ${usd(b.fees)} (${(d.buyFeeRate * 100).toFixed(3)} % + ${(d.sellFeeRate * 100).toFixed(3)} %) − funding over ${d.holdingHours} h ${b.fundingCost >= 0 ? usd(b.fundingCost) : `−${usd(b.fundingCost)} (credit)`} = <b>${b.netProfit >= 0 ? '' : '−'}${usd(b.netProfit)}</b>`,
     `Slippage: buy ${pct(d.execution.buySlippagePct)}, sell ${pct(d.execution.sellSlippagePct)} · average price ${price(d.averagePrice)}`,
+    d.pairBaseline
+      ? `This pair's gap: ${
+          d.pairBaseline.z !== null
+            ? `z ${d.pairBaseline.z >= 0 ? '+' : ''}${d.pairBaseline.z.toFixed(1)} (threshold ${d.zThreshold}), normal ${pct(d.pairBaseline.medianPct, 3)} ± ${pct(d.pairBaseline.typicalPct, 3)}`
+            : d.pairBaseline.zNote === 'no_variation'
+              ? 'no variation in its history'
+              : 'baseline warming up'
+        }${d.thresholdBasis === 'absolute_warming_up' ? ' · fired on the fixed thresholds' : ''}`
+      : '',
+    d.correctedSkewMs !== undefined
+      ? `Quotes ${Math.round(d.correctedSkewMs)} ms apart after removing feed delays${d.buy.lowReliability || d.sell.lowReliability ? ' · ⚠️ low reliability on a leg' : ''}`
+      : '',
+    d.conversion ? `<i>${esc(d.conversion)}</i>` : '',
     '<b>Legs</b>',
     leg(d.buy),
     leg(d.sell),
@@ -265,11 +403,15 @@ export function formatSpread(
     .join('\n');
 }
 
-export function createSpreadScanner(depth: DepthSource): ScannerDefinition<SpreadSettings> {
+export function createSpreadScanner(
+  depth: DepthSource,
+  extras: SpreadExtras = {},
+): ScannerDefinition<SpreadSettings> {
   return {
     id: 'spread',
+    // Every 2 s; order books come from a 5 s cache, so an open signal's VWAP is at most 5 s old.
     intervalMs: 2_000,
-    evaluate: (view, settings) => evaluateSpread(view, settings, depth),
+    evaluate: (view, settings, now) => evaluateSpread(view, settings, depth, extras, now),
     format: formatSpread,
   };
 }
