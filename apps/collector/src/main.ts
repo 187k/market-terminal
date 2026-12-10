@@ -20,6 +20,7 @@ import {
   HistoryFetcher,
   KlineFetcher,
   LIQUIDATION_FEEDS,
+  LongShortFetcher,
   FeeTierFetcher,
   pauseSharedLimiter,
   QuoteRateFetcher,
@@ -57,6 +58,8 @@ import { FeeTierPoller, QuoteRatePoller } from './rates.js';
 import { symbolsFor } from './universe/select.js';
 import { SnapshotWriter } from './snapshots.js';
 import { TradeForwarder } from './trades.js';
+import { TradeFlowRecorder } from './flow.js';
+import { LongShortPoller, prismaLongShortStore } from './history/long-short.js';
 import { UniverseService } from './universe/service.js';
 
 const PUBLISH_MS = 1_000;
@@ -66,7 +69,13 @@ const HOUR_MS = 3_600_000;
  * a 500 requests / 5 min / IP limit with fundingInfo; Hyperliquid info requests weigh 20+ of 1,200
  * a minute. The shared limiters enforce the hard limits; these keep headroom for the connectors.
  */
-const HISTORY_GAPS_MS: Partial<Record<ExchangeId, number>> = { binance: 700, hyperliquid: 2_500, mexc: 300 };
+const HISTORY_GAPS_MS: Partial<Record<ExchangeId, number>> = {
+  binance: 700,
+  hyperliquid: 2_500,
+  mexc: 300,
+  // OKX's statistics (rubik) endpoints allow 5 requests per 2 s; one request per slot stays under it.
+  okx: 500,
+};
 /** Clock offset to Bybit server time is measured this often (one light public request). */
 const CLOCK_PROBE_MS = 60_000;
 
@@ -80,6 +89,8 @@ function credentialsFromEnv(env: CollectorEnv): Partial<Record<ExchangeId, Crede
     bitget: [env.BITGET_API_KEY, env.BITGET_API_SECRET, env.BITGET_API_PASSPHRASE],
     bingx: [env.BINGX_API_KEY, env.BINGX_API_SECRET],
     gate: [env.GATE_API_KEY, env.GATE_API_SECRET],
+    // No fee-tier fetcher for OKX yet: no key is read.
+    okx: [undefined, undefined],
   };
   const out: Partial<Record<ExchangeId, Credentials>> = {};
   for (const [exchange, [apiKey, apiSecret, passphrase]] of Object.entries(pairs) as [
@@ -125,6 +136,7 @@ async function main(): Promise<void> {
   const partitions = new PartitionMaintenance(prisma, logger, [
     { table: 'market_snapshots', retentionDays: env.MARKET_SNAPSHOT_RETENTION_DAYS },
     { table: 'candles_1m', retentionDays: env.CANDLE_RETENTION_DAYS },
+    { table: 'trade_flow_1m', retentionDays: env.TRADE_FLOW_RETENTION_DAYS },
   ]);
   await partitions.run();
   const restBaseUrls = env.MEXC_REST_URL ? { mexc: env.MEXC_REST_URL } : {};
@@ -163,6 +175,16 @@ async function main(): Promise<void> {
         logger,
       })
     : null;
+  // Stage 7, Phase 3 (3.5): exchange long/short ratios, one request per pacer slot.
+  const longShort = env.LONG_SHORT_ENABLED
+    ? new LongShortPoller({
+        fetcher: new LongShortFetcher(logger),
+        store: prismaLongShortStore(prisma),
+        pacer,
+        retentionDays: env.LONG_SHORT_RETENTION_DAYS,
+        logger,
+      })
+    : null;
   const candleSync = env.CANDLES_ENABLED
     ? new CandleSync({
         // Background job: waiting up to a minute for the shared limiter is fine here.
@@ -177,7 +199,11 @@ async function main(): Promise<void> {
   const rollup = new HistoryRollup({
     store: prismaRollupStore(prisma),
     logger,
-    minuteRetentionDays: Math.min(env.MARKET_SNAPSHOT_RETENTION_DAYS, env.CANDLE_RETENTION_DAYS),
+    minuteRetentionDays: Math.min(
+      env.MARKET_SNAPSHOT_RETENTION_DAYS,
+      env.CANDLE_RETENTION_DAYS,
+      env.TRADE_FLOW_ENABLED ? env.TRADE_FLOW_RETENTION_DAYS : Number.POSITIVE_INFINITY,
+    ),
     backfillHours: Math.max(env.OI_BACKFILL_HOURS, env.CANDLE_BACKFILL_HOURS),
     bar5mRetentionDays: env.BAR_5M_RETENTION_DAYS,
     bar1hRetentionDays: env.BAR_1H_RETENTION_DAYS,
@@ -205,6 +231,7 @@ async function main(): Promise<void> {
     const trackedList = Object.values(tracked).flat();
     void oiBackfill?.run(trackedList);
     fundingSync?.setInstruments(trackedList);
+    longShort?.setInstruments(trackedList);
     candleSync?.setInstruments(trackedList);
     await writeUniverse(redis, universe);
     await writeInstruments(redis, {
@@ -262,6 +289,14 @@ async function main(): Promise<void> {
       )
     : null;
   trades?.start();
+  // Stage 7, Phase 3: every trade summed per instrument and minute, before the filter above.
+  const flow = env.TRADE_FLOW_ENABLED
+    ? new TradeFlowRecorder(prisma, logger, {
+        tracked: (exchange) => state.tracked(exchange),
+        exchanges: startable,
+      })
+    : null;
+  const flowTimer = flow ? setInterval(() => void flow.flush(), 5_000) : null;
   const publishTradeFilter = () =>
     trades
       ?.publishFilter(
@@ -286,7 +321,14 @@ async function main(): Promise<void> {
       market: (exchange, update) => state.apply(exchange, update),
       instruments: (exchange, list) => state.setInstrumentCount(exchange, list.length),
       // Without this hook the connectors do not subscribe to trades at all.
-      ...(trades ? { trade: (t: TradeEvent) => trades.push(t) } : {}),
+      ...(trades || flow
+        ? {
+            trade: (t: TradeEvent) => {
+              flow?.push(t);
+              trades?.push(t);
+            },
+          }
+        : {}),
       // Likewise for the liquidation feeds.
       ...(liquidations ? { liquidation: (l: LiquidationEvent) => liquidations.push(l) } : {}),
     },
@@ -321,6 +363,7 @@ async function main(): Promise<void> {
       ...(clock && h.exchange === clock.reference ? { clock: clock.health() } : {}),
     }));
     liquidations?.sample(health, now);
+    flow?.sample(health, now);
     await writeExchangeHealth(redis, health);
     // Remember bans / rate-limit pauses so a restarted collector keeps honouring them.
     for (const h of health) {
@@ -400,8 +443,11 @@ async function main(): Promise<void> {
     clearInterval(storageTimer);
     pacer.stop();
     fundingSync?.stop();
+    longShort?.stop();
     candleSync?.stop();
     await trades?.stop();
+    if (flowTimer) clearInterval(flowTimer);
+    await flow?.flush();
     await liquidations?.close();
     clearInterval(publishTimer);
     clearInterval(refreshTimer);
@@ -442,6 +488,7 @@ async function main(): Promise<void> {
   setTimeout(() => void publishTradeFilter(), 15_000).unref();
   feeTiers.start();
   fundingSync?.start();
+  longShort?.start();
   candleSync?.start();
   // The first roll-up waits a little so start-up requests go first.
   setTimeout(() => void rollup.run(), 2 * 60_000).unref();

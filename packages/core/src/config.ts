@@ -163,6 +163,17 @@ export const collectorEnvSchema = baseEnvSchema.extend({
   LIQUIDATIONS_ENABLED: booleanString.default(true),
   /** Days of reported liquidations (and feed coverage minutes) kept in PostgreSQL. At least 30: the page shows 30 days. */
   LIQUIDATION_RETENTION_DAYS: z.coerce.number().min(30).max(3650).default(30),
+  /**
+   * Stage 7, Phase 3: every received trade summed per instrument and minute before the trade
+   * filter (`trade_flow_1m`): full volume, trade count and CVD for the activity and liquidation bots.
+   */
+  TRADE_FLOW_ENABLED: booleanString.default(true),
+  /** Days of per-minute trade flow kept (daily partitions); older days live on in 5-minute bars. */
+  TRADE_FLOW_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(7),
+  /** Poll the exchanges' long/short ratios every 5 minutes (`long_short_ratios`, Phase 3). */
+  LONG_SHORT_ENABLED: booleanString.default(true),
+  /** Days of long/short ratios kept (the crowd bot's baseline reads up to 30). */
+  LONG_SHORT_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
   /** Host overrides for networks where MEXC's documented hosts are blocked (leave empty normally). */
   MEXC_REST_URL: z.url().optional(),
   MEXC_WS_URL: z.url().optional(),
@@ -181,6 +192,15 @@ const telegramShape = {
   TELEGRAM_SPREAD_TOPIC_ID: z.coerce.number().int().optional(),
   TELEGRAM_TWAP_BOT_TOKEN: optionalSecret,
   TELEGRAM_TWAP_TOPIC_ID: z.coerce.number().int().optional(),
+  // Stage 7, Phase 3 bots.
+  TELEGRAM_LIQUIDATIONS_BOT_TOKEN: optionalSecret,
+  TELEGRAM_LIQUIDATIONS_TOPIC_ID: z.coerce.number().int().optional(),
+  TELEGRAM_CARRY_BOT_TOKEN: optionalSecret,
+  TELEGRAM_CARRY_TOPIC_ID: z.coerce.number().int().optional(),
+  TELEGRAM_ACTIVITY_BOT_TOKEN: optionalSecret,
+  TELEGRAM_ACTIVITY_TOPIC_ID: z.coerce.number().int().optional(),
+  TELEGRAM_CROWD_BOT_TOKEN: optionalSecret,
+  TELEGRAM_CROWD_TOPIC_ID: z.coerce.number().int().optional(),
 };
 
 export const engineEnvSchema = baseEnvSchema.extend({

@@ -515,3 +515,144 @@ The defaults were left unchanged: the samples are small and mostly bookless. The
 - **TWAP fill history** checked once against the live endpoint for one wallet: the ONDO order summed to $127.7 k over 318 fills, slightly below the slices the engine had observed ($128.3 k), so the observed figure was kept, as designed.
 - `npm run verify`: all hard checks passed (fair-price 66, open-interest 334, funding 666, spread 25, twap 10 checks; 0 mismatches).
 - **Not checked in the browser** (the dashboard needs the owner's sign-in): the new detail rows and settings labels are covered by the typecheck only.
+
+## Phase 3 — New data and new bots
+
+Started 2026-12-10, while the Phase 2 statistics accumulate (owner: "run Phase 3 until Phase 4", 2026-12-10; the prompt allows Phase 3 in parallel with Phase 2 when the owner agrees). Phase 2's gate (two weeks of outcome data, thresholds tuned) is therefore **not** met yet; every threshold below is a starting default.
+
+### 3A Data ingestion
+
+**Liquidations (3.1–3.3)** were already ingested before Stage 7 for the Liquidations page ([docs/liquidations.md](liquidations.md)): Bybit `allLiquidation` (every event), Binance `!forceOrder@arr` (sampled), Gate `futures.public_liquidates` (every event) and Bitget (sampled). **Deviation:** Gate uses `futures.public_liquidates` (individual liquidation orders) instead of the prompt's `futures.contract_stats` (interval sums), because individual events are finer and already stored. Phase 3 adds OKX (below) and reads the stored events in the engine (`LiquidationBook`).
+
+**OKX connector (3.4)**, the eighth exchange (`packages/connectors/src/okx/`):
+
+| What | Source | Notes |
+| --- | --- | --- |
+| Instruments | REST `/api/v5/public/instruments?instType=SWAP` | Live, crypto (`instCategory` 1), USDT-margined linear swaps; not pre-market. Contract size = `ctVal × ctMult` [D] |
+| Last, best bid / ask, sizes | WS `tickers` | Sizes in contracts × ctVal |
+| 24 h turnover | WS `tickers` `volCcy24h × last` | **derived**: OKX publishes base volume only for swaps; labelled in the capability note |
+| Mark | WS `mark-price` | |
+| Index | WS `index-tickers` (per family, e.g. BTC-USDT) | |
+| Funding rate, next settlement, interval | WS `funding-rate` | Interval = `fundingTime − prevFundingTime` (8 h, 4 h and 1 h contracts exist [L]); pushed every 30–90 s [D] |
+| Open interest | WS `open-interest` `oiCcy` | Base units [D]; one side or both is **not documented** [?] → OKX is in `OI_SIDES_UNCONFIRMED`, never summed with other venues |
+| Trades | WS `trades` | One item may aggregate fills of one taker order (`count`); sizes sum, so volume is unaffected |
+| Liquidations | WS `liquidation-orders` (instType SWAP) | **sampled**: at most one per contract per second [D]. `posSide` = liquidated position. On subscribe OKX replays the latest liquidation per contract, hours old [O]; events older than 30 s at receipt are dropped |
+| Order books, candles, funding history | `/api/v5/market/books`, `/market/candles`, `/public/funding-rate-history` | In `DepthFetcher`, `KlineFetcher` (terminal, `candles_1m`) and `HistoryFetcher` (`funding_settlements`) |
+
+- WS host `wss://ws.okx.com/ws/v5/public` (port 443): OKX announced on the socket that port 8443 is being retired (notice 64010, 2026-12-10). Text `ping` every 20 s; 200 topics per connection; subscribe messages under 4,096 bytes; 3 messages a second.
+- Public REST limiter `okx/rest`: 10 requests / 2 s (the lowest endpoint limit used).
+- Not added: OKX **OI backfill**. Its OI history is a statistics (rubik) endpoint limited to 5 requests per 2 s and 100 rows per page (21 pages per instrument for 7 days); a burst would pause the shared limiter. OKX OI z-scores warm up from own snapshots like MEXC, Bitget and BingX.
+- Default taker fee 0.05 % (regular tier). No fee-tier fetcher and no key for OKX.
+- Fixtures recorded 2026-12-10 (`npm run record -- okx`, `node tools/record-klines.mjs okx`, `node tools/record-history.mjs okx`); parser and replay tests in `okx.test.ts`; `npm run test:live -- okx` passed (every promised field, reconnect).
+
+**Long/short ratios (3.5)** (`packages/connectors/src/long-short/`, collector `LongShortPoller`, table `long_short_ratios`):
+
+| Exchange | Endpoint | Kinds |
+| --- | --- | --- |
+| Binance | `/futures/data/globalLongShortAccountRatio`, `topLongShortAccountRatio`, `topLongShortPositionRatio` [D] | accounts, top accounts, top positions |
+| Bybit | `/v5/market/account-ratio` (`buyRatio` = share of accounts net long) [D] | accounts |
+| Gate | `/futures/usdt/contract_stats` `lsr_account`, `top_lsr_account`, `top_lsr_size` [D]; `lsr_account` = long users ÷ short users [L] | all three in one request |
+| OKX | rubik `long-short-account-ratio-contract`, `…-top-trader`, `long-short-position-ratio-contract-top-trader` [D] | all three |
+| Bitget | — | **left out**: its documentation pages could not be read on 2026-12-10, so what its two ratio endpoints measure is unverified [?] |
+
+- Every tracked instrument, 5-minute periods, one sweep per period (40 s after it ends). Each request takes its own slot in the collector's per-exchange history pacer (OKX 500 ms, so its 5 per 2 s is never reached). An instrument without rows from the last day gets a full page (Binance and Bybit 500 rows ≈ 41 h, Gate and OKX 100 ≈ 8 h); the others the newest 6, also right after a restart.
+- Stored as ratio (longs ÷ shorts) and long share (reported, or r ÷ (1 + r)). `LONG_SHORT_RETENTION_DAYS` (30), purged hourly.
+
+**Trade flow and CVD (3.6)** (collector `TradeFlowRecorder`, partitioned table `trade_flow_1m`):
+
+- Every trade the collector receives is added up per instrument and minute **before** the trade stream's size filter: volume and taker-buy volume (base units), trade count, high and low. CVD = taker buys − taker sells.
+- Minutes are bucketed by **local receive time**, so a feed's delay (MEXC ~2.4 s) never moves a trade into an already written minute.
+- A minute is stored only when, at ≥ 50 of its 60 one-second health samples, the exchange's connections were open **and** its measured feed delay (median over the last minute, Phase 0.4) was at most 5 s (`FLOW_MAX_LATENCY_MS`); then a tracked instrument without trades gets a row with zero volume (a quiet minute is data). A minute with a dropped, silent or late feed, or before the collector started, has **no row**, so window sums over it are reported as incomplete instead of looking quiet.
+- Trades sent again on subscribe or reconnect are skipped: a trade older than the newest one already seen for the instrument, or (the first one) older than 30 s at receipt (`FLOW_REPLAY_MS`). A replayed trade in exactly the newest millisecond cannot be told from a new fill and counts (a small overcount after a reconnect).
+- Daily partitions (`TRADE_FLOW_RETENTION_DAYS`, 7) and the daily roll-up into `market_bars` (`flowVolume`, `flowBuyVolume`, `flowTrades`, `flowHigh`, `flowLow`, `flowMinutes`), so longer baselines read 5-minute bars.
+- The engine reads the last 4.5 h (`FlowBook`, every 15 s; a minute is visible ~1 minute after it ends) and complete 5-minute buckets for baselines (`prismaFlowBucketSource`: only buckets with all five minutes recorded).
+- The Open Interest bot keeps its existing CVD line (from the filtered trade stream); the new bots use the full flow.
+
+### 3B New bots
+
+Each bot has its own scanner (`apps/engine/src/scanners/`), settings with JSON Schema (dashboard editor), Telegram bot and topic (`TELEGRAM_<BOT>_BOT_TOKEN` / `_TOPIC_ID`), dashboard window (columns and detail section) and outcome tracking (Performance tab). Formulas are pure functions in `@mip/analytics` (`cascade.ts`, `carry.ts`, `activity.ts`, `crowd.ts`, `flow.ts`).
+
+#### Bot 6 — Liquidation cascades (`liquidations`)
+
+- **Window** (`windowMinutes` 5): per coin, liquidations by side summed across the exchanges listing it (`LiquidationBook`: events of the last hour, topped up every 5 s).
+- **Cascade** = all of:
+  - the liquidated side's total reaches `minLiquidationUsd` ($500 k) **and** its robust z-score reaches `zThreshold` (4) (`thresholdMode` `both`). The z-score is on log10(1 + USD) against the coin's own 5-minute totals over `baselineDays` (7), counting only 5-minute buckets in which at least one feed was connected throughout (a covered bucket without liquidations is a zero). A window of W minutes is scaled to 5 minutes (× 5 / W) for the comparison. While the baseline is short the fixed floor is used alone and the signal says so.
+  - open interest fell over the window (median of the coin's exchanges, each against its own snapshot; `requireOiDecline`);
+  - the price moved the liquidated side's way by `minPriceMovePct` (0.3 %; `requirePriceMove`).
+- **Cascade exhausting** (`signalExhaustion`): within `exhaustionLookbackMinutes` (20) after a cascade, every one of the last `exhaustionQuietMinutes` (2) minutes is below `exhaustionRatio` (0.2) × the cascade's peak minute and the price moved at most `exhaustionStableMovePct` (0.3 %) over them.
+- **Direction** (for outcomes): cascade = continuation (longs liquidated → `DOWN`); exhausting = reversal (`UP`).
+- **Message**: totals per exchange and side (Binance, Bitget and OKX marked "lower bound (sampled feed)"), exchanges not included and why, price and OI change, funding, CVD from the full trade flow, z-score and the usual 5-minute total.
+- **Limits**: MEXC, BingX and Hyperliquid publish no liquidations. The baseline mixes periods with different feed sets (OKX joined on 2026-12-10), which makes today's totals look slightly larger than history.
+
+#### Bot 7 — Carry: funding + basis (`carry`)
+
+- For each coin, every ordered pair of venues (long A, short B) with funding, next settlement, interval and a book quote. Hyperliquid (USDC) joins with the live USDC/USDT rate (`allowMixedQuotes`).
+- **Horizons** (`horizons` [1, 3, 9]): *k* settlements of the leg that settles least often; each leg's own settlements in that time are counted on its real schedule (`settlementsUntil`).
+- **Funding** received on the short leg minus paid on the long leg. *If rates hold*: every settlement at the live rate. *Expected* (used for the signal, conservative): payments that go against the position count at the live rate on every settlement; payments in its favour count fully at the next settlement and × the leg's persistence after that (share of the last `persistenceSettlements` settled rates with the same sign, from `funding_settlements`). A favourable leg without settlement history counts only its next settlement (labelled preliminary), so missing history can lower the figure but never raise it. (Found live on the first deploy: the first version also dropped later *payments* of a leg without history, which overstated a WLFI carry: expected +1.15 % vs +0.66 % if rates held.)
+- **Costs**: entry = sell B at its bid VWAP − buy A at its ask VWAP; exit with today's books = sell A at its bid − buy B at its ask (both for `positionUsd`, $1,000, from `DepthFetcher`); four fees (taker: account tier when fetched, else default; or `feeMode` `maker` with `makerFees`). A current price gap helps on entry and costs the same on exit, so it is not counted as profit.
+- **Net** = expected funding + entry + exit − fees, percent of the position. Signal when the best horizon reaches `minNetPct` (0.1 %). Books are fetched only for the best pair per coin that could reach the threshold with top-of-book prices, at most `maxBookChecks` (6) per evaluation; a missing book falls back to best bid / ask, labelled. A price gap above `maxPlausibleGapPct` (5 %) is a mapping problem, never a signal.
+- **Replaces the Funding bot's arbitrage block**: `signalArbitrage`, `minDifference24hPct`, `holdingHours` and `notionalUsd` were removed from the Funding settings (stored values are dropped on load); older arbitrage signals still render.
+
+#### Bot 8 — Activity anomalies (`activity`)
+
+- Per instrument and window (`windows` 5 m, 15 m): **volume**, **trade count** and **price range** from the full trade flow (the window must be fully recorded), and **|OI change|** from the snapshots.
+- **Baseline**: the same metric at the same time of day on the previous `baselineDays` (14) days, ±`timeOfDayMinutes` (30), from complete 5-minute flow buckets (OI from the OI bot's book). A metric is judged only with at least `minBaselineDays` (3) days of data at that time of day ("warming up" before; there is no fixed fallback).
+- Volume, trades and range are compared on a log scale (robust z of ln x) and as "times normal" (x ÷ median); `thresholdMode` `both` needs z ≥ `zThreshold` (4) and ≥ `minTimesNormal` (3×).
+- An exchange counts when `minMetrics` (1) metrics are anomalous and at least `minWindowVolumeUsd` ($100 k) traded in the window. **Signal only when `minExchanges` (2) exchanges are anomalous at once.**
+- **Moved first**: the first minute at `firstMoverFactor` (3) × the exchange's normal per-minute volume. Message: metrics and how many times normal per exchange, who moved first, CVD and price change. Direction for outcomes: the price direction during the anomaly (continuation).
+- **Warm-up**: the flow history starts with this deploy, so Bot 8 is silent for the first 3 days (status warning).
+
+#### Bot 12 — Crowd positioning (`crowd`)
+
+- Per exchange with long/short data (`LongShortBook`: hourly points over `baselineDays` (7) plus the newest; points older than `maxDataAgeMinutes` (15) are ignored).
+- **Crowded side**: robust z-score of the all-accounts long share against its own history ≥ `zThreshold` (3) (≤ −3 for shorts), funding the same way by ≥ `minFunding24hPct` (0.03 %/24 h), and OI up ≥ `minOiRisePct` (1 %) over `oiWindowHours` (1). `minExchanges` (1) must agree. Outcome direction: contrarian (against the crowd).
+- **Top traders vs everyone**: top traders' (positions) long share minus all accounts' long share; z-score ≥ `divergenceZThreshold` (3) and gap ≥ `minDivergencePct` (10 pp). Outcome direction: with the top traders.
+- Lower priority (horizon hours to days): `maxSignalsPerDay` 10, cooldown 12 h, normal signals in the digest. z-scores need `minBaselineHours` (72) of hourly points; the first sweep stores up to 41 h (Binance, Bybit) or 8 h (Gate, OKX), so most coins warm up for 2–3 days.
+
+### Settings (defaults)
+
+| Bot | Main settings |
+| --- | --- |
+| Liquidations | `windowMinutes` 5, `minLiquidationUsd` 500 000, `thresholdMode` both, `zThreshold` 4, `baselineDays` 7, `minBaselineHours` 72, `requireOiDecline` on, `requirePriceMove` on, `minPriceMovePct` 0.3, `signalExhaustion` on (2 quiet minutes below 0.2 × peak, price within 0.3 %, up to 20 min after) |
+| Carry | `horizons` [1, 3, 9], `minNetPct` 0.1, `positionUsd` 1 000, `persistenceSettlements` 9, `maxBookChecks` 6, `feeMode` taker, `makerFees` base tiers, `allowMixedQuotes` on, `maxPlausibleGapPct` 5; cooldown 240 min |
+| Activity | `windows` 5m, 15m; all four metrics; `thresholdMode` both, `zThreshold` 4, `minTimesNormal` 3, `baselineDays` 14, `minBaselineDays` 3, `timeOfDayMinutes` 30, `minMetrics` 1, `minExchanges` 2, `minWindowVolumeUsd` 100 000, `firstMoverFactor` 3 |
+| Crowd | `zThreshold` 3, `baselineDays` 7, `minBaselineHours` 72, `minFunding24hPct` 0.03, `minOiRisePct` 1, `oiWindowHours` 1, `minExchanges` 1, divergence z 3 and 10 pp, `maxDataAgeMinutes` 15, `maxSignalsPerDay` 10 |
+
+All bots also have the common settings (filters, confirmation, hysteresis, cooldown scope, importance, digest, daily budget 20 unless stated).
+
+Environment (collector): `TRADE_FLOW_ENABLED` (true), `TRADE_FLOW_RETENTION_DAYS` (7), `LONG_SHORT_ENABLED` (true), `LONG_SHORT_RETENTION_DAYS` (30); `EXCHANGES_ENABLED` now includes `okx`. Engine: `TELEGRAM_LIQUIDATIONS_*`, `TELEGRAM_CARRY_*`, `TELEGRAM_ACTIVITY_*`, `TELEGRAM_CROWD_*`.
+
+Migration `20261211090000_phase3_data`: `trade_flow_1m` (partitioned, partitions in `partitions`), flow columns on `market_bars`, `long_short_ratios`.
+
+### Tests
+
+- Analytics: `flow.test.ts` (window sums, gaps, same-time-of-day samples, rolling range), `phase3.test.ts` (settlement counting on two schedules, carry funding with and without persistence, round-trip costs, cascade totals and exhaustion, log baselines, first mover, crowd z-score, divergence alignment, crowded side).
+- Connectors: OKX parsers and replay (`okx.test.ts`), OKX order book, candles and funding history on recorded payloads, long/short parsers for four exchanges on recorded payloads.
+- Collector: `TradeFlowRecorder` (sums, receive-time buckets, no rows for uncovered minutes, database outage), `LongShortPoller` (only publishing exchanges, page sizes, one failing exchange).
+- Engine: each bot on synthetic scenarios (`liquidations.test.ts` 5, `carry.test.ts` 6, `activity.test.ts` 4, `crowd.test.ts` 4), the data books (`phase3-books.test.ts`), outcome subjects of the new bots.
+
+### Phase 3 deployment and live check (dev PC, 2026-12-10)
+
+- Migration `20261211090000_phase3_data` applied; `prisma migrate diff` against the database: no difference. `.env` `EXCHANGES_ENABLED` gained `okx`. Stack rebuilt with `docker compose --profile app up -d --build` (collector and engine rebuilt twice more for the fixes below).
+- **OKX**: 289 swaps loaded, 79 in the universe, 3 WebSocket connections, all fields fresh; `npm run test:live -- okx` passed. OKX joins Spread, Fair Price consensus, Funding and the new bots; the first Carry signal paired Hyperliquid with OKX.
+- **Trade flow**: rows for all eight exchanges every minute. Compared with the exchanges' own 1-minute candle volume on minutes recorded cleanly, the median ratio per instrument and minute was 1.000 on Bybit, Gate and MEXC, 0.991 on OKX, 0.987 on Binance, 0.962 on Bitget and 0.908 on Hyperliquid. Single minutes of thin coins differ more because flow minutes use receive time and candles exchange time; over several minutes the sums agree (Binance BTCUSDT 11:09–11:17: 6,830 vs 6,828 BTC).
+- **Found live and fixed**:
+  - Hyperliquid replays its recent trades when a subscription starts: 32 old MNT trades (150× the candle volume) landed in the first recorded minute. Replays are now skipped (see 3.6).
+  - A DNS outage on the PC (about 11:20–11:27 UTC) left sockets "open" while trades dried up (Bybit 14,444 → 174 trades a minute); those minutes were stored as quiet. Coverage now also needs a feed delay of at most 5 s; the outage's later minutes were correctly not stored at all. The six polluted minutes before the fix (11:07, 11:20–11:22 and the replay) stay in `trade_flow_1m` until they expire (7 days); the robust baselines are not moved by a few outliers.
+  - Carry's first version dropped the later *payments* of a leg without settlement history, which overstated a WLFI carry (expected +1.15 % vs +0.66 % if rates held). Expected funding is now conservative (see Bot 7).
+  - `npm run verify` reported three Spread mismatches on Hyperliquid legs: the check predated the Phase 2C USDC conversion. The check now applies the rate; the data was right.
+- **Collector lag after restarts (found and fixed)**: after each collector restart the feed delay rose to 10–44 s for a minute or two. The cause was the long/short poller asking a full page (up to 1,500 rows per Binance instrument) for every instrument again, because it did not know which ones already had history; parsing and inserting that blocked the collector. It now reads the instruments with rows from the last day at start and asks only the newest periods for them. After the fix, a restart and the following sweeps kept every exchange's delay under 0.5 s (MEXC ~1.8 s, its usual lag) and all eight exchanges recorded every flow minute. The very first deploy still fetched full pages once. The flow coverage rule keeps any lagging minutes out.
+- **Long/short ratios**: the first sweep stored about 41 h for Binance and 8 h for Gate and OKX within minutes (queued behind the start-up history jobs in the pacer); Bybit followed.
+- **Bots live**: all nine scanners evaluate. Liquidations: 94 coins evaluated, no cascade in the first half hour. Carry: one signal (WLFI, long Hyperliquid / short OKX, preliminary: default fees, no OKX settlement history yet). Activity: signals on OI change alone while volume, trades and range warm up (NEAR: OI changing 9× faster than usual at this time of day on Bybit and Gate). Crowd: 86 coins evaluated; z-scores warming up (about 41 h of ratio history stored, 72 h needed).
+- `npm run verify`: all hard checks passed after the check fix (fair-price 348, open-interest 83, funding 139, spread 38, twap 4, liquidations 4, carry 4, activity 7 checks; 0 mismatches).
+- **Telegram**: the four new bots have no tokens on the dev PC, so they are dashboard only (status "disabled").
+- **Not checked in the browser** (the dashboard needs the owner's sign-in): the new windows, detail sections and settings labels are covered by the typecheck and unit tests only.
+
+### Not done in Phase 3 and why
+
+- **OKX OI backfill and fee tier**: see 3.4 (rate limit; no verified fee endpoint, no key).
+- **Bitget long/short ratios**: documentation unreadable on 2026-12-10 [?].
+- **Liquidation feed coverage** still counts a minute as covered when the connections are open (the Liquidations page's existing rule); the stricter feed-delay rule of the trade flow could be applied there too.
+- **Carry paper trades** (1.9 "and later Carry"): outcome tracking covers Carry like any pair signal (long leg vs short leg), but no paper P&L with funding is booked yet.
+- **Thresholds** are starting defaults; calibration waits for two weeks of outcome data (the Phase 2 gate) and the Performance tab now covers the new bots.
+

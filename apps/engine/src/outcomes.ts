@@ -14,6 +14,10 @@ import {
   type OutcomeHorizon,
   type SignalDto,
   type SpreadData,
+  type LiquidationsData,
+  type CarryData,
+  type ActivityData,
+  type CrowdData,
 } from '@mip/core';
 import { val, type MarketView, type ViewRow } from './view.js';
 
@@ -154,6 +158,47 @@ export function subjectOf(s: SignalDto): OutcomeSubject | null {
       }
       return null;
     }
+    case 'liquidations': {
+      // Cascade: continuation (longs liquidated → price down). Exhausting: the reversal reading.
+      const l = d as Partial<LiquidationsData>;
+      if (typeof l.exchange !== 'string' || typeof l.symbol !== 'string' || !l.side) return null;
+      const push = l.side === 'long' ? -1 : 1;
+      return {
+        kind: 'price',
+        exchange: l.exchange,
+        symbol: l.symbol,
+        side: l.kind === 'exhausting' ? (-push as 1 | -1) : push,
+      };
+    }
+    case 'carry': {
+      const c = d as Partial<CarryData>;
+      if (!c.long || !c.short) return null;
+      return {
+        kind: 'pair',
+        long: { exchange: c.long.exchange, symbol: c.long.symbol },
+        short: { exchange: c.short.exchange, symbol: c.short.symbol },
+      };
+    }
+    case 'activity': {
+      // No direction of its own: the price direction during the anomaly (continuation reading).
+      const a = d as Partial<ActivityData>;
+      if (typeof a.exchange !== 'string' || typeof a.symbol !== 'string') return null;
+      const p = a.priceChangePct;
+      const side = typeof p === 'number' && p !== 0 ? (p > 0 ? 1 : -1) : null;
+      return { kind: 'price', exchange: a.exchange, symbol: a.symbol, side };
+    }
+    case 'crowd': {
+      // Crowded side: the contrarian reading (against the crowd). Divergence: with the top traders.
+      const c = d as Partial<CrowdData>;
+      if (typeof c.exchange !== 'string' || typeof c.symbol !== 'string' || !c.side) return null;
+      const lean = c.side === 'long' ? 1 : -1;
+      return {
+        kind: 'price',
+        exchange: c.exchange,
+        symbol: c.symbol,
+        side: c.kind === 'crowded' ? (-lean as 1 | -1) : lean,
+      };
+    }
     case 'spread': {
       const sp = d as Partial<SpreadData>;
       if (!sp.buy || !sp.sell) return null;
@@ -228,9 +273,13 @@ function observe(
     let metric: number | null = null;
     if (scanner === 'fair-price' && a.mark !== null && a.mark > 0)
       metric = ((a.last - a.mark) / a.mark) * 100;
-    else if (scanner === 'open-interest' && entry?.openInterest && a.openInterest !== null)
+    else if (
+      (scanner === 'open-interest' || scanner === 'liquidations' || scanner === 'activity') &&
+      entry?.openInterest &&
+      a.openInterest !== null
+    )
       metric = ((a.openInterest - entry.openInterest) / entry.openInterest) * 100;
-    else if (scanner === 'funding') {
+    else if (scanner === 'funding' || scanner === 'crowd') {
       const r = r24(a);
       metric = r === null ? null : r * 100;
     }
@@ -244,7 +293,7 @@ function observe(
   let metric: number | null = null;
   if (scanner === 'spread' && a.ask !== null && b.bid !== null)
     metric = grossSpreadPct(a.ask / a.multiplier, b.bid / b.multiplier);
-  else if (scanner === 'funding') {
+  else if (scanner === 'funding' || scanner === 'carry') {
     const ra = r24(a);
     const rb = r24(b);
     metric = ra === null || rb === null ? null : (rb - ra) * 100;

@@ -9,6 +9,10 @@ import {
   type SignalDto,
   type SpreadData,
   type TwapData,
+  type ActivityData,
+  type CarryData,
+  type CrowdData,
+  type LiquidationsData,
 } from '@mip/core/types';
 import {
   formatCompact,
@@ -30,6 +34,10 @@ const oi = (s: SignalDto) => s.data as Partial<OpenInterestData>;
 const funding = (s: SignalDto) => s.data as Partial<FundingData>;
 const spread = (s: SignalDto) => s.data as Partial<SpreadData>;
 const twap = (s: SignalDto) => s.data as Partial<TwapData>;
+const liq = (s: SignalDto) => s.data as Partial<LiquidationsData>;
+const carry = (s: SignalDto) => s.data as Partial<CarryData>;
+const activity = (s: SignalDto) => s.data as Partial<ActivityData>;
+const crowd = (s: SignalDto) => s.data as Partial<CrowdData>;
 
 const minOf = (values: (number | null | undefined)[]): number | null => {
   const known = values.filter((v): v is number => typeof v === 'number');
@@ -48,6 +56,15 @@ export function exchangesOf(s: SignalDto): ExchangeId[] {
     const legs = d.kind === 'arbitrage' ? [d.long, d.short] : [d.leg];
     return legs.map((l) => l?.exchange).filter((e): e is ExchangeId => !!e);
   }
+  if (s.scanner === 'carry') {
+    const d = carry(s);
+    return [d.long?.exchange, d.short?.exchange].filter((e): e is ExchangeId => !!e);
+  }
+  if (s.scanner === 'liquidations')
+    return (liq(s).byExchange ?? []).filter((e) => e.longUsd + e.shortUsd > 0).map((e) => e.exchange);
+  if (s.scanner === 'activity')
+    return (activity(s).exchanges ?? []).filter((e) => e.anomalous).map((e) => e.exchange);
+  if (s.scanner === 'crowd') return (crowd(s).exchanges ?? []).filter((e) => e.agrees).map((e) => e.exchange);
   return [];
 }
 
@@ -68,6 +85,14 @@ export function turnoverOf(s: SignalDto): number | null {
         d.kind === 'arbitrage' ? [d.long?.turnover24h, d.short?.turnover24h] : [d.leg?.turnover24h],
       );
     }
+    case 'carry':
+      return minOf([carry(s).long?.turnover24h, carry(s).short?.turnover24h]);
+    case 'liquidations':
+      return liq(s).turnover24h ?? null;
+    case 'activity':
+      return activity(s).turnover24h ?? null;
+    case 'crowd':
+      return crowd(s).turnover24h ?? null;
   }
 }
 
@@ -96,6 +121,14 @@ export const SIZE_METRIC: Record<ScannerId, SizeMetric | null> = {
     title: 'Volume executed by the detected pattern so far',
     value: (s) => twap(s).executedNotional ?? null,
   },
+  liquidations: {
+    label: 'Min liquidated, $',
+    title: 'The liquidated side total in the window, across exchanges',
+    value: (s) => liq(s).sideUsd ?? null,
+  },
+  carry: null,
+  activity: null,
+  crowd: null,
 };
 
 /** Primary figure of a signal for compact lists. */
@@ -111,6 +144,16 @@ export function headline(s: SignalDto): string {
       return `net ${s.value.toFixed(2)} %`;
     case 'twap':
       return `$${Math.round(s.value).toLocaleString('en-US')}`;
+    case 'liquidations':
+      return liq(s).kind === 'exhausting' ? 'exhausting' : `$${formatCompact(s.value)}`;
+    case 'carry':
+      return `net ${formatSignedPct(s.value, 2)}`;
+    case 'activity':
+      return `vol ${s.value.toFixed(1)}×`;
+    case 'crowd':
+      return crowd(s).kind === 'divergence'
+        ? `gap ${formatSignedPct(s.value, 1)}`
+        : `z ${s.value.toFixed(1)}`;
   }
 }
 
@@ -392,6 +435,119 @@ export const SCANNER_COLUMNS: Record<ScannerId, Column<SignalDto>[]> = {
       render: (s) => num(twap(s).confidence, (n) => `${Math.round(n * 100)} %`),
     },
     { key: 'status', label: 'Status', render: (s) => twap(s).status ?? dash },
+  ],
+  liquidations: [
+    {
+      key: 'kind',
+      label: 'Kind',
+      render: (s) => (liq(s).kind === 'exhausting' ? 'exhausting' : 'cascade'),
+    },
+    { key: 'side', label: 'Liquidated', render: (s) => liq(s).side ?? dash },
+    {
+      key: 'usd',
+      label: 'Side total',
+      numeric: true,
+      sortValue: (s) => liq(s).sideUsd ?? null,
+      render: (s) => num(liq(s).sideUsd, (n) => `$${formatCompact(n)}`),
+    },
+    {
+      key: 'z',
+      label: 'z',
+      numeric: true,
+      sortValue: (s) => liq(s).score?.z ?? null,
+      render: (s) => num(liq(s).score?.z, (n) => n.toFixed(1)),
+    },
+    { key: 'px', label: 'Price', numeric: true, render: (s) => pctCell(liq(s).priceChangePct) },
+    { key: 'oi', label: 'OI', numeric: true, render: (s) => pctCell(liq(s).oiChangePct) },
+  ],
+  carry: [
+    {
+      key: 'route',
+      label: 'Long / short',
+      render: (s) => (
+        <>
+          {exName(carry(s).long?.exchange)} / {exName(carry(s).short?.exchange)}
+        </>
+      ),
+    },
+    {
+      key: 'net',
+      label: 'Net',
+      title: 'Best horizon: expected funding + entry + exit - four fees',
+      numeric: true,
+      sortValue: (s) => s.value,
+      render: (s) => pctCell(s.value),
+    },
+    {
+      key: 'hours',
+      label: 'Horizon',
+      numeric: true,
+      render: (s) => {
+        const d = carry(s);
+        const h = d.horizons?.[d.best ?? 0];
+        return h ? `${h.hours.toFixed(1)} h` : dash;
+      },
+    },
+    {
+      key: 'prelim',
+      label: 'Quality',
+      render: (s) =>
+        (carry(s).preliminary?.length ?? 0) > 0 ? (
+          <span className="warn" title={carry(s).preliminary?.join('; ')}>
+            preliminary
+          </span>
+        ) : (
+          <span className="muted">full</span>
+        ),
+    },
+    {
+      key: 'turn',
+      label: 'Min 24h turnover',
+      numeric: true,
+      sortValue: turnoverOf,
+      render: (s) => num(turnoverOf(s), formatCompact),
+    },
+  ],
+  activity: [
+    { key: 'win', label: 'Window', render: (s) => activity(s).window ?? dash },
+    {
+      key: 'n',
+      label: 'Exchanges',
+      numeric: true,
+      sortValue: (s) => activity(s).anomalousCount ?? null,
+      render: (s) => num(activity(s).anomalousCount, String),
+    },
+    { key: 'first', label: 'Moved first', render: (s) => exName(activity(s).firstMover?.exchange) },
+    {
+      key: 'vol',
+      label: 'Volume',
+      title: 'Highest volume vs the same time of day',
+      numeric: true,
+      sortValue: (s) => s.value,
+      render: (s) => `${s.value.toFixed(1)}×`,
+    },
+    { key: 'px', label: 'Price', numeric: true, render: (s) => pctCell(activity(s).priceChangePct) },
+  ],
+  crowd: [
+    {
+      key: 'kind',
+      label: 'Kind',
+      render: (s) => (crowd(s).kind === 'divergence' ? 'top vs all' : 'crowded'),
+    },
+    { key: 'side', label: 'Side', render: (s) => crowd(s).side ?? dash },
+    {
+      key: 'n',
+      label: 'Exchanges',
+      numeric: true,
+      render: (s) => num((crowd(s).exchanges ?? []).filter((e) => e.agrees).length, String),
+    },
+    {
+      key: 'val',
+      label: 'z / gap',
+      numeric: true,
+      sortValue: (s) => Math.abs(s.value),
+      render: (s) => s.value.toFixed(1),
+    },
   ],
 };
 

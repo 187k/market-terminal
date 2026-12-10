@@ -30,6 +30,7 @@ import {
   fairPriceMetrics,
   funding24h,
   grossSpreadPct,
+  carryNetPct,
   median,
   oiChange,
   profit,
@@ -48,6 +49,9 @@ import {
   type SignalDto,
   type SpreadData,
   type TwapData,
+  type ActivityData,
+  type CarryData,
+  type LiquidationsData,
 } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
 
@@ -288,9 +292,10 @@ try {
       );
       check(
         s,
-        close(d.buy.rawAsk / d.buy.multiplier, d.buy.ask) &&
-          close(d.sell.rawBid / d.sell.multiplier, d.sell.bid),
-        'per-coin price ≠ contract price ÷ multiplier',
+        // USDC legs (Hyperliquid) are converted with the live rate since Phase 2C (`fx`).
+        close((d.buy.rawAsk / d.buy.multiplier) * (d.buy.fx ?? 1), d.buy.ask) &&
+          close((d.sell.rawBid / d.sell.multiplier) * (d.sell.fx ?? 1), d.sell.bid),
+        'per-coin price ≠ contract price ÷ multiplier × USDC rate',
       );
       const b = profit({
         qty: d.qty!,
@@ -322,6 +327,31 @@ try {
       if (d.kind !== 'heuristic' || !d.executedQty) continue;
       check(s, close(d.vwap! * d.executedQty, d.executedNotional, 1e-6), 'VWAP × quantity ≠ executed volume');
       check(s, close(d.executedNotional, s.value), 'value ≠ executed volume');
+    } else if (s.scanner === 'liquidations') {
+      // Stage 7, Phase 3: the side total is the sum of its exchanges; a cascade's value is that total.
+      const d = s.data as Partial<LiquidationsData>;
+      if (!d.byExchange || !d.side) continue;
+      const sum = d.byExchange.reduce((a, e) => a + (d.side === 'long' ? e.longUsd : e.shortUsd), 0);
+      check(s, close(sum, d.sideUsd), 'side total ≠ sum of exchanges');
+      if (d.kind === 'cascade') check(s, close(d.sideUsd, s.value), 'value ≠ side total');
+    } else if (s.scanner === 'carry') {
+      const d = s.data as Partial<CarryData>;
+      const h = d.horizons?.[d.best ?? 0];
+      if (!h || !d.costs) continue;
+      check(
+        s,
+        close(carryNetPct(h.expectedPct, d.costs), h.netPct),
+        'net ≠ expected funding + entry + exit − fees',
+      );
+      check(s, close(h.netPct, s.value), 'value ≠ best net %');
+    } else if (s.scanner === 'activity') {
+      const d = s.data as Partial<ActivityData>;
+      if (!d.exchanges) continue;
+      check(
+        s,
+        d.exchanges.filter((e) => e.anomalous).length === d.anomalousCount,
+        'anomalous count mismatch',
+      );
     }
   }
   for (const id of SCANNER_IDS) {

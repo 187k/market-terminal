@@ -340,10 +340,58 @@ model MarketBar {
   askSize         Float?
   /// Snapshot minutes behind the other values.
   snapshotMinutes Int
+  /// Trade flow summed over the bar from trade_flow_1m (Phase 3): base units, taker buys, trades,
+  /// highest and lowest trade price. NULL when no flow minute was recorded in the bar.
+  flowVolume      Float?
+  flowBuyVolume   Float?
+  flowTrades      Int?
+  flowHigh        Float?
+  flowLow         Float?
+  /// Recorded flow minutes behind the flow values (resolution = complete).
+  flowMinutes     Int      @default(0)
 
   @@id([exchange, symbol, resolution, ts])
   @@index([resolution, ts])
   @@map("market_bars")
+}
+
+/// Every public trade the collector received, summed per instrument and minute before the trade
+/// stream's size filter (Stage 7, Phase 3): volume and taker-buy volume in base units, trade count,
+/// highest and lowest trade price per contract base unit. A row exists only for a minute in which
+/// the exchange's connections were open throughout (zero volume = a quiet minute); a missing row is
+/// an unrecorded minute. Minutes by local receive time. Partitioned by day (TRADE_FLOW_RETENTION_DAYS).
+model TradeFlow1m {
+  exchange  String
+  symbol    String
+  openTime  DateTime @db.Timestamptz(3)
+  volume    Float
+  buyVolume Float
+  trades    Int
+  high      Float?
+  low       Float?
+
+  @@id([exchange, symbol, openTime])
+  @@index([openTime])
+  @@map("trade_flow_1m")
+}
+
+/// Long/short ratios published by the exchanges (Stage 7, Phase 3, task 3.5), polled by the
+/// collector every 5 minutes. `kind`: `accounts` (all accounts), `top_accounts` and
+/// `top_positions` (the exchange's top traders, by accounts or by position size). `longShare` is
+/// the long fraction (0–1) as reported or derived from the ratio: r / (1 + r).
+/// LONG_SHORT_RETENTION_DAYS, purged hourly by the collector.
+model LongShortRatio {
+  exchange  String
+  symbol    String
+  kind      String
+  /// Period time as the exchange reports it.
+  ts        DateTime @db.Timestamptz(3)
+  ratio     Float
+  longShare Float
+
+  @@id([exchange, symbol, kind, ts])
+  @@index([ts])
+  @@map("long_short_ratios")
 }
 
 /// UTC days already rolled up into market_bars, so the daily job knows what is left to do.

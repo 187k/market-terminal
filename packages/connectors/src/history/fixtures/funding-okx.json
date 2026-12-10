@@ -1,0 +1,96 @@
+{
+  "code": "0",
+  "data": [
+    {
+      "formulaType": "withRate",
+      "fundingRate": "-0.0000003717639476",
+      "fundingTime": "1796889600000",
+      "instId": "ETH-USDT-SWAP",
+      "instType": "SWAP",
+      "method": "current_period",
+      "realizedRate": "-0.0000003717639476"
+    },
+    {
+      "formulaType": "withRate",
+      "fundingRate": "-0.0000474356975555",
+      "fundingTime": "1796860800000",
+      "instId": "ETH-USDT-SWAP",
+      "instType": "SWAP",
+      "method": "current_period",
+      "realizedRate": "-0.0000474356975555"
+    },
+    {
+      "formulaType": "withRate",
+      "fundingRate": "0.0000245700069509",
+      "fundingTime": "1796832000000",
+      "instId": "ETH-USDT-SWAP",
+      "instType": "SWAP",
+      "method": "current_period",
+      "realizedRate": "0.0000245700069509"
+    },
+    {
+      "formulaType": "withRate",
+      "fundingRate": "-0.0000358024499355",
+      "fundingTime": "1796803200000",
+      "instId": "ETH-USDT-SWAP",
+      "instType": "SWAP",
+      "method": "current_period",
+      "realizedRate": "-0.0000358024499355"
+    },
+    {
+      "formulaType": "withRate",
+      "fundingRate": "0.0000390838493962",
+      "fundingTime": "1796774400000",
+      "instId": "ETH-USDT-SWAP",
+      "instType": "SWAP",
+      "method": "current_period",
+      "realizedRate": "0.0000390838493962"
+    },
+    {
+      "formulaType": "withRate",
+      "fundingRate": "0.0000499542481568",
+      "fundingTime": "1796745600000",
+      "instId": "ETH-USDT-SWAP",
+      "instType": "SWAP",
+      "method": "current_period",
+      "realizedRate": "0.0000499542481568"
+    },
+    {
+      "formulaType": "withRate",
+      "fundingRate": "0.0000021713781868",
+      "fundingTime": "1796716800000",
+      "instId": "ETH-USDT-SWAP",
+      "instType": "SWAP",
+      "method": "current_period",
+      "realizedRate": "0.0000021713781868"
+    },
+    {
+      "formulaType": "withRate",
+      "fundingRate": "0.0000152812123171",
+      "fundingTime": "1796688000000",
+      "instId": "ETH-USDT-SWAP",
+      "instType": "SWAP",
+      "method": "current_period",
+      "realizedRate": "0.0000152812123171"
+    },
+    {
+      "formulaType": "withRate",
+      "fundingRate": "-0.0000211371647521",
+      "fundingTime": "1796659200000",
+      "instId": "ETH-USDT-SWAP",
+      "instType": "SWAP",
+      "method": "current_period",
+      "realizedRate": "-0.0000211371647521"
+    },
+    {
+      "formulaType": "withRate",
+      "fundingRate": "-0.0000222698183948",
+      "fundingTime": "1796630400000",
+      "instId": "ETH-USDT-SWAP",
+      "instType": "SWAP",
+      "method": "current_period",
+      "realizedRate": "-0.0000222698183948"
+    }
+  ],
+  "msg": ""
+}

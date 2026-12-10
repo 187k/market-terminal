@@ -25,12 +25,21 @@ describe('kline parsing (recorded payloads)', () => {
         if (i > 0) expect(c.openTime - candles[i - 1]!.openTime).toBe(300_000);
         expect(c.low).toBeLessThanOrEqual(Math.min(c.open, c.close));
         expect(c.high).toBeGreaterThanOrEqual(Math.max(c.open, c.close));
-        expect(c.close).toBeGreaterThan(1_500);
-        expect(c.close).toBeLessThan(2_000);
+        // ETH: ~1,800 when the first fixtures were recorded (2026-11-20), ~1,460 for OKX (2026-12-10).
+        expect(c.close).toBeGreaterThan(1_000);
+        expect(c.close).toBeLessThan(2_500);
         expect(c.volume).toBeGreaterThan(0);
       }
     });
   }
+
+  it('takes base volume (volCcy) and quote turnover from OKX', () => {
+    const raw = loadFixture(import.meta.url, 'okx').data as string[][];
+    const newest = parse('okx').at(-1)!;
+    expect(newest.openTime).toBe(Number(raw[0]![0]));
+    expect(newest.volume).toBe(Number(raw[0]![6]));
+    expect(newest.turnover).toBe(Number(raw[0]![7]));
+  });
 
   it('converts contract volume to base units on MEXC and Gate', () => {
     const mexc = parse('mexc')[0]!;

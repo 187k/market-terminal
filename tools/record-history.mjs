@@ -48,6 +48,10 @@ const REQUESTS = {
     oi: 'https://api.gateio.ws/api/v4/futures/usdt/contract_stats?contract=ETH_USDT&interval=5m&limit=12',
     funding: 'https://api.gateio.ws/api/v4/futures/usdt/funding_rate?contract=ETH_USDT&limit=10',
   },
+  okx: {
+    oi: 'https://www.okx.com/api/v5/rubik/stat/contracts/open-interest-history?instId=ETH-USDT-SWAP&period=5m&limit=12',
+    funding: 'https://www.okx.com/api/v5/public/funding-rate-history?instId=ETH-USDT-SWAP&limit=10',
+  },
 };
 
 const wanted = process.argv.slice(2);

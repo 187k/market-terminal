@@ -1,0 +1,25 @@
+{
+  "code": "0",
+  "data": [
+    {
+      "formulaType": "withRate",
+      "fundingRate": "-0.0000285071982186",
+      "fundingTime": "1796918400000",
+      "impactValue": "20000.0000000000000000",
+      "instId": "ETH-USDT-SWAP",
+      "instType": "SWAP",
+      "interestRate": "0.0001000000000000",
+      "maxFundingRate": "0.0075",
+      "method": "current_period",
+      "minFundingRate": "-0.0075",
+      "nextFundingRate": "",
+      "nextFundingTime": "1796947200000",
+      "premium": "-0.0005802641908728",
+      "prevFundingTime": "1796889600000",
+      "settFundingRate": "-0.0000003717639476",
+      "settState": "settled",
+      "ts": "1796898322688"
+    }
+  ],
+  "msg": ""
+}

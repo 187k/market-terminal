@@ -113,7 +113,8 @@ export class HistoryRollup {
 /**
  * One SQL statement per day and resolution: candles give OHLCV (first open, max high, min low,
  * last close, summed volume and turnover); snapshots give the last non-NULL value of each field in
- * the bar. Either side may be missing (FULL JOIN); the minute counts say how complete a bar is.
+ * the bar; trade flow (Phase 3) gives summed volume, taker buys and trades, max high and min low.
+ * Any side may be missing (FULL JOIN); the minute counts say how complete a bar is.
  */
 export function prismaRollupStore(prisma: PrismaClient): RollupStore {
   const last = (col: string) =>
@@ -131,10 +132,12 @@ export function prismaRollupStore(prisma: PrismaClient): RollupStore {
       return prisma.$executeRaw(Prisma.sql`
         INSERT INTO "market_bars" ("exchange", "symbol", "resolution", "ts", "open", "high", "low", "close",
           "volume", "turnover", "candleMinutes", "mark", "last", "openInterest", "fundingRate",
-          "fundingInterval", "turnover24h", "bid", "ask", "bidSize", "askSize", "snapshotMinutes")
-        SELECT COALESCE(c.exchange, s.exchange), COALESCE(c.symbol, s.symbol), ${resolution},
-          COALESCE(c.bucket, s.bucket), c.open, c.high, c.low, c.close, c.volume, c.turnover,
-          COALESCE(c.n, 0), s.mark, s.last, s.oi, s.fr, s.fi, s.t24, s.bid, s.ask, s.bsz, s.asz, COALESCE(s.n, 0)
+          "fundingInterval", "turnover24h", "bid", "ask", "bidSize", "askSize", "snapshotMinutes",
+          "flowVolume", "flowBuyVolume", "flowTrades", "flowHigh", "flowLow", "flowMinutes")
+        SELECT COALESCE(c.exchange, s.exchange, f.exchange), COALESCE(c.symbol, s.symbol, f.symbol), ${resolution},
+          COALESCE(c.bucket, s.bucket, f.bucket), c.open, c.high, c.low, c.close, c.volume, c.turnover,
+          COALESCE(c.n, 0), s.mark, s.last, s.oi, s.fr, s.fi, s.t24, s.bid, s.ask, s.bsz, s.asz, COALESCE(s.n, 0),
+          f.volume, f.buy, f.trades, f.high, f.low, COALESCE(f.n, 0)
         FROM (
           SELECT "exchange" AS exchange, "symbol" AS symbol,
             date_bin(${step}::interval, "openTime", ${origin}) AS bucket,
@@ -154,6 +157,15 @@ export function prismaRollupStore(prisma: PrismaClient): RollupStore {
           FROM "market_snapshots" WHERE "ts" >= ${from} AND "ts" < ${to}
           GROUP BY 1, 2, 3
         ) s ON s.exchange = c.exchange AND s.symbol = c.symbol AND s.bucket = c.bucket
+        FULL JOIN (
+          SELECT "exchange" AS exchange, "symbol" AS symbol,
+            date_bin(${step}::interval, "openTime", ${origin}) AS bucket,
+            sum("volume") AS volume, sum("buyVolume") AS buy, sum("trades")::int AS trades,
+            max("high") AS high, min("low") AS low, count(*)::int AS n
+          FROM "trade_flow_1m" WHERE "openTime" >= ${from} AND "openTime" < ${to}
+          GROUP BY 1, 2, 3
+        ) f ON f.exchange = COALESCE(c.exchange, s.exchange) AND f.symbol = COALESCE(c.symbol, s.symbol)
+          AND f.bucket = COALESCE(c.bucket, s.bucket)
         ON CONFLICT ("exchange", "symbol", "resolution", "ts") DO UPDATE SET
           "open" = EXCLUDED."open", "high" = EXCLUDED."high", "low" = EXCLUDED."low",
           "close" = EXCLUDED."close", "volume" = EXCLUDED."volume", "turnover" = EXCLUDED."turnover",
@@ -162,7 +174,10 @@ export function prismaRollupStore(prisma: PrismaClient): RollupStore {
           "fundingInterval" = EXCLUDED."fundingInterval", "turnover24h" = EXCLUDED."turnover24h",
           "bid" = EXCLUDED."bid", "ask" = EXCLUDED."ask", "bidSize" = EXCLUDED."bidSize",
           "askSize" = EXCLUDED."askSize",
-          "snapshotMinutes" = EXCLUDED."snapshotMinutes"`);
+          "snapshotMinutes" = EXCLUDED."snapshotMinutes", "flowVolume" = EXCLUDED."flowVolume",
+          "flowBuyVolume" = EXCLUDED."flowBuyVolume", "flowTrades" = EXCLUDED."flowTrades",
+          "flowHigh" = EXCLUDED."flowHigh", "flowLow" = EXCLUDED."flowLow",
+          "flowMinutes" = EXCLUDED."flowMinutes"`);
     },
     async markDone(day, at) {
       await prisma.rollupDay.upsert({

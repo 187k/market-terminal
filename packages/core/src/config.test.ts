@@ -22,7 +22,7 @@ describe('parseEnv', () => {
 
   it('treats empty strings as unset', () => {
     const env = parseEnv(collectorEnvSchema, { ...base, EXCHANGES_ENABLED: '', LOG_LEVEL: '' });
-    expect(env.EXCHANGES_ENABLED).toHaveLength(7);
+    expect(env.EXCHANGES_ENABLED).toHaveLength(8);
     expect(env.LOG_LEVEL).toBe('info');
   });
 
@@ -32,7 +32,9 @@ describe('parseEnv', () => {
   });
 
   it('rejects unknown exchanges', () => {
-    expect(() => parseEnv(collectorEnvSchema, { ...base, EXCHANGES_ENABLED: 'bybit,okx' })).toThrow(/okx/);
+    expect(() => parseEnv(collectorEnvSchema, { ...base, EXCHANGES_ENABLED: 'bybit,kraken' })).toThrow(
+      /kraken/,
+    );
   });
 
   it('lists every problem and never echoes values', () => {

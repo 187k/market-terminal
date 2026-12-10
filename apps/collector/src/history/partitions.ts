@@ -5,13 +5,14 @@ const DAY = 86_400_000;
 /** Partitions are created this many days ahead, so a missed hourly run never sends rows to DEFAULT. */
 const DAYS_AHEAD = 2;
 
-/** Tables partitioned by UTC day (migration 20261210100000_history_storage). */
-export type PartitionedTable = 'market_snapshots' | 'candles_1m';
+/** Tables partitioned by UTC day (migrations 20261210100000_history_storage, 20261211090000_phase3_data). */
+export type PartitionedTable = 'market_snapshots' | 'candles_1m' | 'trade_flow_1m';
 
 /** Time column of each partitioned table. */
 const TIME_COLUMN: Readonly<Record<PartitionedTable, string>> = {
   market_snapshots: 'ts',
   candles_1m: 'openTime',
+  trade_flow_1m: 'openTime',
 };
 
 export interface PartitionPlan {

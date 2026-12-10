@@ -378,6 +378,11 @@ input[type='number'] {
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+/* A row that carries the signal (anomalous exchange, best carry horizon). */
+.table tr.row-strong td {
+  font-weight: 600;
+}
+
 .table tr:last-child td {
   border-bottom: 0;
 }

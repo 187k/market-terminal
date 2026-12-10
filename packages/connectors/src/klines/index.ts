@@ -222,6 +222,23 @@ const ENDPOINTS: Readonly<Record<ExchangeId, KlineEndpoint>> = {
     parse: (b, contractSize) =>
       rows(b).map((r) => candle(msFromSec(r?.t), r?.o, r?.h, r?.l, r?.c, r?.v, r?.sum, contractSize)),
   },
+  okx: {
+    // The "utc" variants start days and weeks at 00:00 UTC (plain 1D / 1W use UTC+8).
+    intervals: { ...SAME, '1h': '1H', '4h': '4H', '1d': '1Dutc', '1w': '1Wutc' },
+    // `after` returns candles older than the given time; at most 300 per request and the latest
+    // 1,440 on this endpoint (OKX docs), enough for the stored 1-minute sync and the terminal.
+    request: (symbol, interval, w) => ({
+      path: '/api/v5/market/candles',
+      query: {
+        instId: symbol,
+        bar: interval,
+        limit: Math.min(300, w.limit),
+        ...(w.end !== undefined ? { after: w.end + 1 } : {}),
+      },
+    }),
+    // [ts, open, high, low, close, vol (contracts), volCcy (base), volCcyQuote, confirm], newest first
+    parse: (b) => rows(b?.data).map((r) => candle(r?.[0], r?.[1], r?.[2], r?.[3], r?.[4], r?.[6], r?.[7])),
+  },
 };
 
 /** Caveats about an exchange's candles, shown under the terminal chart. */

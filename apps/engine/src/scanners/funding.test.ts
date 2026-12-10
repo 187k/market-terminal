@@ -109,7 +109,7 @@ describe('funding normalisation and settlements', () => {
       { exchange: 'gate', symbol: 'BTC_USDT', rate: 0.00005, interval: 4 },
       { exchange: 'bybit', symbol: 'BTCUSDT', rate: 0.0001, interval: 8 },
     ]);
-    const r = evaluateFunding(v, { ...defaults, signalArbitrage: false, extreme24hPct: 0 }, noHistory, NOW);
+    const r = evaluateFunding(v, { ...defaults, extreme24hPct: 0 }, noHistory, NOW);
     const by = Object.fromEntries(r.candidates.map((c) => [c.exchange, c.value]));
     expect(by.hyperliquid).toBeCloseTo(0.03, 12); // 0.00125 % × 24
     expect(by.gate).toBeCloseTo(0.03, 12); // 0.005 % × 6
@@ -161,23 +161,6 @@ describe('Funding scanner', () => {
     expect(evaluateFunding(v, defaults, noHistory, NOW + H + 1000).candidates[0]!.forceHigh).toBeNull();
   });
 
-  it('builds the funding arbitrage pair: long the lowest, short the highest 24 h funding', () => {
-    const v = view([
-      { exchange: 'hyperliquid', symbol: 'BTC', rate: -0.00004, interval: 1, quote: 'USDC' }, // −0.096 %/24h
-      { exchange: 'bybit', symbol: 'BTCUSDT', rate: 0.0003, interval: 8 }, // +0.09 %/24h
-      { exchange: 'gate', symbol: 'BTC_USDT', rate: 0.0001, interval: 8 },
-    ]);
-    const arb = evaluateFunding(v, { ...defaults, signalExtremes: false }, noHistory, NOW).candidates[0]!;
-    expect(arb.key).toBe('arb:bitcoin:hyperliquid:bybit');
-    expect(arb.value).toBeCloseTo(0.186, 9);
-    const d = arb.data as FundingData;
-    expect(d.mixedQuotes).toBe(true);
-    const html = formatFunding(arb, { state: 'active', firstSeenAt: NOW, updatedAt: NOW, updates: 0 });
-    expect(html).toContain('different schedules (every 1 h vs every 8 h)');
-    expect(html).toContain('Different quote currencies (USDC vs USDT)');
-    expect(html).toContain('estimates until settlement');
-  });
-
   it('stays quiet below the thresholds', () => {
     const v = view([
       { exchange: 'bybit', symbol: 'BTCUSDT', rate: 0.0001, interval: 8 },
@@ -222,12 +205,7 @@ describe('Funding scanner on a recorded market view (real data)', () => {
   const v = buildView(fx.snapshots, fx.instruments, fx.universe, now);
 
   it('normalises every leg with its own interval', () => {
-    const r = evaluateFunding(
-      v,
-      { ...defaults, extreme24hPct: 0, signalArbitrage: false, minTurnover24hUsd: 0 },
-      noHistory,
-      now,
-    );
+    const r = evaluateFunding(v, { ...defaults, extreme24hPct: 0, minTurnover24hUsd: 0 }, noHistory, now);
     expect(r.evaluated).toBeGreaterThan(30);
     const intervals = new Set<number>();
     for (const c of r.candidates) {
@@ -248,7 +226,7 @@ describe('Funding, Stage 7 Phase 2C', () => {
 
   it('extremes only before settlement when asked', () => {
     const far = view([{ ...extreme, next: NOW + 3 * H }]);
-    const only = { ...defaults, signalArbitrage: false, extremesOnlyBeforeSettlement: true };
+    const only = { ...defaults, extremesOnlyBeforeSettlement: true };
     expect(evaluateFunding(far, only, noHistory, NOW).candidates).toHaveLength(0);
     const near = view([{ ...extreme, next: NOW + 10 * 60_000 }]);
     const c = evaluateFunding(near, only, noHistory, NOW).candidates[0]!;
@@ -257,7 +235,7 @@ describe('Funding, Stage 7 Phase 2C', () => {
 
   it('persistence score from settled rates, and the optional filter', () => {
     const v = view([extreme]);
-    const s = { ...defaults, signalArbitrage: false, signalIntervalChanges: false };
+    const s = { ...defaults, signalIntervalChanges: false };
     const c = evaluateFunding(v, s, noHistory, NOW, { settlements: settled([0.001, -0.0001, 0.002, 0.003]) })
       .candidates[0]!;
     const leg = (c.data as FundingData).leg!;
@@ -293,7 +271,7 @@ describe('Funding, Stage 7 Phase 2C', () => {
         nextFundingTime: null,
       }));
     const history = { series: () => [...pts(60, 8, NOW - 80 * 60_000), ...pts(20, 4, NOW - 20 * 60_000)] };
-    const s = { ...defaults, signalArbitrage: false, signalExtremes: false };
+    const s = { ...defaults, signalExtremes: false };
     const [c] = evaluateFunding(v, s, history, NOW).candidates;
     expect(c).toMatchObject({ key: 'interval:bybit:BTCUSDT:8:4', direction: '8h→4h' });
     expect(formatFunding(c!, { state: 'active', firstSeenAt: NOW, updatedAt: NOW, updates: 0 })).toContain(
@@ -306,45 +284,5 @@ describe('Funding, Stage 7 Phase 2C', () => {
     expect(evaluateFunding(v, { ...s, signalIntervalChanges: false }, history, NOW).candidates).toHaveLength(
       0,
     );
-  });
-
-  it('arbitrage block: entry spread, fees, net and the fee source', () => {
-    const v = view([
-      { exchange: 'bybit', symbol: 'BTCUSDT', rate: 0.0005, interval: 8, bid: 100.0, ask: 100.02 },
-      { exchange: 'gate', symbol: 'BTC_USDT', rate: -0.0003, interval: 8, bid: 100.05, ask: 100.07 },
-    ]);
-    const s = { ...defaults, signalExtremes: false, signalIntervalChanges: false };
-    const c = evaluateFunding(v, s, noHistory, NOW).candidates[0]!;
-    const d = c.data as FundingData;
-    // long Gate (lower funding) at its ask 100.07, short Bybit at its bid 100.00
-    expect(d.carry!.entrySpreadPct).toBeCloseTo(((100 - 100.07) / 100.07) * 100, 9);
-    expect(d.carry!.feeSource).toBe('default');
-    expect(d.preliminary).toContain('fees are default taker rates, not your account tier');
-    const html = formatFunding(c, { state: 'active', firstSeenAt: NOW, updatedAt: NOW, updates: 0 });
-    expect(html).toContain('entry spread');
-    expect(html).toContain('Break-even after');
-    // account tiers on both legs
-    const fees = feeLookup(
-      () => ({
-        tiers: {
-          bybit: { exchange: 'bybit', taker: 0.0002, maker: 0, source: 't', fetchedAt: NOW },
-          gate: { exchange: 'gate', taker: 0.0002, maker: 0, source: 't', fetchedAt: NOW },
-        },
-        missing: {},
-        ts: NOW,
-      }),
-      () => NOW,
-    );
-    const acc = evaluateFunding(v, s, noHistory, NOW, { fees }).candidates[0]!.data as FundingData;
-    expect(acc.carry).toMatchObject({ feeSource: 'account', longFee: 0.0002 });
-    expect(acc.preliminary).toEqual([]);
-    // no book: no carry, and it says so
-    const noBook = view([
-      { exchange: 'bybit', symbol: 'BTCUSDT', rate: 0.0005, interval: 8 },
-      { exchange: 'gate', symbol: 'BTC_USDT', rate: -0.0003, interval: 8 },
-    ]);
-    const nb = evaluateFunding(noBook, s, noHistory, NOW).candidates[0]!.data as FundingData;
-    expect(nb.carry).toBeNull();
-    expect(nb.preliminary!.join(' ')).toContain('order book missing');
   });
 });

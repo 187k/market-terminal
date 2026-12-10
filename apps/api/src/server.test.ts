@@ -221,7 +221,7 @@ describe('API', () => {
       '',
       'scanner=nope',
       'scanner=twap&groupBy=wallet',
-      'scanner=twap&exchange=okx',
+      'scanner=twap&exchange=kraken',
       'scanner=twap&asset=b%20c',
     ])
       expect((await get(bad)).statusCode).toBe(400);

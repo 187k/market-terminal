@@ -27,6 +27,8 @@ export const PUBLIC_REST: Readonly<Record<ExchangeId, PublicRestConfig>> = {
     // Fractional contract sizes instead of rounded integers.
     headers: { 'X-Gate-Size-Decimal': '1' },
   },
+  // 20 requests / 2 s per endpoint (books, candles, instruments); funding history 10 / 2 s.
+  okx: { baseUrl: 'https://www.okx.com', limit: { limit: 10, windowMs: 2_000 } },
 };
 
 /** A REST client for one exchange's public endpoints: short timeout, one retry. */

@@ -175,9 +175,6 @@ const META: Record<string, Meta> = {
     help: 'For example 8 h → 4 h, which exchanges do when funding hits its cap.',
   },
   intervalChangeHours: { label: 'Interval change stays a signal for', unit: 'h' },
-  notionalUsd: { label: 'Notional per leg (arbitrage figures)', unit: '$' },
-  minDifference24hPct: { label: 'Min difference between exchanges, 24h', unit: '%' },
-  signalArbitrage: { label: 'Signal differences between exchanges' },
   // Spread
   minGrossSpreadPct: { label: 'Min gross spread', unit: '%' },
   minNetSpreadPct: { label: 'Min net spread', unit: '%', help: 'After fees, VWAP slippage and funding.' },
@@ -232,6 +229,72 @@ const META: Record<string, Meta> = {
     label: 'Fetch Hyperliquid TWAP fill history',
     help: 'Executed figures for TWAP wallets beyond the 10 the live feed can follow (one request a minute at most).',
   },
+  // Liquidation cascades (Stage 7, Phase 3)
+  minLiquidationUsd: {
+    label: 'Min liquidated in the window',
+    unit: '$',
+    help: 'One side across exchanges. Sampled feeds (Binance, Bitget, OKX) undercount.',
+  },
+  requireOiDecline: { label: 'Require open interest to fall' },
+  requirePriceMove: { label: 'Require the price to move against the liquidated side' },
+  minPriceMovePct: { label: 'Min price move', unit: '%' },
+  signalExhaustion: {
+    label: 'Signal when a cascade stops',
+    help: 'Liquidations fade and the price steadies: a common reversal point.',
+  },
+  exhaustionQuietMinutes: { label: 'Quiet minutes', unit: 'min' },
+  exhaustionRatio: { label: 'Quiet below', unit: '× peak minute' },
+  exhaustionStableMovePct: { label: 'Price steady within', unit: '%' },
+  exhaustionLookbackMinutes: { label: 'Look for exhaustion up to', unit: 'min after the cascade' },
+  // Carry
+  horizons: {
+    label: 'Horizons',
+    unit: 'settlements',
+    help: 'Settlements of the leg that settles least often, comma separated (1 = until its next settlement).',
+  },
+  minNetPct: {
+    label: 'Min expected net carry',
+    unit: '%',
+    help: 'Funding over the horizon + entry + exit - four fees, percent of the position.',
+  },
+  maxBookChecks: { label: 'Order books checked per round', unit: 'pairs' },
+  feeMode: {
+    label: 'Fees',
+    help: 'taker: four taker fees (account tier when fetched); maker: the maker fees below.',
+  },
+  makerFees: { label: 'Maker fees', help: 'Fractions: 0.0002 = 0.02 %. Published base-tier rates.' },
+  maxPlausibleGapPct: {
+    label: 'Max plausible price gap between legs',
+    unit: '%',
+    help: 'Larger gaps are treated as a mapping problem, never as a signal.',
+  },
+  // Activity anomalies
+  windows: { label: 'Windows' },
+  metrics: { label: 'Metrics', help: 'Volume, trades and range come from every received trade.' },
+  minTimesNormal: {
+    label: 'Min times normal',
+    unit: '×',
+    help: 'Against the same time of day on earlier days.',
+  },
+  minBaselineDays: {
+    label: 'Days of history needed',
+    unit: 'days',
+    help: 'Days with data at this time of day before a metric is judged.',
+  },
+  timeOfDayMinutes: { label: 'Same time of day within', unit: '± min' },
+  minMetrics: { label: 'Anomalous metrics per exchange' },
+  minExchanges: { label: 'Exchanges needed at once' },
+  minWindowVolumeUsd: { label: 'Min traded in the window', unit: '$' },
+  firstMoverFactor: { label: '"Moved first" at', unit: '× normal per-minute volume' },
+  // Crowd positioning
+  minFunding24hPct: { label: 'Funding the same way, per 24h', unit: '%' },
+  minOiRisePct: { label: 'Min OI rise', unit: '%' },
+  oiWindowHours: { label: 'OI rise over', unit: 'h' },
+  signalCrowded: { label: 'Signal crowded sides' },
+  signalDivergence: { label: 'Signal top traders vs everyone' },
+  divergenceZThreshold: { label: 'Gap z-score threshold' },
+  minDivergencePct: { label: 'Min gap between top traders and all accounts', unit: 'pp' },
+  maxDataAgeMinutes: { label: 'Max age of the ratios', unit: 'min' },
 };
 
 const GROUPS: { title: string; keys: string[] }[] = [
@@ -388,6 +451,30 @@ function Field({
       </fieldset>
     );
   }
+
+  if (schema.type === 'array' && (schema.items?.type === 'integer' || schema.items?.type === 'number'))
+    return (
+      <div className={`field ${changed ? 'field-changed' : ''}`}>
+        <label htmlFor={id}>{meta.label}</label>
+        <input
+          id={id}
+          type="text"
+          value={Array.isArray(value) ? (value as number[]).join(', ') : String(value ?? '')}
+          onChange={(e) =>
+            onChange(
+              path,
+              e.target.value
+                .split(',')
+                .map((x) => x.trim())
+                .filter(Boolean)
+                .map(Number),
+            )
+          }
+          placeholder="e.g. 1, 3, 9"
+        />
+        {hint}
+      </div>
+    );
 
   if (schema.type === 'array')
     return (

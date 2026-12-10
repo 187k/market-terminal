@@ -38,6 +38,7 @@ const EXCHANGES = {
     url: 'https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=ETH_USDT&interval=5m&limit=5',
     headers: { 'X-Gate-Size-Decimal': '1' },
   },
+  okx: { url: 'https://www.okx.com/api/v5/market/candles?instId=ETH-USDT-SWAP&bar=5m&limit=5' },
 };
 
 const wanted = process.argv.slice(2);

@@ -195,9 +195,6 @@ export const fundingSettingsSchema = z.object({
   /** |funding normalised to 24 h| that counts as extreme, percent. */
   extreme24hPct: z.number().min(0).max(100).default(0.3),
   signalExtremes: z.boolean().default(true),
-  /** Difference between the highest and lowest 24 h funding of one asset across exchanges, percent. */
-  minDifference24hPct: z.number().min(0).max(100).default(0.15),
-  signalArbitrage: z.boolean().default(true),
   /**
    * An extreme funding signal becomes `high` (a new message with a notification) when the next
    * settlement is this close, minutes (0 = off).
@@ -217,10 +214,6 @@ export const fundingSettingsSchema = z.object({
   signalIntervalChanges: z.boolean().default(true),
   /** How long after the change it stays a signal, hours. */
   intervalChangeHours: z.number().min(1).max(8).default(6),
-  /** Arbitrage block: holding period for the net figure (entry spread + funding − round-trip fees), hours. */
-  holdingHours: z.number().min(1).max(720).default(24),
-  /** Arbitrage block: notional per leg for the dollar figures. */
-  notionalUsd: z.number().min(1).default(1_000),
 });
 
 const fee = (v: number) => z.number().min(0).max(0.01).default(v);
@@ -237,6 +230,8 @@ export const DEFAULT_TAKER_FEES = {
   bitget: 0.0006,
   bingx: 0.0005,
   gate: 0.00075,
+  /** OKX regular-user taker rate for USDT-margined swaps (fee schedule, tier Lv1). */
+  okx: 0.0005,
 } as const;
 
 export const spreadSettingsSchema = z.object({
@@ -284,6 +279,7 @@ export const spreadSettingsSchema = z.object({
       bitget: fee(DEFAULT_TAKER_FEES.bitget),
       bingx: fee(DEFAULT_TAKER_FEES.bingx),
       gate: fee(DEFAULT_TAKER_FEES.gate),
+      okx: fee(DEFAULT_TAKER_FEES.okx),
     })
     .default({ ...DEFAULT_TAKER_FEES }),
 });
@@ -335,7 +331,172 @@ export const twapSettingsSchema = z.object({
   hyperliquidFillHistory: z.boolean().default(true),
 });
 
+/**
+ * Default maker fees (fraction): published base-tier maker rates, used by Carry when `feeMode` is
+ * `maker`. Your account tier may differ: adjust in the Carry settings.
+ */
+export const DEFAULT_MAKER_FEES = {
+  bybit: 0.0002,
+  binance: 0.0002,
+  mexc: 0,
+  hyperliquid: 0.00015,
+  bitget: 0.0002,
+  bingx: 0.0002,
+  gate: 0.0002,
+  okx: 0.0002,
+} as const;
+
+/** Stage 7, Phase 3, Bot 6: liquidation cascades across exchanges. */
+export const liquidationsSettingsSchema = z.object({
+  ...commonSettingsShape,
+  confirmSec: z.number().min(0).max(3600).default(0),
+  resolveAfterSec: z.number().min(0).max(86_400).default(180),
+  cooldownMinutes: z.number().min(0).max(10_080).default(30),
+  /** Rolling window over which liquidations, price and OI change are summed, minutes. */
+  windowMinutes: z.number().int().min(1).max(15).default(5),
+  /** One side's liquidations across exchanges in the window, USD: the floor in `both` mode. */
+  minLiquidationUsd: z.number().min(0).default(500_000),
+  ...adaptiveSettingsShape,
+  /**
+   * Robust z-score of the side's window total (on log10(1 + USD)) against the coin's own 5-minute
+   * totals in the baseline period. The USD floor above still applies in `both` mode.
+   */
+  zThreshold: z.number().min(0.5).max(50).default(4),
+  /** Require open interest to fall over the window (median across the coin's exchanges). */
+  requireOiDecline: z.boolean().default(true),
+  /** Require the price to move the liquidated side's way by at least `minPriceMovePct`. */
+  requirePriceMove: z.boolean().default(true),
+  minPriceMovePct: z.number().min(0).max(50).default(0.3),
+  /** Also signal when a cascade stops: liquidations fade and the price stabilises. */
+  signalExhaustion: z.boolean().default(true),
+  /** Quiet minutes that make a cascade "exhausting". */
+  exhaustionQuietMinutes: z.number().int().min(1).max(10).default(2),
+  /** In those minutes each minute's liquidations stay below this share of the peak minute (0–1). */
+  exhaustionRatio: z.number().min(0).max(1).default(0.2),
+  /** And the price moved at most this much over them, percent. */
+  exhaustionStableMovePct: z.number().min(0).max(10).default(0.3),
+  /** How long after a cascade its exhaustion is still looked for, minutes. */
+  exhaustionLookbackMinutes: z.number().int().min(5).max(120).default(20),
+});
+
+const carryHorizon = z.number().int().min(1).max(90);
+const makerFee = (v: number) => z.number().min(-0.001).max(0.01).default(v);
+
+/** Stage 7, Phase 3, Bot 7: funding carry between two perpetuals of one coin. */
+export const carrySettingsSchema = z.object({
+  ...commonSettingsShape,
+  confirmSec: z.number().min(0).max(3600).default(60),
+  resolveAfterSec: z.number().min(0).max(86_400).default(600),
+  cooldownMinutes: z.number().min(0).max(10_080).default(240),
+  minUpdateIntervalSec: z.number().min(0).max(86_400).default(900),
+  /**
+   * Horizons, in settlements of the leg that settles least often (1 = until its next settlement).
+   * Each leg's own settlements in that time are counted on its real schedule.
+   */
+  horizons: z.array(carryHorizon).min(1).max(5).default([1, 3, 9]),
+  /** Expected net carry over a horizon (funding + entry + exit − fees), percent of the position. */
+  minNetPct: z.number().min(-100).max(100).default(0.1),
+  /** Position size per leg for the order-book VWAP and dollar figures, USD. */
+  positionUsd: z.number().positive().default(1_000),
+  /** Settled rates behind each leg's persistence weight. */
+  persistenceSettlements: z.number().int().min(3).max(24).default(9),
+  /** Order books are fetched for at most this many pairs per evaluation (the best funding first). */
+  maxBookChecks: z.number().int().min(1).max(30).default(6),
+  /** `taker`: four taker fees (account tier when fetched, else the default); `maker`: the maker fees below. */
+  feeMode: z.enum(['taker', 'maker']).default('taker'),
+  makerFees: z
+    .object({
+      bybit: makerFee(DEFAULT_MAKER_FEES.bybit),
+      binance: makerFee(DEFAULT_MAKER_FEES.binance),
+      mexc: makerFee(DEFAULT_MAKER_FEES.mexc),
+      hyperliquid: makerFee(DEFAULT_MAKER_FEES.hyperliquid),
+      bitget: makerFee(DEFAULT_MAKER_FEES.bitget),
+      bingx: makerFee(DEFAULT_MAKER_FEES.bingx),
+      gate: makerFee(DEFAULT_MAKER_FEES.gate),
+      okx: makerFee(DEFAULT_MAKER_FEES.okx),
+    })
+    .default({ ...DEFAULT_MAKER_FEES }),
+  /** Pair Hyperliquid (USDC) with USDT contracts, converting with the live USDC/USDT rate. */
+  allowMixedQuotes: z.boolean().default(true),
+  /** A larger price gap between the legs is treated as a mapping problem, never as a signal, percent. */
+  maxPlausibleGapPct: z.number().min(0).max(100).default(5),
+});
+
+export const ACTIVITY_WINDOWS = ['5m', '15m'] as const;
+export type ActivityWindow = (typeof ACTIVITY_WINDOWS)[number];
+
+/** Stage 7, Phase 3, Bot 8: activity far above the same time of day, on several exchanges. */
+export const activitySettingsSchema = z.object({
+  ...commonSettingsShape,
+  confirmSec: z.number().min(0).max(3600).default(0),
+  resolveAfterSec: z.number().min(0).max(86_400).default(600),
+  cooldownMinutes: z.number().min(0).max(10_080).default(60),
+  minUpdateIntervalSec: z.number().min(0).max(86_400).default(300),
+  windows: z.array(z.enum(ACTIVITY_WINDOWS)).min(1).default(['5m', '15m']),
+  /** Which metrics count: volume, trade count, price range (all from the full trade flow), OI change. */
+  metrics: z
+    .object({ volume: z.boolean(), trades: z.boolean(), range: z.boolean(), openInterest: z.boolean() })
+    .default({ volume: true, trades: true, range: true, openInterest: true }),
+  /**
+   * `zscore`: robust z-score (log scale) against the same time of day; `absolute`: times the normal
+   * (median) value only; `both`: both must be met.
+   */
+  thresholdMode: z.enum(['absolute', 'zscore', 'both']).default('both'),
+  zThreshold: z.number().min(0.5).max(50).default(4),
+  /** Times the same-time-of-day median a metric must reach (the floor in `both` mode). */
+  minTimesNormal: z.number().min(1).max(1000).default(3),
+  /** Days of history behind the same-time-of-day baseline. */
+  baselineDays: z.number().int().min(2).max(30).default(14),
+  /** Days with data at that time of day needed before a metric is judged ("warming up" before). */
+  minBaselineDays: z.number().int().min(1).max(30).default(3),
+  /** Buckets within this many minutes of the same time of day on earlier days form the baseline. */
+  timeOfDayMinutes: z.number().int().min(0).max(180).default(30),
+  /** Anomalous metrics an exchange needs to count. */
+  minMetrics: z.number().int().min(1).max(4).default(1),
+  /** Exchanges that must be anomalous at once. */
+  minExchanges: z.number().int().min(1).max(8).default(2),
+  /** Traded value in the window on an exchange before it can count, USD. */
+  minWindowVolumeUsd: z.number().min(0).default(100_000),
+  /** "Moved first" = the first minute at this multiple of the exchange's normal per-minute volume. */
+  firstMoverFactor: z.number().min(1).max(100).default(3),
+});
+
+/** Stage 7, Phase 3, Bot 12: crowded positioning from the exchanges' long/short ratios. */
+export const crowdSettingsSchema = z.object({
+  ...commonSettingsShape,
+  confirmSec: z.number().min(0).max(3600).default(0),
+  resolveAfterSec: z.number().min(0).max(86_400).default(1800),
+  cooldownMinutes: z.number().min(0).max(10_080).default(720),
+  minUpdateIntervalSec: z.number().min(0).max(86_400).default(1800),
+  // Hours-to-days horizon (owner, 2026-12-09: lower priority): fewer own messages.
+  maxSignalsPerDay: z.number().int().min(0).max(1000).default(10),
+  /** Days of hourly long/short points behind each baseline (the collector keeps LONG_SHORT_RETENTION_DAYS). */
+  baselineDays: z.number().int().min(1).max(30).default(7),
+  /** Hours of points needed before a z-score is used ("warming up" before; there is no fixed fallback). */
+  minBaselineHours: z.number().min(6).max(720).default(72),
+  /** Robust z-score of the all-accounts long share against the coin's own history on that exchange. */
+  zThreshold: z.number().min(0.5).max(50).default(3),
+  /** Funding the same way as the crowd, per 24 h, percent (positive for crowded longs). */
+  minFunding24hPct: z.number().min(0).max(100).default(0.03),
+  /** Open interest must have risen at least this much over `oiWindowHours`, percent. */
+  minOiRisePct: z.number().min(-100).max(1000).default(1),
+  oiWindowHours: z.number().min(0.5).max(8).default(1),
+  signalCrowded: z.boolean().default(true),
+  /** Exchanges that must agree on the crowded side. */
+  minExchanges: z.number().int().min(1).max(4).default(1),
+  /** Top traders' long share minus all accounts' long share: z-score and minimum gap (percentage points). */
+  signalDivergence: z.boolean().default(true),
+  divergenceZThreshold: z.number().min(0.5).max(50).default(3),
+  minDivergencePct: z.number().min(0).max(100).default(10),
+  /** Ratios older than this are not used (exchanges publish every 5 minutes), minutes. */
+  maxDataAgeMinutes: z.number().min(5).max(120).default(15),
+});
+
 export type CommonSettings = z.output<z.ZodObject<typeof commonSettingsShape>>;
+export type LiquidationsSettings = z.output<typeof liquidationsSettingsSchema>;
+export type CarrySettings = z.output<typeof carrySettingsSchema>;
+export type ActivitySettings = z.output<typeof activitySettingsSchema>;
+export type CrowdSettings = z.output<typeof crowdSettingsSchema>;
 export type AdaptiveSettings = z.output<z.ZodObject<typeof adaptiveSettingsShape>>;
 export type TwapSettings = z.output<typeof twapSettingsSchema>;
 export type SpreadSettings = z.output<typeof spreadSettingsSchema>;
@@ -350,6 +511,10 @@ export const SCANNER_SETTINGS_SCHEMAS: Record<ScannerId, z.ZodObject> = {
   funding: fundingSettingsSchema,
   spread: spreadSettingsSchema,
   twap: twapSettingsSchema,
+  liquidations: liquidationsSettingsSchema,
+  carry: carrySettingsSchema,
+  activity: activitySettingsSchema,
+  crowd: crowdSettingsSchema,
 };
 
 /**

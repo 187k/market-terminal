@@ -23,6 +23,7 @@ export const EXCHANGE_COLORS: Readonly<Record<ExchangeId, string>> = {
   bitget: '#d55181',
   bingx: '#0ca30c',
   gate: '#9085e9',
+  okx: '#c9c9c9',
 };
 const POS = '#16c784';
 const NEG = '#ea3943';

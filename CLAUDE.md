@@ -12,9 +12,9 @@ Other documents:
 
 **Crypto Market Intelligence Platform.**
 
-- Real-time market data for crypto perpetuals from seven exchanges: Bybit, Binance, MEXC, Hyperliquid, Bitget, BingX and Gate.
+- Real-time market data for crypto perpetuals from eight exchanges: Bybit, Binance, MEXC, Hyperliquid, Bitget, BingX, Gate and OKX (OKX added in Stage 7, Phase 3).
 - The data is normalised into one model.
-- Five analytical scanners run on it: Fair Price, Open Interest, Funding Rate, Cross-Exchange Spread and TWAP/DCA.
+- Nine analytical scanners run on it: Fair Price, Open Interest, Funding Rate, Cross-Exchange Spread, TWAP/DCA and, since Stage 7 Phase 3, Liquidation Cascades, Carry, Activity Anomalies and Crowd Positioning.
 - Each scanner posts to its own Telegram bot and topic.
 - A dark React dashboard shows everything, including a view-only terminal (chart, order book, trades) per instrument.
 

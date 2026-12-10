@@ -420,3 +420,190 @@ export interface TwapData extends Record<string, unknown> {
     basis: 'exchange' | 'upper_bound';
   } | null;
 }
+
+// --- Stage 7, Phase 3 bots ----------------------------------------------------------------------
+
+/** One exchange's part of a liquidation window. */
+export interface LiquidationsExchangeData {
+  exchange: ExchangeId;
+  longUsd: number;
+  shortUsd: number;
+  count: number;
+  /** `sampled`: the exchange sends at most one liquidation per symbol per second (a lower bound). */
+  coverage: 'all' | 'sampled';
+  /** Completed minutes of the window the feed was connected throughout (feed minutes). */
+  coveredMinutes: number;
+  windowMinutes: number;
+}
+
+export interface LiquidationsData extends Record<string, unknown> {
+  kind: 'cascade' | 'exhausting';
+  asset: string;
+  /** The liquidated side. */
+  side: 'long' | 'short';
+  windowMinutes: number;
+  /** Reference instrument for the price and outcome tracking (largest liquidations, else most turnover). */
+  exchange: ExchangeId;
+  symbol: string;
+  url: string | null;
+  longUsd: number;
+  shortUsd: number;
+  /** The liquidated side's total in the window. */
+  sideUsd: number;
+  byExchange: LiquidationsExchangeData[];
+  /** Exchanges listing the coin whose liquidations are not published or not connected. */
+  missing: { exchange: ExchangeId; reason: string }[];
+  /** z-score of the side's window total (log10(1 + USD)) against the coin's 5-minute totals. */
+  score: BaselineScore & { medianUsd: number | null };
+  thresholdBasis: ThresholdBasis;
+  /** Median price change over the window across the coin's exchanges, percent. */
+  priceChangePct: number | null;
+  priceBefore: number | null;
+  priceNow: number | null;
+  /** Median OI change over the window (each exchange's own base units), percent; exchanges behind it. */
+  oiChangePct: number | null;
+  oiExchanges: number;
+  /** Median funding per 24 h across the coin's exchanges, percent. */
+  funding24hPct: number | null;
+  /** Taker buys minus sells over the window from the full trade flow, USD; null with a note. */
+  cvdUsd: number | null;
+  cvdNote: string | null;
+  /** Largest one-minute total of the side in the cascade and the recent minutes (exhausting). */
+  peakPerMinuteUsd: number | null;
+  recentPerMinuteUsd: number[] | null;
+  turnover24h: number | null;
+}
+
+export interface CarryLegData {
+  exchange: ExchangeId;
+  symbol: string;
+  url: string | null;
+  quote: string;
+  rate: number;
+  intervalHours: number;
+  rate24h: number;
+  nextFundingTime: number;
+  persistence: { n: number; sameSign: number; share: number } | null;
+  /** VWAP for the position on the side taken at entry (ask on the long leg, bid on the short leg). */
+  entryPrice: number;
+  /** VWAP on the exit side with today's book (bid on the long leg, ask on the short leg). */
+  exitPrice: number;
+  /** The visible book held the whole position on both sides. */
+  bookComplete: boolean;
+  turnover24h: number | null;
+}
+
+export interface CarryHorizonData {
+  /** Settlements of the slower leg. */
+  k: number;
+  endsAt: number;
+  hours: number;
+  settlementsLong: number;
+  settlementsShort: number;
+  ifHeldPct: number;
+  expectedPct: number;
+  netPct: number;
+  netUsd: number;
+}
+
+export interface CarryData extends Record<string, unknown> {
+  asset: string;
+  long: CarryLegData;
+  short: CarryLegData;
+  positionUsd: number;
+  horizons: CarryHorizonData[];
+  /** Index into `horizons` of the best expected net. */
+  best: number;
+  costs: {
+    entryPct: number;
+    exitPct: number;
+    feesPct: number;
+    longFee: number;
+    shortFee: number;
+    feeMode: 'taker' | 'maker';
+    feeSource: 'account' | 'default';
+  };
+  persistenceKnown: boolean;
+  /** USDC/USDT conversion applied to a Hyperliquid leg. */
+  conversion: string | null;
+  preliminary: string[];
+}
+
+export type ActivityMetric = 'volume' | 'trades' | 'range' | 'openInterest';
+
+export interface ActivityMetricData {
+  /** Window value: base units, trades, range %, |OI change| %. */
+  value: number | null;
+  /** Same-time-of-day median. */
+  normal: number | null;
+  timesNormal: number | null;
+  z: number | null;
+  /** Why the metric could not be judged. */
+  note: string | null;
+  anomalous: boolean;
+}
+
+export interface ActivityExchangeData {
+  exchange: ExchangeId;
+  symbol: string;
+  url: string | null;
+  volumeUsd: number | null;
+  metrics: Record<ActivityMetric, ActivityMetricData>;
+  anomalous: boolean;
+  /** First minute of the window at `firstMoverFactor` × normal per-minute volume. */
+  firstAt: number | null;
+  cvdUsd: number | null;
+  priceChangePct: number | null;
+}
+
+export interface ActivityData extends Record<string, unknown> {
+  asset: string;
+  window: '5m' | '15m';
+  /** Reference instrument (the first exchange that moved, else the most anomalous). */
+  exchange: ExchangeId;
+  symbol: string;
+  exchanges: ActivityExchangeData[];
+  anomalousCount: number;
+  firstMover: { exchange: ExchangeId; at: number } | null;
+  /** Taker buys minus sells over the window on the anomalous exchanges, USD. */
+  cvdUsd: number | null;
+  priceChangePct: number | null;
+  turnover24h: number | null;
+}
+
+export interface CrowdShareData {
+  longShare: number;
+  ratio: number;
+  ts: number;
+  z: number | null;
+  zNote: 'warming_up' | 'no_variation' | null;
+  /** Median long share of the history. */
+  median: number | null;
+}
+
+export interface CrowdExchangeData {
+  exchange: ExchangeId;
+  symbol: string;
+  url: string | null;
+  accounts: CrowdShareData | null;
+  topAccounts: CrowdShareData | null;
+  topPositions: CrowdShareData | null;
+  /** Top traders' (positions) long share minus all accounts', with its z-score. */
+  divergence: { value: number; z: number | null; zNote: 'warming_up' | 'no_variation' | null } | null;
+  funding24hPct: number | null;
+  oiChangePct: number | null;
+  /** This exchange supports the signal's reading. */
+  agrees: boolean;
+}
+
+export interface CrowdData extends Record<string, unknown> {
+  kind: 'crowded' | 'divergence';
+  asset: string;
+  /** Crowded side, or the side the top traders lean to (divergence). */
+  side: 'long' | 'short';
+  exchange: ExchangeId;
+  symbol: string;
+  exchanges: CrowdExchangeData[];
+  oiWindowHours: number;
+  turnover24h: number | null;
+}

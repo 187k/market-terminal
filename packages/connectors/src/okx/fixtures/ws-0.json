@@ -1,0 +1,593 @@
+{
+  "event:notice": [
+    {
+      "event": "notice",
+      "msg": "WebSocket port 8443 will be retired soon. Please migrate to port 443.",
+      "code": "64010",
+      "connId": "e0fca5b3"
+    }
+  ],
+  "event:subscribe": [
+    {
+      "event": "subscribe",
+      "arg": {
+        "channel": "tickers",
+        "instId": "BTC-USDT-SWAP"
+      },
+      "connId": "e0fca5b3"
+    },
+    {
+      "event": "subscribe",
+      "arg": {
+        "channel": "tickers",
+        "instId": "ETH-USDT-SWAP"
+      },
+      "connId": "e0fca5b3"
+    },
+    {
+      "event": "subscribe",
+      "arg": {
+        "channel": "tickers",
+        "instId": "PEPE-USDT-SWAP"
+      },
+      "connId": "e0fca5b3"
+    },
+    {
+      "event": "subscribe",
+      "arg": {
+        "channel": "mark-price",
+        "instId": "BTC-USDT-SWAP"
+      },
+      "connId": "e0fca5b3"
+    }
+  ],
+  "tickers": [
+    {
+      "arg": {
+        "channel": "tickers",
+        "instId": "BTC-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instType": "SWAP",
+          "instId": "BTC-USDT-SWAP",
+          "last": "47833",
+          "lastSz": "0.2",
+          "askPx": "47833.1",
+          "askSz": "181.69",
+          "bidPx": "47833",
+          "bidSz": "705.03",
+          "open24h": "48672.3",
+          "high24h": "51126.6",
+          "low24h": "47478.8",
+          "sodUtc0": "50401.8",
+          "sodUtc8": "50549.6",
+          "volCcy24h": "241518.7603",
+          "vol24h": "24151876.03",
+          "ts": "1796898378065"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "tickers",
+        "instId": "ETH-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instType": "SWAP",
+          "instId": "ETH-USDT-SWAP",
+          "last": "1463.81",
+          "lastSz": "9.09",
+          "askPx": "1463.81",
+          "askSz": "2314.06",
+          "bidPx": "1463.8",
+          "bidSz": "1261.23",
+          "open24h": "1448.82",
+          "high24h": "1541.53",
+          "low24h": "1438.5",
+          "sodUtc0": "1509.37",
+          "sodUtc8": "1526.33",
+          "volCcy24h": "5023910.135",
+          "vol24h": "50239101.35",
+          "ts": "1796898378075"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "tickers",
+        "instId": "PEPE-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instType": "SWAP",
+          "instId": "PEPE-USDT-SWAP",
+          "last": "0.000003606",
+          "lastSz": "0.1",
+          "askPx": "0.0000036061",
+          "askSz": "38.9",
+          "bidPx": "0.000003606",
+          "bidSz": "42.4",
+          "open24h": "0.0000036762",
+          "high24h": "0.00000375",
+          "low24h": "0.0000035308",
+          "sodUtc0": "0.0000036604",
+          "sodUtc8": "0.0000037139",
+          "volCcy24h": "35131414000000",
+          "vol24h": "3513141.4",
+          "ts": "1796898378171"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "tickers",
+        "instId": "ETH-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instType": "SWAP",
+          "instId": "ETH-USDT-SWAP",
+          "last": "1463.81",
+          "lastSz": "9.09",
+          "askPx": "1463.81",
+          "askSz": "2321.64",
+          "bidPx": "1463.8",
+          "bidSz": "1261.23",
+          "open24h": "1448.82",
+          "high24h": "1541.53",
+          "low24h": "1438.5",
+          "sodUtc0": "1509.37",
+          "sodUtc8": "1526.33",
+          "volCcy24h": "5023911.391",
+          "vol24h": "50239113.91",
+          "ts": "1796898378269"
+        }
+      ]
+    }
+  ],
+  "mark-price": [
+    {
+      "arg": {
+        "channel": "mark-price",
+        "instId": "BTC-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instId": "BTC-USDT-SWAP",
+          "instType": "SWAP",
+          "markPx": "47831.4",
+          "ts": "1796898378193"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "mark-price",
+        "instId": "ETH-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instId": "ETH-USDT-SWAP",
+          "instType": "SWAP",
+          "markPx": "1463.69",
+          "ts": "1796898378115"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "mark-price",
+        "instId": "PEPE-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instId": "PEPE-USDT-SWAP",
+          "instType": "SWAP",
+          "markPx": "0.0000036056",
+          "ts": "1796898378195"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "mark-price",
+        "instId": "ETH-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instId": "ETH-USDT-SWAP",
+          "instType": "SWAP",
+          "markPx": "1463.70",
+          "ts": "1796898378314"
+        }
+      ]
+    }
+  ],
+  "funding-rate": [
+    {
+      "arg": {
+        "channel": "funding-rate",
+        "instId": "BTC-USDT-SWAP"
+      },
+      "data": [
+        {
+          "formulaType": "withRate",
+          "fundingRate": "0.0000157293760320",
+          "fundingTime": "1796918400000",
+          "impactValue": "20000.0000000000000000",
+          "instId": "BTC-USDT-SWAP",
+          "instType": "SWAP",
+          "interestRate": "0.0001000000000000",
+          "maxFundingRate": "0.00375",
+          "method": "current_period",
+          "minFundingRate": "-0.00375",
+          "nextFundingRate": "",
+          "nextFundingTime": "1796947200000",
+          "premium": "-0.0005450217173404",
+          "prevFundingTime": "1796889600000",
+          "settFundingRate": "0.0000062766479486",
+          "settState": "settled",
+          "ts": "1796898322642"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "funding-rate",
+        "instId": "PEPE-USDT-SWAP"
+      },
+      "data": [
+        {
+          "formulaType": "withRate",
+          "fundingRate": "-0.0003671701836284",
+          "fundingTime": "1796918400000",
+          "impactValue": "10000.0000000000000000",
+          "instId": "PEPE-USDT-SWAP",
+          "instType": "SWAP",
+          "interestRate": "0.0001000000000000",
+          "maxFundingRate": "0.01",
+          "method": "current_period",
+          "minFundingRate": "-0.01",
+          "nextFundingRate": "",
+          "nextFundingTime": "1796947200000",
+          "premium": "-0.0009612059205976",
+          "prevFundingTime": "1796889600000",
+          "settFundingRate": "-0.0004704762185448",
+          "settState": "settled",
+          "ts": "1796898324356"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "funding-rate",
+        "instId": "ETH-USDT-SWAP"
+      },
+      "data": [
+        {
+          "formulaType": "withRate",
+          "fundingRate": "-0.0000285071982186",
+          "fundingTime": "1796918400000",
+          "impactValue": "20000.0000000000000000",
+          "instId": "ETH-USDT-SWAP",
+          "instType": "SWAP",
+          "interestRate": "0.0001000000000000",
+          "maxFundingRate": "0.0075",
+          "method": "current_period",
+          "minFundingRate": "-0.0075",
+          "nextFundingRate": "",
+          "nextFundingTime": "1796947200000",
+          "premium": "-0.0005802641908728",
+          "prevFundingTime": "1796889600000",
+          "settFundingRate": "-0.0000003717639476",
+          "settState": "settled",
+          "ts": "1796898322688"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "funding-rate",
+        "instId": "BTC-USDT-SWAP"
+      },
+      "data": [
+        {
+          "formulaType": "withRate",
+          "fundingRate": "0.0000158014711070",
+          "fundingTime": "1796918400000",
+          "impactValue": "20000.0000000000000000",
+          "instId": "BTC-USDT-SWAP",
+          "instType": "SWAP",
+          "interestRate": "0.0001000000000000",
+          "maxFundingRate": "0.00375",
+          "method": "current_period",
+          "minFundingRate": "-0.00375",
+          "nextFundingRate": "",
+          "nextFundingTime": "1796947200000",
+          "premium": "-0.0004701644112706",
+          "prevFundingTime": "1796889600000",
+          "settFundingRate": "0.0000062766479486",
+          "settState": "settled",
+          "ts": "1796898379508"
+        }
+      ]
+    }
+  ],
+  "open-interest": [
+    {
+      "arg": {
+        "channel": "open-interest",
+        "instId": "BTC-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instId": "BTC-USDT-SWAP",
+          "instType": "SWAP",
+          "oi": "3088300.35000000935",
+          "oiCcy": "30883.0035000000935",
+          "oiUsd": "1477566419.454004473414",
+          "ts": "1796898372116"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "open-interest",
+        "instId": "ETH-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instId": "ETH-USDT-SWAP",
+          "instType": "SWAP",
+          "oi": "6878784.73000001606",
+          "oiCcy": "687878.473000001606",
+          "oiUsd": "1006641357.3882023502204",
+          "ts": "1796898378020"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "open-interest",
+        "instId": "PEPE-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instId": "PEPE-USDT-SWAP",
+          "instType": "SWAP",
+          "oi": "833590.00000000007",
+          "oiCcy": "8335900000000.0007",
+          "oiUsd": "30060922.58000000252434",
+          "ts": "1796898377189"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "open-interest",
+        "instId": "BTC-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instId": "BTC-USDT-SWAP",
+          "instType": "SWAP",
+          "oi": "3088137.33000000938",
+          "oiCcy": "30881.3733000000938",
+          "oiUsd": "1476966528.95643448618198",
+          "ts": "1796898378744"
+        }
+      ]
+    }
+  ],
+  "index-tickers": [
+    {
+      "arg": {
+        "channel": "index-tickers",
+        "instId": "BTC-USDT"
+      },
+      "data": [
+        {
+          "instId": "BTC-USDT",
+          "idxPx": "47853.7",
+          "open24h": "48706.5",
+          "high24h": "51073.1",
+          "low24h": "47509.3",
+          "sodUtc0": "50436.7",
+          "sodUtc8": "50579.8",
+          "ts": "1796898378107"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "index-tickers",
+        "instId": "PEPE-USDT"
+      },
+      "data": [
+        {
+          "instId": "PEPE-USDT",
+          "idxPx": "0.0000036068",
+          "open24h": "0.0000036798",
+          "high24h": "0.0000037462",
+          "low24h": "0.0000035366",
+          "sodUtc0": "0.0000036644",
+          "sodUtc8": "0.0000037168",
+          "ts": "1796898378102"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "index-tickers",
+        "instId": "ETH-USDT"
+      },
+      "data": [
+        {
+          "instId": "ETH-USDT",
+          "idxPx": "1464.46",
+          "open24h": "1449.79",
+          "high24h": "1540.86",
+          "low24h": "1439.99",
+          "sodUtc0": "1510.21",
+          "sodUtc8": "1527.03",
+          "ts": "1796898378105"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "index-tickers",
+        "instId": "ETH-USDT"
+      },
+      "data": [
+        {
+          "instId": "ETH-USDT",
+          "idxPx": "1464.52",
+          "open24h": "1449.79",
+          "high24h": "1540.86",
+          "low24h": "1439.99",
+          "sodUtc0": "1510.21",
+          "sodUtc8": "1527.03",
+          "ts": "1796898378357"
+        }
+      ]
+    }
+  ],
+  "trades": [
+    {
+      "arg": {
+        "channel": "trades",
+        "instId": "ETH-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instId": "ETH-USDT-SWAP",
+          "tradeId": "4706802530",
+          "px": "1463.81",
+          "sz": "0.01",
+          "side": "buy",
+          "ts": "1796898378315",
+          "count": "1",
+          "source": "0",
+          "seqId": 362646438591
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "trades",
+        "instId": "ETH-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instId": "ETH-USDT-SWAP",
+          "tradeId": "4706802531",
+          "px": "1463.81",
+          "sz": "0.01",
+          "side": "buy",
+          "ts": "1796898378317",
+          "count": "1",
+          "source": "0",
+          "seqId": 362646438688
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "trades",
+        "instId": "ETH-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instId": "ETH-USDT-SWAP",
+          "tradeId": "4706802532",
+          "px": "1463.81",
+          "sz": "0.01",
+          "side": "buy",
+          "ts": "1796898378317",
+          "count": "1",
+          "source": "0",
+          "seqId": 362646438709
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "trades",
+        "instId": "ETH-USDT-SWAP"
+      },
+      "data": [
+        {
+          "instId": "ETH-USDT-SWAP",
+          "tradeId": "4706802533",
+          "px": "1463.81",
+          "sz": "0.01",
+          "side": "buy",
+          "ts": "1796898378317",
+          "count": "1",
+          "source": "0",
+          "seqId": 362646438719
+        }
+      ]
+    }
+  ],
+  "liquidation-orders": [
+    {
+      "arg": {
+        "channel": "liquidation-orders",
+        "instType": "SWAP"
+      },
+      "data": [
+        {
+          "details": [
+            {
+              "bkLoss": "0",
+              "bkPx": "0.02944",
+              "ccy": "",
+              "posSide": "long",
+              "side": "sell",
+              "sz": "1122",
+              "ts": "1796841224596"
+            }
+          ],
+          "instFamily": "ZETA-USDT",
+          "instId": "ZETA-USDT-SWAP",
+          "instType": "SWAP",
+          "uly": "ZETA-USDT"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "liquidation-orders",
+        "instType": "SWAP"
+      },
+      "data": [
+        {
+          "details": [
+            {
+              "bkLoss": "0",
+              "bkPx": "48632",
+              "ccy": "",
+              "posSide": "long",
+              "side": "sell",
+              "sz": "2.13",
+              "ts": "1796812133873"
+            }
+          ],
+          "instFamily": "BTC-USDT",
+          "instId": "BTC-USDT-SWAP",
+          "instType": "SWAP",
+          "uly": "BTC-USDT"
+        }
+      ]
+    }
+  ],
+  "raw": [
+    {
+      "_raw": "pong"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { EXCHANGE_NAMES, type ExchangeId } from '@mip/core';
+import { EXCHANGE_NAMES, type ExchangeId, type ThresholdBasis } from '@mip/core';
 import type { FormatStatus } from './scanners/types.js';
 
 /** Escapes text for Telegram's HTML parse mode. */
@@ -79,3 +79,11 @@ export function footer(status: FormatStatus): string {
         : `🕒 ${utcTime(status.firstSeenAt)}`;
   return [...extra, head, '<i>Analytical signal, not a trading recommendation.</i>'].join('\n');
 }
+
+/** What an adaptive signal fired on (Phase 2.0), as shown in messages. */
+export const BASIS_TEXT: Record<ThresholdBasis, string> = {
+  absolute: 'fixed threshold',
+  zscore: 'z-score threshold',
+  both: 'z-score and fixed floor',
+  absolute_warming_up: 'fixed threshold (z-score still warming up)',
+};

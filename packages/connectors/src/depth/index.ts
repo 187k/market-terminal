@@ -33,7 +33,7 @@ const pair = (r: any): [unknown, unknown] => [r?.[0], r?.[1]];
 
 /**
  * Parses each exchange's REST order book (recorded 2026-11-17) into base-unit levels.
- * MEXC and Gate report sizes in contracts and are multiplied by the contract size.
+ * MEXC, Gate and OKX report sizes in contracts and are multiplied by the contract size.
  */
 export function parseOrderBook(
   exchange: ExchangeId,
@@ -97,6 +97,17 @@ export function parseOrderBook(
         asks: levels(body?.asks, contractSize, (r) => [r?.p, r?.s]),
         ts: body?.update_us ? Math.round(body.update_us / 1000) : receivedAt,
       };
+    case 'okx': {
+      // data[0].asks / bids: [price, size in contracts, deprecated, orders] (recorded 2026-12-10).
+      const d = body?.data?.[0];
+      return {
+        exchange,
+        symbol,
+        bids: levels(d?.bids, contractSize, pair),
+        asks: levels(d?.asks, contractSize, pair),
+        ts: num(d?.ts) ?? receivedAt,
+      };
+    }
   }
 }
 
@@ -137,6 +148,9 @@ const ENDPOINTS: Record<ExchangeId, Endpoint> = {
   },
   gate: {
     request: (s) => ({ path: '/api/v4/futures/usdt/order_book', query: { contract: s, limit: 50 } }),
+  },
+  okx: {
+    request: (s) => ({ path: '/api/v5/market/books', query: { instId: s, sz: 50 } }),
   },
 };
 

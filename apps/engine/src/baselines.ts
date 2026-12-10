@@ -18,7 +18,18 @@ const DAY = 86_400_000;
 const SETTLE_MS = 60_000;
 
 /** Stored per-minute values the baselines can use. */
-export type BucketField = 'openInterest' | 'mark' | 'bid' | 'ask' | 'bidSize' | 'askSize';
+export type BucketField =
+  | 'openInterest'
+  | 'mark'
+  | 'bid'
+  | 'ask'
+  | 'bidSize'
+  | 'askSize'
+  // Phase 3: complete 5-minute sums of the trade flow (prismaFlowBucketSource).
+  | 'flowVolume'
+  | 'flowTrades'
+  | 'flowHigh'
+  | 'flowLow';
 
 /** One instrument in one 5-minute bucket: the last non-null value of each field in it. */
 export interface BucketRow {
@@ -90,6 +101,11 @@ export class BaselineBook {
 
   get days(): number {
     return this.#days;
+  }
+
+  /** End (exclusive) of the newest bucket loaded: series() end at the bucket before it (0 = not loaded). */
+  get loadedTo(): number {
+    return this.#loadedTo;
   }
 
   /** How much history the book holds (0 before the first load). */
@@ -307,6 +323,10 @@ const COLUMNS: Record<BucketField, string> = {
   ask: '"ask"',
   bidSize: '"bidSize"',
   askSize: '"askSize"',
+  flowVolume: '"flowVolume"',
+  flowTrades: '"flowTrades"',
+  flowHigh: '"flowHigh"',
+  flowLow: '"flowLow"',
 };
 
 type RawBucket = { exchange: string; symbol: string; ts: Date } & Partial<Record<BucketField, number | null>>;
@@ -356,6 +376,62 @@ export function prismaBucketSource(prisma: PrismaClient): BucketSource {
         FROM "market_snapshots" WHERE "ts" >= ${fromD} AND "ts" < ${toD}
         GROUP BY 1, 2, 3 ORDER BY 3`);
       return rows.map((r) => toRow(r, fields));
+    },
+  };
+}
+
+/**
+ * Stage 7, Phase 3: 5-minute trade-flow buckets for the activity baselines. Only complete buckets
+ * (all five minutes recorded) are returned, so a partly recorded bucket never looks quiet: from
+ * `trade_flow_1m` for the days it still holds, from `market_bars` (flowMinutes = 5) for older days.
+ */
+export function prismaFlowBucketSource(prisma: PrismaClient): BucketSource {
+  let oldest: { at: number; day: number } | null = null;
+  const oldestFlowDay = async () => {
+    if (oldest && Date.now() - oldest.at < 10 * 60_000) return oldest.day;
+    const [r] = await prisma.$queryRaw<
+      { ts: Date | null }[]
+    >`SELECT min("openTime") AS ts FROM "trade_flow_1m"`;
+    oldest = { at: Date.now(), day: r?.ts ? dayStart(r.ts.getTime()) : Number.POSITIVE_INFINITY };
+    return oldest.day;
+  };
+  type Raw = {
+    exchange: string;
+    symbol: string;
+    ts: Date;
+    v: number;
+    t: number;
+    h: number | null;
+    l: number | null;
+  };
+  return {
+    async buckets(from, to, fields) {
+      const fromD = new Date(from);
+      const toD = new Date(to);
+      const rows =
+        dayStart(from) < (await oldestFlowDay())
+          ? await prisma.$queryRaw<Raw[]>`
+              SELECT "exchange", "symbol", "ts", "flowVolume" AS v, "flowTrades" AS t, "flowHigh" AS h, "flowLow" AS l
+              FROM "market_bars" WHERE "resolution" = 5 AND "flowMinutes" = 5 AND "ts" >= ${fromD} AND "ts" < ${toD}
+              ORDER BY "ts"`
+          : await prisma.$queryRaw<Raw[]>`
+              SELECT "exchange", "symbol",
+                date_bin('5 minutes'::interval, "openTime", TIMESTAMPTZ '2000-01-01 00:00:00+00') AS "ts",
+                sum("volume") AS v, sum("trades")::int AS t, max("high") AS h, min("low") AS l
+              FROM "trade_flow_1m" WHERE "openTime" >= ${fromD} AND "openTime" < ${toD}
+              GROUP BY 1, 2, 3 HAVING count(*) = 5 ORDER BY 3`;
+      const pick: Record<string, (r: Raw) => number | null> = {
+        flowVolume: (r) => (r.v === null ? null : Number(r.v)),
+        flowTrades: (r) => (r.t === null ? null : Number(r.t)),
+        flowHigh: (r) => r.h,
+        flowLow: (r) => r.l,
+      };
+      return rows.map((r) => ({
+        exchange: r.exchange,
+        symbol: r.symbol,
+        ts: r.ts.getTime(),
+        values: Object.fromEntries(fields.map((f) => [f, pick[f]?.(r) ?? null])),
+      }));
     },
   };
 }

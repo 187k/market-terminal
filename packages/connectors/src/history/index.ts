@@ -253,6 +253,17 @@ const FUNDING_ENDPOINTS: Readonly<Record<ExchangeId, PagedEndpoint<FundingSettle
         return settlement(t === undefined ? undefined : t * 1000, r?.r);
       }),
   },
+  okx: {
+    // `after` = records older than the time, `before` = newer; newest first, at most 100 (OKX docs).
+    order: 'desc',
+    limit: 100,
+    request: (symbol, w) => ({
+      path: '/api/v5/public/funding-rate-history',
+      query: { instId: symbol, after: w.end + 1, before: w.start - 1, limit: 100 },
+    }),
+    // realizedRate is the rate actually settled; fundingRate the period's rate (equal when settled).
+    parse: (b) => rows(b?.data).map((r) => settlement(r?.fundingTime, r?.realizedRate ?? r?.fundingRate)),
+  },
 };
 
 /** Valid rows of one page, oldest first, duplicates removed. */

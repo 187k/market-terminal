@@ -146,6 +146,42 @@ describe('outcome subjects', () => {
   });
 });
 
+describe('outcome subjects of the Phase 3 bots', () => {
+  it('continuation for cascades and activity, reversal for exhaustion, contrarian for a crowded side', () => {
+    const liq = (kind: string, side: string) => ({ kind, side, exchange: 'bybit', symbol: 'BTCUSDT' });
+    expect(subjectOf(signal({ scanner: 'liquidations', data: liq('cascade', 'long') }))).toMatchObject({
+      side: -1,
+    });
+    expect(subjectOf(signal({ scanner: 'liquidations', data: liq('exhausting', 'long') }))).toMatchObject({
+      side: 1,
+    });
+    expect(
+      subjectOf(
+        signal({ scanner: 'activity', data: { exchange: 'gate', symbol: 'X', priceChangePct: 0.4 } }),
+      ),
+    ).toMatchObject({ exchange: 'gate', side: 1 });
+    const crowd = (kind: string, side: string) => ({ kind, side, exchange: 'binance', symbol: 'BTCUSDT' });
+    expect(subjectOf(signal({ scanner: 'crowd', data: crowd('crowded', 'long') }))).toMatchObject({
+      side: -1,
+    });
+    expect(subjectOf(signal({ scanner: 'crowd', data: crowd('divergence', 'long') }))).toMatchObject({
+      side: 1,
+    });
+    expect(
+      subjectOf(
+        signal({
+          scanner: 'carry',
+          data: { long: { exchange: 'gate', symbol: 'A' }, short: { exchange: 'bybit', symbol: 'B' } },
+        }),
+      ),
+    ).toEqual({
+      kind: 'pair',
+      long: { exchange: 'gate', symbol: 'A' },
+      short: { exchange: 'bybit', symbol: 'B' },
+    });
+  });
+});
+
 describe('OutcomeTracker', () => {
   const q = (last: number, extra: Quote = {}) => ({
     'bybit:BTCUSDT': { last, mark: 100, nextFundingTime: T0 + 30 * MIN, ...extra },

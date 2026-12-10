@@ -66,6 +66,12 @@ export const DIRECTION_NOTES: Record<ScannerId, string> = {
     'Extremes: price moved in favour of the side that receives funding (short when funding is positive). Arbitrage: the long leg gained against the short leg.',
   spread: 'The long leg (cheaper venue) gained against the short leg (dearer venue), before fees.',
   twap: 'Last price moved in the direction of the executions (BUY up, SELL down).',
+  liquidations:
+    'Cascade: price continued against the liquidated side (longs liquidated → down). Exhausting: price reversed (longs liquidated → up).',
+  carry: 'The long leg gained against the short leg (price only; funding is not in the move).',
+  activity: 'Price continued in the direction it moved during the anomaly (continuation reading).',
+  crowd:
+    'Crowded side: price moved against the crowd (contrarian reading). Divergence: price moved the way the top traders lean.',
 };
 
 export const METRIC_LABELS: Record<ScannerId, string | null> = {
@@ -74,6 +80,10 @@ export const METRIC_LABELS: Record<ScannerId, string | null> = {
   funding: 'Funding per 24 h, % (arbitrage: short − long leg)',
   spread: 'Gross spread between the two venues, %',
   twap: null,
+  liquidations: 'OI change since opening, %',
+  carry: 'Funding per 24 h, short − long leg, %',
+  activity: 'OI change since opening, %',
+  crowd: 'Funding per 24 h, %',
 };
 
 /** The standard note on every closed paper trade; anything else makes the result preliminary. */

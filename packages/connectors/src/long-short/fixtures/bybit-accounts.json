@@ -1,0 +1,35 @@
+{
+  "retCode": 0,
+  "retMsg": "OK",
+  "result": {
+    "list": [
+      {
+        "symbol": "ETHUSDT",
+        "buyRatio": "0.735",
+        "sellRatio": "0.265",
+        "timestamp": "1796898600000"
+      },
+      {
+        "symbol": "ETHUSDT",
+        "buyRatio": "0.7338",
+        "sellRatio": "0.2662",
+        "timestamp": "1796898300000"
+      },
+      {
+        "symbol": "ETHUSDT",
+        "buyRatio": "0.7338",
+        "sellRatio": "0.2662",
+        "timestamp": "1796898000000"
+      },
+      {
+        "symbol": "ETHUSDT",
+        "buyRatio": "0.7342",
+        "sellRatio": "0.2658",
+        "timestamp": "1796897700000"
+      }
+    ],
+    "nextPageCursor": "lastid%3D0%26lasttime%3D1796897700"
+  },
+  "retExtInfo": {},
+  "time": 1796898873014
+}

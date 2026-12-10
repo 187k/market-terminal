@@ -125,6 +125,64 @@ Object.assign(EXCHANGES, {
     }),
   },
 
+  okx: {
+    symbols: ['BTC-USDT-SWAP', 'ETH-USDT-SWAP', 'PEPE-USDT-SWAP'],
+    rest: (s) => [
+      {
+        name: 'instruments',
+        url: 'https://www.okx.com/api/v5/public/instruments?instType=SWAP',
+        // The three symbols plus one USDC-margined and one pre-market / non-live contract, to test the filters.
+        trim: (j) => ({
+          ...j,
+          data: [
+            ...pick(j.data, 'instId', s),
+            ...j.data.filter((x) => x.settleCcy === 'USDC').slice(0, 1),
+            ...j.data.filter((x) => x.state !== 'live').slice(0, 1),
+          ],
+        }),
+      },
+      {
+        name: 'tickers',
+        url: 'https://www.okx.com/api/v5/market/tickers?instType=SWAP',
+        trim: (j) => ({ ...j, data: pick(j.data, 'instId', s) }),
+      },
+      {
+        name: 'mark-price',
+        url: 'https://www.okx.com/api/v5/public/mark-price?instType=SWAP',
+        trim: (j) => ({ ...j, data: pick(j.data, 'instId', s) }),
+      },
+      {
+        name: 'open-interest',
+        url: 'https://www.okx.com/api/v5/public/open-interest?instType=SWAP',
+        trim: (j) => ({ ...j, data: pick(j.data, 'instId', s) }),
+      },
+      {
+        name: 'index-tickers',
+        url: 'https://www.okx.com/api/v5/market/index-tickers?quoteCcy=USDT',
+        trim: (j) => ({ ...j, data: pick(j.data, 'instId', ['BTC-USDT', 'ETH-USDT', 'PEPE-USDT']) }),
+      },
+      { name: 'funding-rate', url: 'https://www.okx.com/api/v5/public/funding-rate?instId=ETH-USDT-SWAP' },
+    ],
+    ws: (s) => ({
+      url: 'wss://ws.okx.com:8443/ws/v5/public',
+      subscribe: [
+        JSON.stringify({
+          op: 'subscribe',
+          args: [
+            ...['tickers', 'mark-price', 'funding-rate', 'open-interest', 'trades'].flatMap((channel) =>
+              s.map((instId) => ({ channel, instId })),
+            ),
+            ...['BTC-USDT', 'ETH-USDT', 'PEPE-USDT'].map((instId) => ({ channel: 'index-tickers', instId })),
+            { channel: 'liquidation-orders', instType: 'SWAP' },
+          ],
+        }),
+      ],
+      ping: () => 'ping',
+      pingMs: 20_000,
+      keyOf: (m) => (m._raw ? 'raw' : m.event ? `event:${m.event}` : m.arg?.channel),
+    }),
+  },
+
   bitget: {
     symbols: ['BTCUSDT', 'ETHUSDT', 'PEPEUSDT'],
     rest: (s) => [

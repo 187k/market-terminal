@@ -1,13 +1,11 @@
-import { bestFundingPair, carryEntry, funding24h, fundingPersistence, intervalChange } from '@mip/analytics';
+import { funding24h, fundingPersistence, intervalChange } from '@mip/analytics';
 import {
-  DEFAULT_TAKER_FEES,
   type ExchangeId,
   type FundingData,
   type FundingLegData,
   type FundingSettlement as Settlement,
   type FundingSettings,
 } from '@mip/core';
-import { DEFAULT_FEES_ONLY, type FeeLookup } from '../fees.js';
 import type { SettlementBook } from '../settlements.js';
 import { duration, esc, exchangeName, footer, link, pct, price, rate, usd } from '../format.js';
 import type { HistoryPoint, SnapshotHistory } from '../history.js';
@@ -42,10 +40,9 @@ export function lastSettlement(points: readonly HistoryPoint[]): Settlement | nu
   return null;
 }
 
-/** Optional Phase 2C inputs: settled-rate history and account fee tiers. */
+/** Optional Phase 2C input: settled-rate history. */
 export interface FundingExtras {
   settlements?: Pick<SettlementBook, 'settled'> | null;
-  fees?: FeeLookup;
 }
 
 function legOf(
@@ -104,7 +101,6 @@ export function evaluateFunding(
 ): EvaluationResult {
   const candidates: Candidate[] = [];
   const warnings: string[] = [];
-  const fees = extras.fees ?? DEFAULT_FEES_ONLY;
   let evaluated = 0;
   for (const [assetId, rows] of view.byAsset) {
     const assetCode = rows[0]?.asset?.symbol ?? assetId;
@@ -177,66 +173,6 @@ export function evaluateFunding(
         });
       }
     }
-
-    if (s.signalArbitrage) {
-      const pair = bestFundingPair(legs.map((l) => ({ ...l, key: l.exchange })));
-      const arbStrength =
-        pair && s.minDifference24hPct > 0 ? (pair.difference24h * 100) / s.minDifference24hPct : 1;
-      if (pair && arbStrength >= s.resolveRatio) {
-        const longFee = fees.taker(pair.long.exchange, DEFAULT_TAKER_FEES[pair.long.exchange]);
-        const shortFee = fees.taker(pair.short.exchange, DEFAULT_TAKER_FEES[pair.short.exchange]);
-        const entry =
-          pair.long.ask != null && pair.short.bid != null
-            ? carryEntry({
-                longAsk: pair.long.ask,
-                shortBid: pair.short.bid,
-                longFee: longFee.rate,
-                shortFee: shortFee.rate,
-                difference24h: pair.difference24h,
-                holdingHours: s.holdingHours,
-              })
-            : null;
-        const preliminary: string[] = [];
-        if (!entry) preliminary.push('order book missing on a leg: entry spread and net not computed');
-        if (longFee.source === 'default' || shortFee.source === 'default')
-          preliminary.push('fees are default taker rates, not your account tier');
-        if (pair.long.quote !== pair.short.quote)
-          preliminary.push('USDT/USDC basis not included in the entry spread');
-        if (pair.long.intervalHours !== pair.short.intervalHours)
-          preliminary.push('legs settle on different schedules: the 24 h figure averages them');
-        candidates.push({
-          key: `arb:${assetId}:${pair.long.exchange}:${pair.short.exchange}`,
-          exchange: null,
-          symbol: null,
-          asset: assetCode,
-          direction: `LONG ${pair.long.exchange} / SHORT ${pair.short.exchange}`,
-          value: pair.difference24h * 100,
-          title: `${assetCode}: funding spread ${pct(pair.difference24h * 100, 3)}/24h (long ${exchangeName(pair.long.exchange)}, short ${exchangeName(pair.short.exchange)})${entry ? ` · net ${pct(entry.netPct)} over ${s.holdingHours} h` : ''}`,
-          data: {
-            kind: 'arbitrage',
-            asset: assetCode,
-            legs,
-            long: pair.long,
-            short: pair.short,
-            difference24h: pair.difference24h,
-            mixedQuotes: pair.long.quote !== pair.short.quote,
-            carry: entry
-              ? {
-                  ...entry,
-                  holdingHours: s.holdingHours,
-                  notionalUsd: s.notionalUsd,
-                  longFee: longFee.rate,
-                  shortFee: shortFee.rate,
-                  feeSource:
-                    longFee.source === 'account' && shortFee.source === 'account' ? 'account' : 'default',
-                }
-              : null,
-            preliminary,
-          } satisfies FundingData,
-          strength: arbStrength,
-        });
-      }
-    }
   }
   if (s.minPersistence > 0 && (!extras.settlements || extras.settlements.settled('', '') === null))
     warnings.push('settlement history is loading: the persistence filter holds extreme-funding signals back');
@@ -285,6 +221,7 @@ export function formatFunding(
       '<i>Exchanges usually shorten the interval when funding hits its cap.</i>',
     );
   } else if (d.long && d.short && d.difference24h !== undefined) {
+    // Arbitrage signals were moved to the Carry bot (Stage 7, Phase 3); this renders older ones.
     lines.push(
       `⚖️ <b>Funding spread</b> · ${esc(d.asset)} · <b>${pct(d.difference24h * 100, 3)}</b> per 24 h`,
       `Long ${esc(exchangeName(d.long.exchange))} (${pct(d.long.rate24h * 100, 3)}/24h) · short ${esc(exchangeName(d.short.exchange))} (${pct(d.short.rate24h * 100, 3)}/24h)`,

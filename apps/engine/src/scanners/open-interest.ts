@@ -25,7 +25,19 @@ import {
   type ThresholdBasis,
   type TradeEvent,
 } from '@mip/core';
-import { compact, duration, esc, exchangeName, footer, link, pct, price, rate, usd } from '../format.js';
+import {
+  BASIS_TEXT,
+  compact,
+  duration,
+  esc,
+  exchangeName,
+  footer,
+  link,
+  pct,
+  price,
+  rate,
+  usd,
+} from '../format.js';
 import type { HistoryPoint, SnapshotHistory } from '../history.js';
 import { val, type MarketView } from '../view.js';
 import {
@@ -468,13 +480,6 @@ export async function enrichOpenInterest(
 }
 
 // --- Message ------------------------------------------------------------------------------------
-
-const BASIS_TEXT: Record<ThresholdBasis, string> = {
-  absolute: 'fixed threshold',
-  zscore: 'z-score threshold',
-  both: 'z-score and fixed floor',
-  absolute_warming_up: 'fixed threshold (z-score still warming up)',
-};
 
 const signed = (v: number, digits: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(digits)}`;
 

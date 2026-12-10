@@ -11,6 +11,7 @@ import {
   HyperliquidConnector,
 } from './hyperliquid/index.js';
 import { MEXC_CAPABILITIES, MEXC_LIQUIDATIONS, MexcConnector } from './mexc/index.js';
+import { OKX_CAPABILITIES, OKX_LIQUIDATIONS, OkxConnector } from './okx/index.js';
 
 /** Concrete connectors. Adding an exchange = one folder + one entry in each map. */
 export const CONNECTOR_FACTORIES: Partial<Record<ExchangeId, ConnectorFactory>> = {
@@ -21,6 +22,7 @@ export const CONNECTOR_FACTORIES: Partial<Record<ExchangeId, ConnectorFactory>> 
   bitget: (ctx) => new BitgetConnector(ctx),
   bingx: (ctx) => new BingxConnector(ctx),
   gate: (ctx) => new GateConnector(ctx),
+  okx: (ctx) => new OkxConnector(ctx),
 };
 
 /** Which fields each exchange provides and how (static per connector). */
@@ -32,6 +34,7 @@ export const CONNECTOR_CAPABILITIES: Partial<Record<ExchangeId, ExchangeCapabili
   bitget: BITGET_CAPABILITIES,
   bingx: BINGX_CAPABILITIES,
   gate: GATE_CAPABILITIES,
+  okx: OKX_CAPABILITIES,
 };
 
 /** Whether and how each exchange publishes liquidations (shown on the Liquidations page). */
@@ -43,4 +46,5 @@ export const LIQUIDATION_FEEDS: Readonly<Record<ExchangeId, LiquidationFeedInfo>
   bitget: BITGET_LIQUIDATIONS,
   bingx: BINGX_LIQUIDATIONS,
   gate: GATE_LIQUIDATIONS,
+  okx: OKX_LIQUIDATIONS,
 };

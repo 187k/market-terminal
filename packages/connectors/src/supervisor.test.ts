@@ -132,6 +132,7 @@ describe('ConnectorSupervisor', () => {
       bitget: 'disabled',
       bingx: 'disabled',
       gate: 'not_implemented',
+      okx: 'disabled',
     });
   });
 

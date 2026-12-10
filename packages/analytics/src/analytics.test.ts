@@ -9,7 +9,7 @@ import {
   tradeNotionalFilter,
 } from './basic.js';
 import { fairPriceMetrics } from './fair-price.js';
-import { bestFundingPair, carryEntry, funding24h, fundingPersistence, intervalChange } from './funding.js';
+import { funding24h, fundingPersistence, intervalChange } from './funding.js';
 import { oiChange, oiScenario, sampleAt } from './open-interest.js';
 import { grossSpreadPct, profit, vwap } from './spread.js';
 
@@ -89,17 +89,6 @@ describe('funding', () => {
     expect(funding24h(0.0001, 4)).toBeCloseTo(0.0006, 15);
     expect(funding24h(0.0000125, 1)).toBeCloseTo(0.0003, 15);
     expect(funding24h(0.0001, 0)).toBeNull();
-  });
-  it('picks long on the lowest and short on the highest 24 h funding', () => {
-    const p = bestFundingPair([
-      { key: 'a', rate24h: 0.0003 },
-      { key: 'b', rate24h: -0.0009 },
-      { key: 'c', rate24h: 0.0012 },
-    ])!;
-    expect(p.long.key).toBe('b');
-    expect(p.short.key).toBe('c');
-    expect(p.difference24h).toBeCloseTo(0.0021, 15);
-    expect(bestFundingPair([{ key: 'a', rate24h: 1 }])).toBeNull();
   });
 });
 
@@ -196,26 +185,6 @@ describe('funding, Stage 7 2C', () => {
     expect(intervalChange(pts([...Array(40).fill(8), ...Array(5).fill(4)]), 30 * M, 10 * M)).toBeNull();
     expect(intervalChange(pts([...Array(10).fill(8), ...Array(15).fill(4)]), 30 * M, 10 * M)).toBeNull();
     expect(intervalChange(pts([8, null, 8, 8]), 0, 0)).toBeNull();
-  });
-
-  it('carry entry: entry spread, round-trip fees, break-even', () => {
-    const c = carryEntry({
-      longAsk: 100,
-      shortBid: 100.05,
-      longFee: 0.0005,
-      shortFee: 0.0005,
-      difference24h: 0.0024,
-      holdingHours: 24,
-    })!;
-    expect(c.entrySpreadPct).toBeCloseTo(0.05, 12);
-    expect(c.roundTripFeesPct).toBeCloseTo(0.2, 12);
-    expect(c.fundingPct).toBeCloseTo(0.24, 12);
-    expect(c.netPct).toBeCloseTo(0.09, 12);
-    expect(c.breakevenHours).toBeCloseTo(15, 9);
-    expect(
-      carryEntry({ longAsk: 100, shortBid: 99, longFee: 0, shortFee: 0, difference24h: 0, holdingHours: 8 })!
-        .breakevenHours,
-    ).toBeNull();
   });
 });
 

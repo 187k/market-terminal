@@ -1,5 +1,18 @@
-/** The five analytical modules. Each becomes one Telegram bot / topic and one dashboard window. */
-export const SCANNER_IDS = ['fair-price', 'open-interest', 'funding', 'spread', 'twap'] as const;
+/**
+ * The analytical modules. Each becomes one Telegram bot / topic and one dashboard window. The
+ * first five are the original scanners; Stage 7, Phase 3 added liquidations, carry, activity and crowd.
+ */
+export const SCANNER_IDS = [
+  'fair-price',
+  'open-interest',
+  'funding',
+  'spread',
+  'twap',
+  'liquidations',
+  'carry',
+  'activity',
+  'crowd',
+] as const;
 
 export type ScannerId = (typeof SCANNER_IDS)[number];
 
@@ -38,5 +51,25 @@ export const SCANNERS: readonly ScannerInfo[] = [
     id: 'twap',
     name: 'TWAP / DCA Detector',
     summary: 'Large orders executed as many small trades; heuristic with confidence.',
+  },
+  {
+    id: 'liquidations',
+    name: 'Liquidation Cascades',
+    summary: 'Unusual liquidations of one side across exchanges with OI falling, and when they stop.',
+  },
+  {
+    id: 'carry',
+    name: 'Carry (Funding + Basis)',
+    summary: 'Funding difference between two venues over the coming settlements, net of books and fees.',
+  },
+  {
+    id: 'activity',
+    name: 'Activity Anomalies',
+    summary: 'Volume, trades, range and OI far above the same time of day, on two or more exchanges.',
+  },
+  {
+    id: 'crowd',
+    name: 'Crowd Positioning',
+    summary: 'Long/short ratios far from normal with funding and OI the same way; top traders vs everyone.',
   },
 ];

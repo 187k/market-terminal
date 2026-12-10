@@ -10,6 +10,10 @@ import {
   type SpreadData,
   type SpreadLeg,
   type TwapData,
+  type ActivityData,
+  type CarryData,
+  type CrowdData,
+  type LiquidationsData,
 } from '@mip/core/types';
 import {
   formatCompact,
@@ -23,50 +27,8 @@ import {
 import { useNow } from '../hooks';
 import { directionTone, exName, headline, signTone } from '../signalView';
 
-const dash = '—';
-const n = (v: number | null | undefined, f: (x: number) => string): string =>
-  typeof v === 'number' && Number.isFinite(v) ? f(v) : dash;
-const usd = (v: number | null | undefined) => n(v, (x) => `$${formatCompact(x)}`);
-const pct = (v: number | null | undefined, d = 2) => (
-  <span className={signTone(v)}>{n(v, (x) => formatSignedPct(x, d))}</span>
-);
-
-function Facts({ items }: { items: [string, ReactNode, string?][] }) {
-  return (
-    <dl className="facts">
-      {items.map(([k, v, title]) => (
-        <div key={k} title={title}>
-          <dt>{k}</dt>
-          <dd>{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function Notes({ title, items, tone }: { title: string; items: string[] | undefined; tone?: string }) {
-  if (!items || items.length === 0) return null;
-  return (
-    <div className="notes">
-      <h3 className="small muted">{title}</h3>
-      <ul className={tone}>
-        {items.map((i) => (
-          <li key={i}>{i}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function Link({ url, children }: { url: string | null | undefined; children: ReactNode }) {
-  return url ? (
-    <a href={url} target="_blank" rel="noreferrer">
-      {children}
-    </a>
-  ) : (
-    <>{children}</>
-  );
-}
+import { dash, Facts, Link, n, Notes, pct, usd } from './DetailParts';
+import { ActivityDetails, CarryDetails, CrowdDetails, LiquidationsDetails } from './Phase3Details';
 
 function FairPrice({ d }: { d: Partial<FairPriceData> }) {
   const now = useNow();
@@ -824,6 +786,10 @@ export function SignalDetails({ signal }: { signal: SignalDto }) {
       {signal.scanner === 'funding' && <Funding d={d as Partial<FundingData>} />}
       {signal.scanner === 'spread' && <Spread d={d as Partial<SpreadData>} />}
       {signal.scanner === 'twap' && <Twap d={d as Partial<TwapData>} />}
+      {signal.scanner === 'liquidations' && <LiquidationsDetails d={d as Partial<LiquidationsData>} />}
+      {signal.scanner === 'carry' && <CarryDetails d={d as Partial<CarryData>} />}
+      {signal.scanner === 'activity' && <ActivityDetails d={d as Partial<ActivityData>} />}
+      {signal.scanner === 'crowd' && <CrowdDetails d={d as Partial<CrowdData>} />}
       <p className="small muted disclaimer">Analytical signal, not a trading recommendation.</p>
     </div>
   );

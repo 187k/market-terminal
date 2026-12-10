@@ -1,0 +1,30 @@
+[
+  {
+    "symbol": "ETHUSDT",
+    "longAccount": "0.6575",
+    "longShortRatio": "1.9198",
+    "shortAccount": "0.3425",
+    "timestamp": 1796897700000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "longAccount": "0.6576",
+    "longShortRatio": "1.9206",
+    "shortAccount": "0.3424",
+    "timestamp": 1796898000000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "longAccount": "0.6579",
+    "longShortRatio": "1.9228",
+    "shortAccount": "0.3421",
+    "timestamp": 1796898300000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "longAccount": "0.6578",
+    "longShortRatio": "1.9220",
+    "shortAccount": "0.3422",
+    "timestamp": 1796898600000
+  }
+]

@@ -49,6 +49,14 @@ import { PrismaOutcomeStore, PrismaPaperStore, prismaFundingHistory } from './ou
 import { readView } from './view.js';
 import { BaselineBook, prismaBucketSource, prismaVolatilitySource, VolatilityBook } from './baselines.js';
 import { prismaOiContext } from './oi-context.js';
+import { FlowBook, prismaFlowSource } from './flow-book.js';
+import { LiquidationBook, prismaLiquidationSource } from './liquidation-book.js';
+import { LongShortBook, prismaLongShortSource } from './long-short-book.js';
+import { prismaFlowBucketSource } from './baselines.js';
+import { createLiquidationsScanner } from './scanners/liquidations.js';
+import { createCarryScanner } from './scanners/carry.js';
+import { createActivityScanner } from './scanners/activity.js';
+import { createCrowdScanner } from './scanners/crowd.js';
 
 const TICK_MS = 1_000;
 const COUNTS_EVERY_MS = 60_000;
@@ -65,6 +73,12 @@ const SETTLEMENTS_EVERY_MS = 5 * 60_000;
 const VOLATILITY_EVERY_MS = 3_600_000;
 /** The trade buffer replays (and keeps at most) this much; the TWAP scanner may keep less. */
 const TRADE_BUFFER_MS = 60 * 60_000;
+/** Stage 7, Phase 3 data: trade flow minutes, liquidations, long/short ratios. */
+const FLOW_KEEP_MS = 4.5 * 3_600_000;
+const FLOW_EVERY_MS = 15_000;
+const LIQUIDATIONS_EVERY_MS = 5_000;
+const LIQ_BASELINE_EVERY_MS = 15 * 60_000;
+const LONG_SHORT_EVERY_MS = 5 * 60_000;
 
 /** Analytics engine: scanners → signals → Telegram, PostgreSQL and Redis. */
 async function main(): Promise<void> {
@@ -136,10 +150,24 @@ async function main(): Promise<void> {
     LIQUIDATION_FEEDS,
     (exchange, symbol) => tradeThreshold(tradeFilter, exchange, symbol, env.TRADES_MIN_NOTIONAL_USD),
   );
+  // Stage 7, Phase 3: per-minute trade flow (CVD, activity), reported liquidations, long/short ratios.
+  const flowBook = new FlowBook(prismaFlowSource(prisma), FLOW_KEEP_MS);
+  const flowDays = () => Number(settings.get('activity').settings.baselineDays ?? 14) + 1;
+  const flowBaselines = new BaselineBook(
+    prismaFlowBucketSource(prisma),
+    ['flowVolume', 'flowTrades', 'flowHigh', 'flowLow'],
+    flowDays(),
+    logger,
+  );
+  let flowBaselinesReady = false;
+  const liqBook = new LiquidationBook(prismaLiquidationSource(prisma));
+  const liqDays = () => Number(settings.get('liquidations').settings.baselineDays ?? 7);
+  const longShort = new LongShortBook(prismaLongShortSource(prisma));
+  const longShortDays = () => Number(settings.get('crowd').settings.baselineDays ?? 7);
   const scanners = [
     createFairPriceScanner(fairDeps),
     createOpenInterestScanner(oiDeps, oiContext),
-    createFundingScanner(history, { settlements: settlementBook, fees }),
+    createFundingScanner(history, { settlements: settlementBook }),
     createSpreadScanner(depth, {
       baselines: () => (fairDeps.baselines ? quoteBaselines : null),
       quoteRate: () => quoteRate,
@@ -147,6 +175,20 @@ async function main(): Promise<void> {
       fees,
     }),
     createTwapScanner(tradeBuffer, twapWatcher, twapFills),
+    createLiquidationsScanner(() => ({
+      book: liqBook,
+      history,
+      flow: flowBook.loaded ? flowBook : null,
+      feeds: LIQUIDATION_FEEDS,
+    })),
+    createCarryScanner({ depth, settlements: () => settlementBook, fees, quoteRate: () => quoteRate }),
+    createActivityScanner(() => ({
+      flow: flowBook,
+      flowBaselines: flowBaselinesReady ? flowBaselines : null,
+      oiBaselines: oiDeps.baselines ? baselines : null,
+      history,
+    })),
+    createCrowdScanner({ book: longShort, history }),
   ];
   // Outcome tracking and Spread paper trades (Stage 7, Phase 1B) start when a signal opens.
   const outcomes = new OutcomeTracker(new PrismaOutcomeStore(prisma), logger);
@@ -322,11 +364,55 @@ async function main(): Promise<void> {
       logger.warn({ err: (err as Error).message }, 'volatility refresh failed');
     }
   };
+  let flowBaselineFailing = false;
+  const refreshFlowBaselines = async () => {
+    try {
+      await flowBaselines.setDays(flowDays(), Date.now());
+      await flowBaselines.refresh(Date.now());
+      if (!flowBaselinesReady) {
+        flowBaselinesReady = true;
+        logger.info(
+          { days: flowBaselines.days, coverageH: Math.round(flowBaselines.coverageMs() / 3_600_000) },
+          'trade-flow baselines ready',
+        );
+      }
+      flowBaselineFailing = false;
+    } catch (err) {
+      if (!flowBaselineFailing)
+        logger.warn({ err: (err as Error).message }, 'trade-flow baseline refresh failed');
+      flowBaselineFailing = true;
+    }
+  };
   // One book after the other, so the start-up loads do not compete for the database.
   const refreshAllBaselines = async () => {
     await refreshBaselines();
     await refreshQuoteBaselines();
+    await refreshFlowBaselines();
   };
+  // Each Phase 3 source logs once per outage and keeps the last data meanwhile.
+  const failing = new Set<string>();
+  const guarded = (name: string, task: () => Promise<unknown>) => async () => {
+    try {
+      await task();
+      if (failing.delete(name)) logger.info({ source: name }, 'refresh works again');
+    } catch (err) {
+      if (!failing.has(name)) logger.warn({ source: name, err: (err as Error).message }, 'refresh failed');
+      failing.add(name);
+    }
+  };
+  const refreshFlow = guarded('trade flow', () => flowBook.refresh(Date.now()));
+  const refreshLiquidations = guarded('liquidations', () => liqBook.refresh(Date.now()));
+  const refreshLiqBaselines = guarded('liquidation baselines', () =>
+    liqBook.refreshBaselines(Date.now(), liqDays()),
+  );
+  const refreshLongShort = guarded('long/short ratios', () => longShort.refresh(Date.now(), longShortDays()));
+  void refreshFlow();
+  void refreshLiquidations().then(() => refreshLiqBaselines());
+  void refreshLongShort();
+  const flowTimer = setInterval(() => void refreshFlow(), FLOW_EVERY_MS);
+  const liqTimer = setInterval(() => void refreshLiquidations(), LIQUIDATIONS_EVERY_MS);
+  const liqBaselineTimer = setInterval(() => void refreshLiqBaselines(), LIQ_BASELINE_EVERY_MS);
+  const longShortTimer = setInterval(() => void refreshLongShort(), LONG_SHORT_EVERY_MS);
   void refreshAllBaselines();
   void refreshVolatility();
   void refreshQuoteRate();
@@ -390,6 +476,10 @@ async function main(): Promise<void> {
     twapFills.stop();
     clearInterval(settlementTimer);
     clearInterval(volatilityTimer);
+    clearInterval(flowTimer);
+    clearInterval(liqTimer);
+    clearInterval(liqBaselineTimer);
+    clearInterval(longShortTimer);
     tradeFeed.stop();
     await twapWatcher.stop();
     await engine.settle();

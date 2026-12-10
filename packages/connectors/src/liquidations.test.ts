@@ -89,8 +89,9 @@ describe('liquidation parsing (recorded payloads)', () => {
 
   it('describes every exchange, with no feed where none is published', () => {
     expect(Object.keys(LIQUIDATION_FEEDS).sort()).toEqual(
-      ['binance', 'bingx', 'bitget', 'bybit', 'gate', 'hyperliquid', 'mexc'].sort(),
+      ['binance', 'bingx', 'bitget', 'bybit', 'gate', 'hyperliquid', 'mexc', 'okx'].sort(),
     );
+    expect(LIQUIDATION_FEEDS.okx.coverage).toBe('sampled');
     expect(LIQUIDATION_FEEDS.bybit.coverage).toBe('all');
     expect(LIQUIDATION_FEEDS.gate.coverage).toBe('all');
     expect(LIQUIDATION_FEEDS.binance.coverage).toBe('sampled');
