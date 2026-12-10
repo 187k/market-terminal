@@ -25,6 +25,9 @@ export const TELEGRAM_ENV_PREFIX: Record<ScannerId, string> = {
   carry: 'CARRY',
   activity: 'ACTIVITY',
   crowd: 'CROWD',
+  listings: 'LISTINGS',
+  whales: 'WHALES',
+  'lead-lag': 'LEAD_LAG',
 };
 
 export function telegramConfigFromEnv(env: EngineEnv): TelegramConfig {

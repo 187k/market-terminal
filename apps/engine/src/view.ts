@@ -15,6 +15,9 @@ import {
   type MarketField,
   type UniverseAsset,
   type UniverseInfo,
+  type UniverseTier,
+  tierOf,
+  UNIVERSE_TIERS,
 } from '@mip/core';
 
 /** One instrument as the scanners see it. */
@@ -71,6 +74,18 @@ export function buildView(
     }
   }
   return { ts: now, rows, byAsset, universe, staleExchanges };
+}
+
+/**
+ * The view restricted to universe tiers (a scanner's `tiers` setting, Stage 7 Phase 4.1). Rows not
+ * mapped to an asset count as tier 1. The full view is returned as is when every tier is wanted.
+ */
+export function viewForTiers(view: MarketView, tiers: readonly UniverseTier[]): MarketView {
+  if (UNIVERSE_TIERS.every((t) => tiers.includes(t))) return view;
+  const keep = (r: ViewRow) => tiers.includes(tierOf(r.asset));
+  const byAsset = new Map<string, ViewRow[]>();
+  for (const [id, rows] of view.byAsset) if (rows[0] && keep(rows[0])) byAsset.set(id, rows);
+  return { ...view, rows: view.rows.filter(keep), byAsset };
 }
 
 export async function readView(redis: Redis, now = Date.now()): Promise<MarketView> {

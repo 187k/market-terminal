@@ -11,6 +11,7 @@ import {
 import type { AssetSource } from './assets.js';
 import { LoginThrottle, SESSION_COOKIE } from './auth.js';
 import { buildServer } from './server.js';
+import { leadLagResponse } from './lead-lag.js';
 import type { LiquidationSource } from './liquidations.js';
 import type { MarketSource } from './markets.js';
 import type { OverviewSource } from './overview.js';
@@ -112,6 +113,24 @@ beforeEach(async () => {
     overview,
     liquidations,
     performance: { performance: async (q) => ({ query: q }) as never },
+    leadLag: {
+      stats: async (hours) =>
+        leadLagResponse(
+          [
+            {
+              assetId: 'btc',
+              asset: 'BTC',
+              leader: 'binance',
+              venues: [
+                { exchange: 'binance', delayMs: 0 },
+                { exchange: 'gate', delayMs: 400 },
+              ],
+            },
+          ],
+          hours,
+          1,
+        ),
+    },
   });
 });
 
@@ -154,6 +173,17 @@ describe('API', () => {
     expect(overview.json()).toEqual({ source: 'coingecko', coins: [], notes: ['stub'] });
     const perps = await app.inject({ method: 'GET', url: '/api/overview/perps', headers: { cookie } });
     expect(perps.json()).toEqual({ assets: [], staleExchanges: ['gate'] });
+  });
+
+  it('serves lead-lag statistics with a clamped period (Stage 7, Phase 4.4)', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/lead-lag' })).statusCode).toBe(401);
+    const cookie = sessionCookie(await login());
+    const get = (url: string) => app.inject({ method: 'GET', url, headers: { cookie } });
+    const res = (await get('/api/lead-lag')).json();
+    expect(res).toMatchObject({ hours: 24, moves: 1, assets: [{ asset: 'BTC', moves: 1 }] });
+    expect(res.assets[0].venues[0]).toMatchObject({ exchange: 'binance', led: 1 });
+    expect((await get('/api/lead-lag?hours=99999')).json().hours).toBe(720);
+    expect((await get('/api/lead-lag?hours=abc')).statusCode).toBe(400);
   });
 
   it('serves liquidations to a logged-in user only, with validated queries', async () => {

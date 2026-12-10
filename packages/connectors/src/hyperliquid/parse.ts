@@ -122,3 +122,61 @@ export function parseTrades(items: unknown): TradeEvent[] {
 
 /** TWAP slice fills carry a zero transaction hash (Hyperliquid docs, userTwapSliceFills). */
 export const isZeroHash = (hash: string | undefined): boolean => !!hash && /^0x0+$/.test(hash);
+
+/** One open position of a wallet, from `clearinghouseState` (Stage 7, Phase 4.3). */
+export interface HlPosition {
+  /** Hyperliquid coin name, e.g. "BTC", "kPEPE" (the instrument symbol). */
+  coin: string;
+  /** Signed size in base units: positive = long. */
+  szi: number;
+  /** Notional at the time of the response, USD (USDC). */
+  positionValue: number;
+  entryPx: number | null;
+  liquidationPx: number | null;
+  leverage: number | null;
+  leverageType: string | null;
+  unrealizedPnl: number | null;
+}
+
+export interface HlAccountState {
+  /** Response time (exchange clock). */
+  time: number | null;
+  accountValue: number | null;
+  positions: HlPosition[];
+}
+
+const numOrNull = (v: unknown): number | null => {
+  const n = typeof v === 'string' || typeof v === 'number' ? Number(v) : Number.NaN;
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * POST /info `{ type: 'clearinghouseState', user }` [D]: a wallet's perpetual positions. A position
+ * with zero size or without a coin is skipped; `liquidationPx` is null when the exchange sends none
+ * (a position that cannot be liquidated at any price). Null for a body that is not an account state.
+ */
+export function parseClearinghouseState(body: unknown): HlAccountState | null {
+  if (!body || typeof body !== 'object') return null;
+  const b = body as { assetPositions?: unknown; marginSummary?: { accountValue?: unknown }; time?: unknown };
+  if (!Array.isArray(b.assetPositions)) return null;
+  const positions: HlPosition[] = [];
+  for (const ap of b.assetPositions as { position?: Record<string, unknown> }[]) {
+    const p = ap?.position;
+    if (!p || typeof p.coin !== 'string') continue;
+    const szi = numOrNull(p.szi);
+    const value = numOrNull(p.positionValue);
+    if (szi === null || szi === 0 || value === null) continue;
+    const lev = p.leverage as { type?: unknown; value?: unknown } | undefined;
+    positions.push({
+      coin: p.coin,
+      szi,
+      positionValue: Math.abs(value),
+      entryPx: numOrNull(p.entryPx),
+      liquidationPx: numOrNull(p.liquidationPx),
+      leverage: numOrNull(lev?.value),
+      leverageType: typeof lev?.type === 'string' ? lev.type : null,
+      unrealizedPnl: numOrNull(p.unrealizedPnl),
+    });
+  }
+  return { time: numOrNull(b.time), accountValue: numOrNull(b.marginSummary?.accountValue), positions };
+}

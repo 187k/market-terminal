@@ -8,7 +8,7 @@ The project is the "Crypto Market Intelligence Platform" from `prompt.md`:
 
 - It collects real-time market data for USDT/USDC perpetuals from eight exchanges: Bybit, Binance, MEXC, Hyperliquid, Bitget, BingX, Gate and OKX (OKX since Stage 7, Phase 3).
 - It normalises that data into one model.
-- Nine scanners look for market situations (five original ones, four added in Stage 7, Phase 3).
+- Twelve scanners look for market situations (five original ones, four added in Stage 7, Phase 3, three in Phase 4).
 - Each scanner posts to its own Telegram bot.
 - Everything is shown in a dark web dashboard.
 
@@ -310,6 +310,13 @@ tools/verify-live.ts, tools/soak.ts   read-only live verification and soak monit
   - **Long/short ratios** (`long_short_ratios`) from Binance, Bybit, Gate and OKX every 5 minutes. Bitget left out: its docs could not be read, so its endpoints' meaning is unverified.
   - **New bots**: `liquidations` (cascade + exhausting), `carry` (funding over 1/3/9 settlements of the slower leg, persistence-weighted, VWAP round trip, four fees), `activity` (same time of day, 2+ exchanges; silent for its first 3 days of flow history), `crowd` (crowded side, top traders vs everyone). Telegram for these four needs new tokens and topics (`TELEGRAM_LIQUIDATIONS_*`, `_CARRY_*`, `_ACTIVITY_*`, `_CROWD_*`); until then they are dashboard only.
   - The Funding bot's arbitrage block was removed (Carry replaces it); its four settings are dropped on load.
+  - Phase 3 was committed by the owner (`8f441df`, built on another device).
+- Phase 4 (2026-12-11, uncommitted, **not deployed or verified live**; details in [docs/stage-7-improvements.md](docs/stage-7-improvements.md#phase-4--expansion)):
+  - Phase 3 review fixes: `scopeGroup` keeps cascade / exhausting and long / short findings of the cross-exchange bots as separate signals (they had merged into one `asset:X:pair` signal); Activity needs a trade-flow metric (`requireFlowMetric`); Liquidations wording and `priceBefore`.
+  - **Tier 2**: 100 more coins by summed perp turnover on ≥ 2 exchanges, price-checked against the cross-exchange median; common setting `tiers`; long/short and the home overview stay tier 1.
+  - **New bots**: `listings` (collector diffs instrument lists into `instrument_listings`; new listings join tier 2 at once; delistings of monitored instruments), `whales` (Hyperliquid wallets from large trades and TWAP slices, `clearinghouseState` one wallet every 1.5 s, first poll = baseline), `lead-lag` (collector times every book update by exchange event time, stores moves in `lead_lag_moves`; signal = a venue that has not followed the leader; statistics tab and `GET /api/lead-lag`; Spread names a leg that usually trails).
+  - 4.5 combined signals not built (owner). OKX `instruments` push not built (needs a recorded payload).
+  - Migration `20261212090000_phase4` is **not applied** yet.
 - Bitget `holdingAmount` counts both sides (live evidence) and is now halved; stored Bitget snapshots were halved by a migration. BingX OI is USDT notional (confirmed), sides unknown: left out of cross-exchange OI sums.
 
 ## 9. Known bugs, issues and limitations
@@ -377,7 +384,7 @@ General dev-machine quirks (WARP, Binance 418, sleep, clock offset) are in CLAUD
 
 ## 10. Pending user actions and requests
 
-0. **Stage 7, Phase 3 (2026-12-10):** create four Telegram bots (or topics) for Liquidation Cascades, Carry, Activity and Crowd and put their tokens and topic ids in `.env` (`TELEGRAM_LIQUIDATIONS_*`, `TELEGRAM_CARRY_*`, `TELEGRAM_ACTIVITY_*`, `TELEGRAM_CROWD_*`), then recreate the engine. Check the four new windows, their detail views and settings in the dashboard (logged in). Phase 3 is uncommitted on `stage-7/main`.
+0. **Stage 7, Phase 3 and 4:** create Telegram bots (or topics) for Liquidation Cascades, Carry, Activity and Crowd (Phase 3) and New Listings, Hyperliquid Whales and Lead-Lag (Phase 4), put their tokens and topic ids in `.env` (`TELEGRAM_LIQUIDATIONS_*`, `_CARRY_*`, `_ACTIVITY_*`, `_CROWD_*`, `_LISTINGS_*`, `_WHALES_*`, `_LEAD_LAG_*`), then recreate the engine. Check the new windows, detail views and settings in the dashboard (logged in). Phase 4 is uncommitted on `stage-7/main`; deploy it on whichever machine runs the live system (only one, so Telegram is not sent twice): `npm run db:deploy`, then rebuild collector, engine, api and web.
 1. **Server:** the user's target is a home Proxmox server. Follow docs/deployment-proxmox.md (VM, Docker, git, `.env`, SSH tunnel / LAN / Tailscale / public HTTPS); stop the PC stack first so Telegram messages are not sent twice. Then run `npm run verify` and the 24 h soak there.
 2. **Commit:** the user committed the terminal and the home page themselves; the Liquidations page is uncommitted. If asked to commit, create a feature branch first (Claude works on a branch when on `main`).
 3. Optional: read-only exchange keys (Binance max leverage; account fee tiers would make spreads non-preliminary); a CoinGecko key (faster universe builds).
@@ -402,7 +409,7 @@ General dev-machine quirks (WARP, Binance 418, sleep, clock offset) are in CLAUD
 
 ## 12. Next steps (suggested order)
 
-0. Stage 7: let outcome data collect for two weeks (Phase 2 gate), then calibrate thresholds per bot from the Performance tab; Bot 8 (activity) needs 3 days of trade-flow history and Bot 12 (crowd) 72 h of ratio history before their z-scores work. Phase 4 (two-tier universe, new listings, Hyperliquid whales, lead-lag, combined signals) comes after that.
+0. Stage 7: deploy Phase 4 and check it live (the checklist in [docs/stage-7-improvements.md](docs/stage-7-improvements.md#phase-4-deployment-status)): universe size and connection counts with tier 2, the listings seed (no announcements), whale polling without Hyperliquid 429s, lead-lag moves and statistics, and Telegram volume inside the daily budget (the Phase 4 accept). Then let outcome data collect for two weeks and calibrate thresholds per bot from the Performance tab.
 1. Open the Liquidations page on `localhost:8080` (logged in) and check it; ask whether to commit it (on a feature branch; `main` is the default branch). After 24 h of recording, check that the Recorded column reads near 100 % and the 24 h totals look plausible against another source.
 2. Deploy on the home Proxmox server (docs/deployment-proxmox.md), then `npm run verify` and a 24 h soak there; record the results in docs/stage-6-testing.md.
 3. Confirm the fair-price Telegram topic once that scanner opens a signal.

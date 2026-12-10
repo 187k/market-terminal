@@ -76,6 +76,11 @@ input[type='number'] {
 .info {
   color: var(--info);
 }
+/* Universe tier 2 marker in the market table (Stage 7, Phase 4.1). */
+.tier2 {
+  color: var(--info);
+  font-size: 10px;
+}
 .small {
   font-size: 12px;
 }

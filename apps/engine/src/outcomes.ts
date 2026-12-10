@@ -18,6 +18,9 @@ import {
   type CarryData,
   type ActivityData,
   type CrowdData,
+  type LeadLagData,
+  type ListingsData,
+  type WhalesData,
 } from '@mip/core';
 import { val, type MarketView, type ViewRow } from './view.js';
 
@@ -198,6 +201,31 @@ export function subjectOf(s: SignalDto): OutcomeSubject | null {
         symbol: c.symbol,
         side: c.kind === 'crowded' ? (-lean as 1 | -1) : lean,
       };
+    }
+    case 'listings': {
+      // No direction: the new instrument's price path is recorded without a hit / miss.
+      const l = d as Partial<ListingsData>;
+      if (l.kind !== 'listing' || typeof l.exchange !== 'string' || typeof l.symbol !== 'string') return null;
+      return { kind: 'price', exchange: l.exchange, symbol: l.symbol, side: null };
+    }
+    case 'whales': {
+      // Open / increase: with the position. Near liquidation: further against it. Reductions: none.
+      const w = d as Partial<WhalesData>;
+      if (typeof w.exchange !== 'string' || typeof w.symbol !== 'string' || !w.side) return null;
+      const pos = w.side === 'long' ? 1 : -1;
+      const side =
+        w.kind === 'open' || w.kind === 'increase'
+          ? pos
+          : w.kind === 'near_liquidation'
+            ? (-pos as 1 | -1)
+            : null;
+      return { kind: 'price', exchange: w.exchange, symbol: w.symbol, side };
+    }
+    case 'lead-lag': {
+      // The lagging venue catches up with the leader's move.
+      const x = d as Partial<LeadLagData>;
+      if (typeof x.exchange !== 'string' || typeof x.symbol !== 'string' || !x.move) return null;
+      return { kind: 'price', exchange: x.exchange, symbol: x.symbol, side: x.move === 'up' ? 1 : -1 };
     }
     case 'spread': {
       const sp = d as Partial<SpreadData>;

@@ -6,6 +6,7 @@ import {
   readRestPauses,
   startHeartbeat,
   writeExchangeHealth,
+  writeLeadLagMoves,
   writeInstruments,
   writeMarketOverview,
   writeMarketSnapshots,
@@ -34,12 +35,14 @@ import {
   handleShutdown,
   loadDotEnv,
   parseEnv,
+  tierOf,
   type CollectorEnv,
   type ExchangeId,
   type InstrumentInfo,
   type LiquidationEvent,
   type MarketsBootstrap,
   type TradeEvent,
+  type UniverseAsset,
   type UniverseInfo,
 } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
@@ -52,6 +55,8 @@ import { RequestPacer, instrumentKey } from './history/pacer.js';
 import { PartitionMaintenance } from './history/partitions.js';
 import { HistoryRollup, prismaRollupStore } from './history/rollup.js';
 import { instrumentRefs, LiquidationRecorder } from './liquidations.js';
+import { ListingTracker, prismaListingStore } from './listings.js';
+import { LeadLagDetector, prismaLeadLagStore } from './lead-lag.js';
 import { MarketState } from './market-state.js';
 import { MarketOverviewPoller } from './overview.js';
 import { FeeTierPoller, QuoteRatePoller } from './rates.js';
@@ -231,7 +236,13 @@ async function main(): Promise<void> {
     const trackedList = Object.values(tracked).flat();
     void oiBackfill?.run(trackedList);
     fundingSync?.setInstruments(trackedList);
-    longShort?.setInstruments(trackedList);
+    // Long/short ratios: tier 1 unless LONG_SHORT_TIER2 (request budget, see config).
+    const tier1 = new Set(
+      universe.assets
+        .filter((a) => env.LONG_SHORT_TIER2 || tierOf(a) === '1')
+        .flatMap((a) => a.instruments.map((i) => `${i.exchange}:${i.symbol}`)),
+    );
+    longShort?.setInstruments(trackedList.filter((i) => tier1.has(`${i.exchange}:${i.symbol}`)));
     candleSync?.setInstruments(trackedList);
     await writeUniverse(redis, universe);
     await writeInstruments(redis, {
@@ -240,6 +251,24 @@ async function main(): Promise<void> {
       capabilities: Object.fromEntries(startable.map((ex) => [ex, CONNECTOR_CAPABILITIES[ex]!])),
     });
   };
+
+  // Stage 7, Phase 4.4: fast moves and which exchange moved first, from every book update.
+  const leadLagStore = prismaLeadLagStore(prisma);
+  const leadLag = env.LEAD_LAG_ENABLED
+    ? new LeadLagDetector({
+        minMovePct: env.LEAD_LAG_MIN_MOVE_PCT,
+        windowMs: env.LEAD_LAG_WINDOW_SEC * 1_000,
+        store: leadLagStore,
+        logger,
+        latencyOf: (ex) => state.dataHealth(ex)?.latencyMs ?? null,
+      })
+    : null;
+  const purgeLeadLag = () =>
+    void leadLagStore
+      .purge(Date.now() - env.LEAD_LAG_RETENTION_DAYS * 86_400_000)
+      .catch((err: Error) => logger.warn({ err: err.message }, 'purging old lead-lag moves failed'));
+  const leadLagPurgeTimer = leadLag ? setInterval(purgeLeadLag, HOUR_MS) : null;
+  if (leadLag) purgeLeadLag();
 
   const universe = new UniverseService({
     logger,
@@ -250,6 +279,9 @@ async function main(): Promise<void> {
       ranking: env.UNIVERSE_RANKING,
       refreshHours: env.UNIVERSE_REFRESH_HOURS,
       maxDeviation: env.UNIVERSE_MAX_PRICE_DEVIATION,
+      tier2Size: env.UNIVERSE_TIER2_SIZE,
+      tier2MinExchanges: env.UNIVERSE_TIER2_MIN_EXCHANGES,
+      listingDays: env.LISTINGS_ENABLED ? env.UNIVERSE_LISTING_DAYS : 0,
     },
     expected: startable,
     onChange: (u, instruments) => {
@@ -257,6 +289,7 @@ async function main(): Promise<void> {
         logger.warn({ err: err.message }, 'publishing universe failed'),
       );
       overview.setUniverse(u);
+      leadLag?.setUniverse(u);
       // Started from an outdated stored ranking: refresh from CoinGecko in the background.
       if (universe.needsRefresh && !refreshScheduled) {
         refreshScheduled = true;
@@ -271,6 +304,59 @@ async function main(): Promise<void> {
     },
   });
   let refreshScheduled = false;
+
+  // Stage 7, Phase 4.2: new listings and delistings; new listings join the universe at once.
+  const listingStore = prismaListingStore(prisma);
+  const listings = env.LISTINGS_ENABLED
+    ? new ListingTracker({
+        store: listingStore,
+        logger,
+        isTracked: (exchange, symbol) => state.tracked(exchange).includes(symbol),
+        onListed: (exchange, list, boot) =>
+          void universe
+            .addListings(exchange, list, boot, (asset) => livePrice(asset))
+            .then((changed) => {
+              const u = universe.current;
+              if (!u) return;
+              for (const ex of changed) {
+                const symbols = symbolsFor(u, ex);
+                state.setTracked(ex, symbols);
+                supervisor.setTracked(ex, symbols);
+              }
+            })
+            .catch((err: Error) =>
+              logger.warn({ err: err.message }, 'adding new listings to the universe failed'),
+            ),
+      })
+    : null;
+  const purgeListings = () =>
+    void listingStore
+      .purge(Date.now() - env.LISTING_RETENTION_DAYS * 86_400_000)
+      .catch((err: Error) => logger.warn({ err: err.message }, 'purging old delistings failed'));
+  const listingPurgeTimer = listings ? setInterval(purgeListings, HOUR_MS) : null;
+  if (listings) purgeListings();
+  if (env.LISTINGS_ENABLED && env.UNIVERSE_LISTING_DAYS > 0)
+    universe.rememberListings(
+      await listingStore.recent(Date.now() - env.UNIVERSE_LISTING_DAYS * 86_400_000).catch((err: Error) => {
+        logger.warn({ err: err.message }, 'reading recent listings failed');
+        return [];
+      }),
+    );
+  /** A coin's live price per asset unit: median mark (else last) of its fresh instruments. */
+  const livePrice = (asset: UniverseAsset): number | null => {
+    const prices: number[] = [];
+    const meta = universe.instruments();
+    for (const ref of asset.instruments) {
+      const m = state.field(ref.exchange, ref.symbol, 'mark');
+      const l = m.available ? m : state.field(ref.exchange, ref.symbol, 'last');
+      const mult = meta.get(ref.exchange)?.find((i) => i.symbol === ref.symbol)?.multiplier ?? 1;
+      if (l.available && l.value > 0) prices.push(l.value / mult);
+    }
+    if (prices.length === 0) return asset.priceUsd;
+    prices.sort((a, b) => a - b);
+    const mid = Math.floor(prices.length / 2);
+    return prices.length % 2 ? prices[mid]! : (prices[mid - 1]! + prices[mid]!) / 2;
+  };
 
   // Stage 7, 2D: each instrument's trade filter follows its 24 h turnover.
   const trades = env.TRADES_ENABLED
@@ -318,8 +404,14 @@ async function main(): Promise<void> {
     credentials,
     endpoints: Object.keys(mexcEndpoints).length > 0 ? { mexc: mexcEndpoints } : {},
     sink: {
-      market: (exchange, update) => state.apply(exchange, update),
-      instruments: (exchange, list) => state.setInstrumentCount(exchange, list.length),
+      market: (exchange, update) => {
+        state.apply(exchange, update);
+        leadLag?.observe(exchange, update);
+      },
+      instruments: (exchange, list, boot) => {
+        state.setInstrumentCount(exchange, list.length);
+        void listings?.update(exchange, list, boot);
+      },
       // Without this hook the connectors do not subscribe to trades at all.
       ...(trades || flow
         ? {
@@ -362,6 +454,7 @@ async function main(): Promise<void> {
       data: state.dataHealth(h.exchange, now),
       ...(clock && h.exchange === clock.reference ? { clock: clock.health() } : {}),
     }));
+    if (leadLag) await writeLeadLagMoves(redis, { ts: now, moves: await leadLag.tick(now) });
     liquidations?.sample(health, now);
     flow?.sample(health, now);
     await writeExchangeHealth(redis, health);
@@ -451,6 +544,8 @@ async function main(): Promise<void> {
     await liquidations?.close();
     clearInterval(publishTimer);
     clearInterval(refreshTimer);
+    if (listingPurgeTimer) clearInterval(listingPurgeTimer);
+    if (leadLagPurgeTimer) clearInterval(leadLagPurgeTimer);
     clearInterval(clockTimer);
     universe.stop();
     await supervisor.stop();
@@ -463,7 +558,7 @@ async function main(): Promise<void> {
   logger.info(
     {
       exchanges: env.EXCHANGES_ENABLED,
-      universe: { size: env.UNIVERSE_SIZE, ranking: env.UNIVERSE_RANKING },
+      universe: { size: env.UNIVERSE_SIZE, ranking: env.UNIVERSE_RANKING, tier2: env.UNIVERSE_TIER2_SIZE },
       coingecko: coingecko.plan,
       apiKeys: Object.keys(credentials),
     },

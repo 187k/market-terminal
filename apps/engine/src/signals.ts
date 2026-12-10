@@ -194,9 +194,10 @@ export class SignalEngine {
     const st = this.#states.get(scanner);
     if (!def || !st) throw new Error(`scanner ${scanner} not registered`);
     st.budgetLimit = settings.maxSignalsPerDay;
-    this.#adoptScope(st, settings.cooldownScope);
+    const groupOf = def.scopeGroup?.bind(def);
+    this.#adoptScope(st, settings.cooldownScope, groupOf);
     const seen = new Set<string>();
-    for (const c of mergeByScope(candidates, settings.cooldownScope)) {
+    for (const c of mergeByScope(candidates, settings.cooldownScope, groupOf)) {
       seen.add(c.key);
       const holdOnly = c.strength < 1;
       const active = st.active.get(c.key);
@@ -294,12 +295,16 @@ export class SignalEngine {
    * they continue instead of resolving and being announced again under the new key. When several
    * map to one key the oldest wins; the rest keep their key and resolve as usual.
    */
-  #adoptScope(st: ScannerState, scope: CommonSettings['cooldownScope']): void {
+  #adoptScope(
+    st: ScannerState,
+    scope: CommonSettings['cooldownScope'],
+    groupOf?: ScannerDefinition['scopeGroup'],
+  ): void {
     if (scope === 'signal') return;
     for (const map of [st.active, st.cooling]) {
       const entries = [...map].sort(([, a], [, b]) => a.dto.firstSeenAt - b.dto.firstSeenAt);
       for (const [key, t] of entries) {
-        const next = scopeKey(t.dto, scope);
+        const next = scopeKey(t.dto, scope, groupOf);
         if (next === key || st.active.has(next) || st.cooling.has(next)) continue;
         map.delete(key);
         t.dto.key = next;
@@ -683,10 +688,15 @@ export function relativeChange(previous: number, next: number): number {
 
 /** The signal key a candidate belongs to under a cooldown scope. */
 export function scopeKey(
-  c: Pick<Candidate, 'key' | 'asset' | 'exchange' | 'direction'>,
+  c: Pick<Candidate, 'key' | 'asset' | 'exchange' | 'direction' | 'data'>,
   scope: CommonSettings['cooldownScope'],
+  groupOf?: ScannerDefinition['scopeGroup'],
 ): string {
   if (scope === 'signal') return c.key;
+  // A scanner that names the kind of finding keeps kinds apart (cascade vs exhausting, crowded
+  // longs vs top traders leaning short); these are cross-exchange, so no exchange in the key.
+  const group = groupOf?.(c) ?? null;
+  if (group !== null) return `asset:${c.asset}:${group}`;
   // Cross-exchange findings (spread, funding arbitrage) carry the venue pair in their direction,
   // and the scanner reports one best pair per coin: a change of pair continues the same signal.
   if (c.exchange === null) return `asset:${c.asset}:pair`;
@@ -701,10 +711,11 @@ export function scopeKey(
 export function mergeByScope(
   candidates: readonly Candidate[],
   scope: CommonSettings['cooldownScope'],
+  groupOf?: ScannerDefinition['scopeGroup'],
 ): Merged[] {
   const groups = new Map<string, Candidate[]>();
   for (const c of candidates) {
-    const k = scopeKey(c, scope);
+    const k = scopeKey(c, scope, groupOf);
     const g = groups.get(k);
     if (g) {
       if (!g.some((x) => x.key === c.key)) g.push(c);

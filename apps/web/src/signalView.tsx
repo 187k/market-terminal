@@ -13,6 +13,9 @@ import {
   type CarryData,
   type CrowdData,
   type LiquidationsData,
+  type LeadLagData,
+  type ListingsData,
+  type WhalesData,
 } from '@mip/core/types';
 import {
   formatCompact,
@@ -38,6 +41,9 @@ const liq = (s: SignalDto) => s.data as Partial<LiquidationsData>;
 const carry = (s: SignalDto) => s.data as Partial<CarryData>;
 const activity = (s: SignalDto) => s.data as Partial<ActivityData>;
 const crowd = (s: SignalDto) => s.data as Partial<CrowdData>;
+const listing = (s: SignalDto) => s.data as Partial<ListingsData>;
+const whale = (s: SignalDto) => s.data as Partial<WhalesData>;
+const leadLag = (s: SignalDto) => s.data as Partial<LeadLagData>;
 
 const minOf = (values: (number | null | undefined)[]): number | null => {
   const known = values.filter((v): v is number => typeof v === 'number');
@@ -93,6 +99,11 @@ export function turnoverOf(s: SignalDto): number | null {
       return activity(s).turnover24h ?? null;
     case 'crowd':
       return crowd(s).turnover24h ?? null;
+    case 'listings':
+      return listing(s).turnover24h ?? null;
+    case 'whales':
+    case 'lead-lag':
+      return null;
   }
 }
 
@@ -129,6 +140,20 @@ export const SIZE_METRIC: Record<ScannerId, SizeMetric | null> = {
   carry: null,
   activity: null,
   crowd: null,
+  listings: null,
+  whales: {
+    label: 'Min position, $',
+    title: 'Notional of the position (after the change; before it for reductions)',
+    value: (s) => {
+      const d = whale(s);
+      return (d.kind === 'reduce' || d.kind === 'close' ? d.before : d.now)?.notionalUsd ?? null;
+    },
+  },
+  'lead-lag': {
+    label: 'Min depth, $',
+    title: "Value at the lagging venue's best level on the side one would take",
+    value: (s) => leadLag(s).venues?.find((v) => v.exchange === s.exchange)?.depthUsd ?? null,
+  },
 };
 
 /** Primary figure of a signal for compact lists. */
@@ -154,6 +179,14 @@ export function headline(s: SignalDto): string {
       return crowd(s).kind === 'divergence'
         ? `gap ${formatSignedPct(s.value, 1)}`
         : `z ${s.value.toFixed(1)}`;
+    case 'listings':
+      return listing(s).kind === 'delisting' ? 'delisted' : 'new';
+    case 'whales':
+      return whale(s).kind === 'near_liquidation'
+        ? `${formatSignedPct(s.value, 1)} to liq.`
+        : `${s.value < 0 ? '−' : '+'}$${formatCompact(Math.abs(s.value))}`;
+    case 'lead-lag':
+      return `leader ${formatSignedPct(s.value, 2)}`;
   }
 }
 
@@ -547,6 +580,86 @@ export const SCANNER_COLUMNS: Record<ScannerId, Column<SignalDto>[]> = {
       numeric: true,
       sortValue: (s) => Math.abs(s.value),
       render: (s) => s.value.toFixed(1),
+    },
+  ],
+  listings: [
+    {
+      key: 'kind',
+      label: 'Kind',
+      render: (s) => (listing(s).kind === 'delisting' ? 'delisting' : 'listing'),
+    },
+    {
+      key: 'others',
+      label: 'Also on',
+      render: (s) => (listing(s).others ?? []).map((o) => exName(o.exchange)).join(', ') || dash,
+    },
+    {
+      key: 'prem',
+      label: 'vs others',
+      title: 'Mid of the new instrument vs the median mid of the other venues',
+      numeric: true,
+      sortValue: (s) => listing(s).premiumPct ?? null,
+      render: (s) => pctCell(listing(s).premiumPct),
+    },
+    {
+      key: 'fund',
+      label: 'Funding 24h',
+      numeric: true,
+      render: (s) => pctCell(listing(s).funding?.rate24hPct ?? null),
+    },
+    {
+      key: 'turn',
+      label: '24h turnover',
+      numeric: true,
+      sortValue: turnoverOf,
+      render: (s) => num(turnoverOf(s), formatCompact),
+    },
+  ],
+  whales: [
+    { key: 'kind', label: 'Change', render: (s) => (whale(s).kind ?? dash).replace('_', ' ') },
+    { key: 'side', label: 'Side', render: (s) => whale(s).side ?? dash },
+    {
+      key: 'wallet',
+      label: 'Wallet',
+      render: (s) => {
+        const w = whale(s).wallet;
+        return w ? `${w.slice(0, 6)}…${w.slice(-4)}` : dash;
+      },
+    },
+    {
+      key: 'pos',
+      label: 'Position',
+      numeric: true,
+      sortValue: (s) => SIZE_METRIC.whales!.value(s),
+      render: (s) => num(SIZE_METRIC.whales!.value(s), formatCompact),
+    },
+    {
+      key: 'liq',
+      label: 'To liq.',
+      numeric: true,
+      render: (s) => pctCell(whale(s).liquidationDistancePct ?? null),
+    },
+  ],
+  'lead-lag': [
+    { key: 'leader', label: 'Leader', render: (s) => exName(leadLag(s).leader) },
+    {
+      key: 'lm',
+      label: 'Leader move',
+      numeric: true,
+      sortValue: (s) => Math.abs(s.value),
+      render: (s) => pctCell(s.value),
+    },
+    {
+      key: 'gm',
+      label: 'Laggard move',
+      numeric: true,
+      render: (s) => pctCell(leadLag(s).laggardMovePct ?? null),
+    },
+    {
+      key: 'depth',
+      label: 'Depth',
+      numeric: true,
+      render: (s) => num(SIZE_METRIC['lead-lag']!.value(s), formatCompact),
     },
   ],
 };

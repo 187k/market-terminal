@@ -656,3 +656,86 @@ Migration `20261211090000_phase3_data`: `trade_flow_1m` (partitioned, partitions
 - **Carry paper trades** (1.9 "and later Carry"): outcome tracking covers Carry like any pair signal (long leg vs short leg), but no paper P&L with funding is booked yet.
 - **Thresholds** are starting defaults; calibration waits for two weeks of outcome data (the Phase 2 gate) and the Performance tab now covers the new bots.
 
+
+## Phase 4 — Expansion
+
+Started 2026-12-11 on the owner's request ("Go to Phase 4"), with the Phase 2 and 3 gates (two weeks of outcome data) not met yet; every threshold below is a starting default. Owner answers (2026-12-11): tier 2 starts small (100 coins) and grows later; **4.5 combined signals are not built now**; the Activity follow-up is at Claude's judgement. Phase 3 was built on another device, so this PC needed `npm run db:generate` after pulling it.
+
+### Phase 3 review fixes (before 4.1)
+
+- **Cross-exchange bots merged different findings into one signal.** Liquidations and Crowd emit `exchange: null`, so the cooldown scope keyed every finding on a coin as `asset:X:pair`: a "cascade exhausting" updated the cascade signal (its direction flipped inside one signal and no message was sent for it), and long and short cascades merged. `ScannerDefinition.scopeGroup` now gives the kind of finding (`${kind}:${side}` for both bots), so each becomes its own signal (`asset:BTC:cascade:long`, `asset:BTC:exhausting:long`). Signals stored under the old key are adopted on restore without a new message (`signals.test.ts`).
+- **Activity fired on OI alone** (seen live in Phase 3). New setting `requireFlowMetric` (on): an exchange counts only with unusual volume, trade count or price range; an OI change alone is left to the Open Interest bot.
+- **Liquidations wording**: the "Not included" line is now "Coverage", and a stale market feed and a feed gap are reported separately (both can apply). `priceBefore` was always null; it is now the stored price at the start of the window.
+
+### 4.1 Two-tier universe
+
+- **Tier 1** unchanged: the top `UNIVERSE_SIZE` by market cap (or turnover).
+- **Tier 2** (`addTier2` in `universe/select.ts`): the next `UNIVERSE_TIER2_SIZE` (100) coins by **summed perpetual turnover** across the exchanges, listed on at least `UNIVERSE_TIER2_MIN_EXCHANGES` (2) exchanges **after** the cross-exchange median price check (instruments more than `UNIVERSE_MAX_PRICE_DEVIATION` from the median are dropped). A coin whose CoinGecko price matches gets its CoinGecko id (and excluded categories still apply); others keep the asset code. Stablecoins and instruments already claimed by tier 1 are skipped. Fewer coins than asked is a universe warning.
+- Every scanner has a new common setting `tiers` (default both); the engine hands each scanner a view restricted to its tiers (`viewForTiers`).
+- The dashboard marks tier-2 coins "T2" in the market table; the universe summary shows both counts.
+- **Long/short ratios stay tier 1** (`LONG_SHORT_TIER2`, off): the shared history pacer (Binance 700 ms) cannot add 100 more instruments × 3 kinds every 5 minutes. The home page overview is tier 1 too.
+- **Capacity**: 200 assets fit inside every exchange's WebSocket topic caps (Binance 5×200, Hyperliquid 1,000 per IP, Bitget 20×45, MEXC 20×50, OKX 10×200, Bybit 10×500, Gate 10×200, BingX 20×180), so tier 2 is streamed like tier 1.
+- **Deviations from the prompt**: no bulk-REST fallback (not needed at this size; needed if tier 2 grows past the caps), and no per-tier ranking mode (tier 2 is turnover-only; `UNIVERSE_RANKING` still applies to tier 1).
+
+### 4.2 Bot 9 — New listings (`listings`)
+
+- **Detection** (collector, `listings.ts`): every instrument list a connector loads (start-up and every 15-minute re-sync) is compared with `instrument_listings`. The first list of an exchange is stored as `seeded` and never announced. A new symbol is a listing (`firstSeenAt`, and the exchange's own launch time when it publishes one); a symbol that left the tradable list is a delisting (`delistedAt`; delisted, settling or close-only — the list does not say which). A list that drops more than 5 symbols and more than 10 % at once is treated as a bad response and ignored. A relisted symbol is a new listing again.
+- **Joins the universe at once**: a listing of a coin new to the universe enters tier 2 for `UNIVERSE_LISTING_DAYS` (7) together with the other venues whose prices agree with it; a listing of a coin already monitored is added only when its price is within `UNIVERSE_MAX_PRICE_DEVIATION` of the coin's live price (median mark), otherwise it is a universe problem (wrong mapping). Without any price yet it waits ("new listing without a price yet"). Recent listings are re-joined after a restart.
+- **Signal** (engine, `ListingBook` re-read every 30 s): new perpetual on exchange X with where else the coin trades, the new venue's mid vs the others' median, book spread, funding, OI and its change since the first stored snapshot, 24 h turnover. The signal stays open for `trackHours` (6) and is updated when new information arrives (first live values, funding, OI, another venue, or a premium change of 0.5 pp). High importance when the coin already trades on another monitored exchange (`highWhenTradedElsewhere`). Delistings (`signalDelistings`) of instruments that were in the universe (`delistingsUniverseOnly`) stay open `delistingHours` (1). No outcome direction (price path recorded only).
+- **Not built: the OKX `instruments` push.** It needs a recorded payload (fixtures are never hand-made) and a channel subscription in the connector; the 15-minute re-sync catches OKX listings meanwhile.
+- `LISTINGS_ENABLED` (true), `UNIVERSE_LISTING_DAYS` (7), `LISTING_RETENTION_DAYS` (90; delisted rows purged hourly).
+
+### 4.3 Bot 10 — Hyperliquid whale positions (`whales`)
+
+- **Wallets** (engine `WhaleWatcher`): both addresses of every Hyperliquid trade of at least `discoverTradeUsd` ($250 k) in the trade stream, and the taker of TWAP slices (hash all zeros [D]; `discoverTwapWallets`). At most `maxWallets` (300); the least recently active give way. The list lives in memory and is rebuilt from the trade stream after a restart (the stream replays the last hour).
+- **Positions**: `POST /info {type: 'clearinghouseState', user}` [D], one wallet per request, least recently polled first, every `pollIntervalSec` (1.5 s) through the shared `hyperliquid/rest` limiter. Weight 2 [D] → 80 of the 1,200 per minute; with the TWAP fill history (≤ 120/min) and the collector's paced history requests the IP stays well inside the budget. 300 wallets are refreshed about every 7.5 minutes. Polling stops while the bot is switched off.
+- **A wallet's first poll is its baseline**: changes are reported from the second poll on, so a restart never announces existing positions as new.
+- **Signals**: open / increase and reduce / close of at least `minChangeUsd` ($500 k) between two polls, valued as size change × price (a price move alone is never an increase), on positions of at least `minPositionUsd` ($1 M); a side flip is a close plus an open. **Near liquidation**: a large position whose live mark is within `liquidationDistancePct` (5 %) of its liquidation price (positions polled within 30 minutes). Each wallet and kind of change is its own signal. Outcome direction: with the position for opens, further against it for near-liquidation, none for reductions.
+- Messages show the address (with a link to Hyperliquid's public explorer), never any attempt to tie it to a person. Fixture: `rest-clearinghouse-state.json`, recorded with `node tools/record-hl-positions.mjs` (a public wallet from the largest recent BTC trades).
+
+### 4.4 Bot 11 — Lead-lag (`lead-lag`)
+
+- **Measurement** (collector, `LeadLagDetector`): every book update of a universe instrument becomes a mid sample, timed by the **exchange's event time**; an update without one uses the receive time minus the venue's measured median feed delay ("corrected"), or the plain receive time before a delay is measured. The timing kind is stored per venue. Samples closer than 50 ms are merged (bounded memory).
+- Once a second, a coin whose mid moved `LEAD_LAG_MIN_MOVE_PCT` (0.3 %) within `LEAD_LAG_WINDOW_SEC` (10 s) on some venue becomes a **move**: each venue's time is its first sample half that far from its own mid at the start of the window; the earliest is the leader, the others' delays are measured from it. The move stays open for another window so late venues can still cross (a venue whose updates arrive late may turn out to be the leader), then it is stored in `lead_lag_moves` (`LEAD_LAG_RETENTION_DAYS` 30). Venues without any book update in the window are left out (a stalled feed is not a lagging market). Open and recent moves go to Redis every second (`mip:leadlag:moves`, 5 s TTL).
+- **Statistics** (the bot's main value): per coin over `statsHours` (24): moves, how often each venue was first, and the median delay of the others (`leadLagStatsByAsset` in `@mip/analytics`). `GET /api/lead-lag?hours=N` and a **Statistics** tab in the bot's drawer (6 h, 24 h, 7 d).
+- **Signal**: the leader has moved at least `minMovePct` (0.6 %) and a venue has moved less than `maxLagShare` (0.3) of it, with at least `minDepthUsd` ($5 k) at its best level on the entry side, and both venues' feed delay p95 at most `maxFeedDelayMs` (3 s; unknown delay = no signal). Strength = the leader's current move ÷ `minMovePct`, so the signal resolves when the leader reverts or the venue catches up. Short lifecycle (resolve after 20 s, cooldown 30 min). The message says plainly that this is usually too fast to act on by hand.
+- **Feeds Spread's reliability**: when one leg of a spread usually trails the other on that coin (5+ moves, median delay ≥ 300 ms, leads less often), Spread adds a risk note: the gap may be the delay.
+- **Limit**: exchange clocks are compared as they are (each exchange's own time); a venue's clock error enters its delay. The local clock (−0.25 s) only affects venues without event times.
+
+### 4.5 Combined signals
+
+Not built (owner, 2026-12-11: "dont do it for now").
+
+### Settings (defaults)
+
+| Bot | Main settings |
+| --- | --- |
+| Listings | `trackHours` 6, `signalDelistings` on, `delistingsUniverseOnly` on, `delistingHours` 1, `highWhenTradedElsewhere` on, `minTurnover24hUsd` 0, cooldown 24 h |
+| Whales | `discoverTradeUsd` 250 000, `discoverTwapWallets` on, `maxWallets` 300, `pollIntervalSec` 1.5, `minPositionUsd` 1 000 000, `minChangeUsd` 500 000, `liquidationDistancePct` 5, opens / reductions / near-liquidation on, cooldown 120 min |
+| Lead-lag | `minMovePct` 0.6, `maxLagShare` 0.3, `minDepthUsd` 5 000, `maxFeedDelayMs` 3 000, `signalLaggards` on, `statsHours` 24, resolve after 20 s, cooldown 30 min |
+
+All scanners also gained `tiers` (both); Activity gained `requireFlowMetric` (on).
+
+Environment: collector `UNIVERSE_TIER2_SIZE` (100), `UNIVERSE_TIER2_MIN_EXCHANGES` (2), `LONG_SHORT_TIER2` (false), `LISTINGS_ENABLED` (true), `UNIVERSE_LISTING_DAYS` (7), `LISTING_RETENTION_DAYS` (90), `LEAD_LAG_ENABLED` (true), `LEAD_LAG_MIN_MOVE_PCT` (0.3), `LEAD_LAG_WINDOW_SEC` (10), `LEAD_LAG_RETENTION_DAYS` (30). Engine: `TELEGRAM_LISTINGS_*`, `TELEGRAM_WHALES_*`, `TELEGRAM_LEAD_LAG_*`.
+
+Migration `20261212090000_phase4`: `instrument_listings`, `lead_lag_moves`.
+
+### Tests
+
+- Analytics: `whales.test.ts` (position changes valued by size, flips, liquidation distance), `lead-lag.test.ts` (mid at a time, first crossing, leader order, per-venue statistics).
+- Connectors: `parseClearinghouseState` on the recorded payload.
+- Collector: `addTier2` (5), listings diff, tracker and universe join (8), `LeadLagDetector` (leader, late follower, corrected timing, storage, cool-down, small moves).
+- Engine: scope groups (3), Activity `requireFlowMetric`, `viewForTiers` (2), `listings.test.ts` (4), `whales.test.ts` (3), `lead-lag.test.ts` (3, including the Spread note).
+- API: `/api/lead-lag` (auth, clamped period, validation).
+- Full run on 2026-12-11: 686 passed, 8 skipped (live tests); typecheck clean.
+
+### Phase 4 deployment status
+
+**Not deployed and not verified live yet.** The Docker stack was not running on this PC during the work, and starting it could send duplicate Telegram messages if the live system runs on the other device. Before going live: apply the migration (`npm run db:deploy`), check `prisma migrate diff` shows no difference, rebuild collector, engine, api and web, and watch: the universe size (tier 1 + tier 2) and per-exchange connection counts, the first listings seed (no announcements), whale polling (no 429s on Hyperliquid) and the first lead-lag moves and statistics. The three new bots need Telegram tokens to post (dashboard only until set). Phase 4 accept (Telegram volume inside the daily budget after the universe grows) needs a day of live running.
+
+### Not done in Phase 4 and why
+
+- **4.5 combined signals**: owner's decision.
+- **OKX `instruments` push** for listings: needs a recorded payload; the 15-minute re-sync covers it.
+- **Bulk-REST tier-2 fallback and per-tier ranking**: not needed at 100 tier-2 coins (see 4.1).
+- **Whale watch list persistence**: rebuilt from the trade stream after a restart; events during downtime are not reported.

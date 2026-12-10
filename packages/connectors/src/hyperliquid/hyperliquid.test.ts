@@ -7,13 +7,37 @@ import {
   type ReplayExchange,
 } from '../test-support/replay.js';
 import { HyperliquidConnector } from './index.js';
-import { lastTrade, nextHourlyFunding, parseAssetCtx, parseBbo, toInstrument } from './parse.js';
+import {
+  lastTrade,
+  nextHourlyFunding,
+  parseAssetCtx,
+  parseBbo,
+  parseClearinghouseState,
+  toInstrument,
+} from './parse.js';
 
 // Fixtures recorded from the live API with tools/record.mjs (2026-11-16).
 const metaCtxs = loadFixture(import.meta.url, 'rest-meta-and-asset-ctxs');
 const wsFx: Record<string, any[]> = loadFixture(import.meta.url, 'ws-0');
 
 describe('Hyperliquid normalisation (recorded payloads)', () => {
+  it("parses a public wallet's positions from clearinghouseState (Phase 4.3)", () => {
+    // Recorded with tools/record-hl-positions.mjs (2026-12-11).
+    const raw = loadFixture(import.meta.url, 'rest-clearinghouse-state');
+    const state = parseClearinghouseState(raw)!;
+    expect(state.accountValue).toBeCloseTo(Number(raw.marginSummary.accountValue), 6);
+    expect(state.positions).toHaveLength(raw.assetPositions.length);
+    const first = raw.assetPositions[0].position;
+    const p = state.positions[0]!;
+    expect(p.coin).toBe(first.coin);
+    expect(p.szi).toBeCloseTo(Number(first.szi), 9);
+    expect(p.positionValue).toBeCloseTo(Math.abs(Number(first.positionValue)), 6);
+    expect(p.leverage).toBe(first.leverage.value);
+    expect(p.leverageType).toBe(first.leverage.type);
+    expect(p.liquidationPx).toBeCloseTo(Number(first.liquidationPx), 6);
+    expect(parseClearinghouseState({ error: 'x' })).toBeNull();
+  });
+
   it('maps kPEPE to PEPE x1000, quoted in USDC, with an oracle instead of an index', () => {
     const pepe = toInstrument(metaCtxs[0].universe.find((u: any) => u.name === 'kPEPE'));
     expect(pepe).toMatchObject({

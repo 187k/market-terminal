@@ -1,7 +1,16 @@
-import type { ExchangeId, InstrumentInfo, Logger, MarketsBootstrap, UniverseInfo } from '@mip/core';
+import type {
+  ExchangeId,
+  InstrumentInfo,
+  Logger,
+  MarketsBootstrap,
+  UniverseAsset,
+  UniverseInfo,
+} from '@mip/core';
 import type { CoinGeckoClient, CoinMarket } from '@mip/connectors';
 import type { Prisma, PrismaClient } from '@mip/db';
 import {
+  addListings,
+  addTier2,
   extendUniverse,
   quoteKey,
   selectByMarketCap,
@@ -16,6 +25,11 @@ export interface UniverseSettings {
   ranking: 'market_cap' | 'volume';
   refreshHours: number;
   maxDeviation: number;
+  /** Tier-2 coins (0 = none) and the exchanges each must be listed on (Stage 7, Phase 4.1). */
+  tier2Size?: number;
+  tier2MinExchanges?: number;
+  /** New listings stay in the universe this long whatever their rank (Phase 4.2); 0 = never added. */
+  listingDays?: number;
 }
 
 interface StoredInputs {
@@ -65,6 +79,8 @@ export class UniverseService {
   readonly #log: Logger;
   readonly #boots = new Map<ExchangeId, MarketsBootstrap>();
   readonly #reported = new Set<ExchangeId>();
+  /** New listings (exchange:symbol → first seen) that join the universe whatever their rank. */
+  readonly #listings = new Map<string, number>();
   #universe: UniverseInfo | null = null;
   #needsRefresh = false;
   #building: Promise<UniverseInfo> | null = null;
@@ -117,6 +133,52 @@ export class UniverseService {
       this.#opts.onChange(this.#universe, this.instruments());
     }
     return symbolsFor(this.#universe!, exchange);
+  }
+
+  /** Listings found before this process started (from `instrument_listings`). */
+  rememberListings(list: readonly { exchange: ExchangeId; symbol: string; firstSeenAt: number }[]): void {
+    for (const l of list) this.#listings.set(quoteKey(l.exchange, l.symbol), l.firstSeenAt);
+  }
+
+  /**
+   * New listings on an exchange join the universe at once (Stage 7, Phase 4.2). `boot` is the load
+   * they came from (prices); `reference` gives a coin's live price across its exchanges. Returns the
+   * exchanges whose tracked symbols changed; the caller subscribes them.
+   */
+  async addListings(
+    exchange: ExchangeId,
+    instruments: readonly InstrumentInfo[],
+    boot: MarketsBootstrap | undefined,
+    reference?: (asset: UniverseAsset) => number | null,
+    now = Date.now(),
+  ): Promise<ExchangeId[]> {
+    if ((this.#opts.settings.listingDays ?? 0) <= 0) return [];
+    if (boot) this.#boots.set(exchange, boot);
+    for (const i of instruments) this.#listings.set(quoteKey(i.exchange, i.symbol), now);
+    // Before the first build (or during one) the build itself applies them.
+    if (!this.#universe || this.#building) return [];
+    const r = this.#applyListings(this.#universe, reference, now);
+    if (r.added.length === 0) return [];
+    this.#universe = r.universe;
+    this.#log.info({ added: r.added }, 'new listings joined the universe');
+    await this.#persistRegistry(this.#universe).catch((err: Error) =>
+      this.#log.warn({ err: err.message }, 'registry write failed'),
+    );
+    this.#opts.onChange(this.#universe, this.instruments());
+    return [...new Set(r.added.map((a) => a.exchange))];
+  }
+
+  #applyListings(
+    universe: UniverseInfo,
+    reference?: (asset: UniverseAsset) => number | null,
+    now = Date.now(),
+  ): ReturnType<typeof addListings> {
+    const keep = (this.#opts.settings.listingDays ?? 0) * 86_400_000;
+    for (const [k, at] of this.#listings) if (now - at > keep) this.#listings.delete(k);
+    if (this.#listings.size === 0) return { universe, added: [] };
+    const opts = this.#selectOptions();
+    const wanted = opts.instruments.filter((i) => this.#listings.has(quoteKey(i.exchange, i.symbol)));
+    return addListings(universe, wanted, opts.quotes, opts.maxDeviation, reference, opts.instruments);
   }
 
   /** Supervisor hook: an exchange could not be loaded; the first build does not wait for it. */
@@ -196,6 +258,8 @@ export class UniverseService {
     // Instruments are read as late as possible: exchanges may finish loading during the CoinGecko download.
     const opts = () => this.#selectOptions();
     let universe: UniverseInfo;
+    /** CoinGecko coins behind the ranking, for tier 2's ids and excluded categories. */
+    let cg: { coins: CoinMarket[]; excludedIds: string[] } | null = null;
 
     if (settings.ranking === 'volume') {
       universe = selectByVolume(opts());
@@ -212,6 +276,7 @@ export class UniverseService {
       // At start-up any stored ranking is used at once, so market data never waits for
       // CoinGecko; an outdated one is refreshed in the background (see needsRefresh).
       if (cached && !forceFresh) {
+        cg = cached;
         universe = selectByMarketCap(cached.coins, new Set(cached.excludedIds), {
           ...opts(),
           referenceAgeMs: cachedAge,
@@ -229,6 +294,7 @@ export class UniverseService {
       } else {
         try {
           const inputs = await this.#fetchCoinGecko(opts);
+          cg = inputs;
           universe = inputs.universe;
           await this.#saveInputs(inputs).catch((err: Error) =>
             this.#log.warn({ err: err.message }, 'saving universe failed'),
@@ -236,6 +302,7 @@ export class UniverseService {
         } catch (err) {
           const message = (err as Error).message;
           if (cached) {
+            cg = cached;
             universe = selectByMarketCap(cached.coins, new Set(cached.excludedIds), {
               ...opts(),
               referenceAgeMs: cachedAge,
@@ -253,10 +320,20 @@ export class UniverseService {
       }
     }
 
+    universe = addTier2(universe, {
+      ...opts(),
+      size: settings.tier2Size ?? 0,
+      minExchanges: settings.tier2MinExchanges ?? 2,
+      coins: cg?.coins,
+      excludedIds: cg ? new Set(cg.excludedIds) : undefined,
+    });
+    universe = this.#applyListings(universe).universe;
+
     this.#log.info(
       {
         source: universe.source,
         assets: universe.assets.length,
+        tier2: universe.assets.filter((a) => a.tier === '2').length,
         instruments: universe.assets.reduce((n, a) => n + a.instruments.length, 0),
         problems: universe.problems.length,
         warnings: universe.warnings,

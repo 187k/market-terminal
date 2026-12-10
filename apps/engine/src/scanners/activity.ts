@@ -127,6 +127,7 @@ function evaluateExchange(
   const half = Math.round(s.timeOfDayMinutes / 5);
   const metrics = {} as Record<ActivityMetric, ActivityMetricData>;
   const strengths: number[] = [];
+  let flowStrength = 0;
   let warmingUp = false;
   let volumeNormal: number | null = null;
   const fb = deps.flowBaselines;
@@ -178,11 +179,14 @@ function evaluateExchange(
     const { strength: st, ...data } = r;
     metrics[m] = data;
     strengths.push(st);
+    if (m !== 'openInterest') flowStrength = Math.max(flowStrength, st);
   }
   const volumeUsd = fw.complete && last !== null ? fw.volume * last : null;
   const bigEnough = volumeUsd !== null && volumeUsd >= s.minWindowVolumeUsd;
-  // The exchange is as strong as its minMetrics-th strongest metric; too little traded counts nothing.
-  const strength = bigEnough ? ([...strengths].sort((a, b) => b - a)[s.minMetrics - 1] ?? 0) : 0;
+  // The exchange is as strong as its minMetrics-th strongest metric (and, when required, its
+  // strongest trade-flow metric); too little traded counts nothing.
+  const nth = [...strengths].sort((a, b) => b - a)[s.minMetrics - 1] ?? 0;
+  const strength = bigEnough ? (s.requireFlowMetric ? Math.min(nth, flowStrength) : nth) : 0;
   const firstAt = firstAbove(
     minutes
       .filter((x) => x.openTime >= from && x.openTime < end)

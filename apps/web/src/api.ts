@@ -6,6 +6,7 @@ import type {
   ExchangeId,
   LeveragePreset,
   LiquidationHistoryRange,
+  LeadLagStatsResponse,
   LiquidationHistoryResponse,
   LiquidationLevelsResponse,
   LiquidationModelRange,
@@ -78,6 +79,7 @@ export const api = {
   overview: () => request<MarketOverviewResponse>('/api/overview'),
   perps: () => request<PerpOverviewResponse>('/api/overview/perps'),
   liquidations: () => request<LiquidationOverviewResponse>('/api/liquidations'),
+  leadLag: (hours: number) => request<LeadLagStatsResponse>(`/api/lead-lag?hours=${hours}`),
   liquidationHistory: (range: LiquidationHistoryRange, asset: string | null) =>
     request<LiquidationHistoryResponse>(
       `/api/liquidations/history?range=${range}${asset ? `&asset=${encodeURIComponent(asset)}` : ''}`,

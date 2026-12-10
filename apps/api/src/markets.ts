@@ -6,12 +6,14 @@ import {
   type Redis,
   type StoredInstruments,
 } from '@mip/bus';
-import type {
-  ExchangeId,
-  ExchangeMarketSnapshot,
-  MarketsResponse,
-  MarketTableRow,
-  UniverseInfo,
+import {
+  tierOf,
+  type ExchangeId,
+  type ExchangeMarketSnapshot,
+  type MarketsResponse,
+  type MarketTableRow,
+  type UniverseInfo,
+  type UniverseTier,
 } from '@mip/core';
 
 export { SNAPSHOT_MAX_AGE_MS } from '@mip/bus';
@@ -33,10 +35,10 @@ export function buildMarketsResponse(
   now: number,
 ): MarketsResponse {
   const meta = new Map((instruments?.instruments[exchange] ?? []).map((i) => [i.symbol, i]));
-  const ranks = new Map<string, { id: string; rank: number }>();
+  const ranks = new Map<string, { id: string; rank: number; tier: UniverseTier }>();
   for (const a of universe?.assets ?? []) {
     for (const i of a.instruments)
-      if (i.exchange === exchange) ranks.set(i.symbol, { id: a.id, rank: a.rank });
+      if (i.exchange === exchange) ranks.set(i.symbol, { id: a.id, rank: a.rank, tier: tierOf(a) });
   }
   const checked = raw ? withReaderFreshness(raw, now) : null;
   const rows: MarketTableRow[] = (checked?.snapshot.rows ?? []).map((r) => {
@@ -46,6 +48,7 @@ export function buildMarketsResponse(
       fields: r.fields,
       assetId: rank?.id ?? null,
       assetRank: rank?.rank ?? null,
+      assetTier: rank?.tier ?? null,
       instrument: meta.get(r.symbol) ?? null,
     };
   });

@@ -23,7 +23,7 @@ import type { FlowBook } from '../flow-book.js';
 import type { SnapshotHistory } from '../history.js';
 import type { LiquidationBook } from '../liquidation-book.js';
 import { val, type MarketView, type ViewRow } from '../view.js';
-import { cvdUsd, medianChange } from './shared.js';
+import { changeSince, cvdUsd, medianChange } from './shared.js';
 import {
   passesCommonFilters,
   type Candidate,
@@ -87,9 +87,18 @@ export function evaluateLiquidations(
         continue;
       }
       const covered = deps.book.coveredMinutes(r.exchange, from, now);
-      if (stale.has(r.exchange)) missing.push({ exchange: r.exchange, reason: 'no fresh data' });
-      else if (covered < completed)
-        missing.push({ exchange: r.exchange, reason: `feed connected ${covered} of ${completed} minutes` });
+      // Liquidation events come from their own feed, so they still count when the exchange's market
+      // data is stale; the note only says the price and OI context lacks that exchange.
+      if (stale.has(r.exchange))
+        missing.push({
+          exchange: r.exchange,
+          reason: 'market data stale: liquidations counted, price and OI not',
+        });
+      if (covered < completed)
+        missing.push({
+          exchange: r.exchange,
+          reason: `feed connected ${covered} of ${completed} minutes: its total is a lower bound`,
+        });
       const t = totals.byExchange.get(r.exchange) ?? { long: 0, short: 0, count: 0 };
       byExchange.push({
         exchange: r.exchange,
@@ -160,7 +169,7 @@ export function evaluateLiquidations(
         },
         thresholdBasis: st?.basis ?? (s.thresholdMode === 'absolute' ? 'absolute' : 'absolute_warming_up'),
         priceChangePct: price.pct,
-        priceBefore: null,
+        priceBefore: changeSince(deps.history, ref, 'last', W, now)?.before ?? null,
         priceNow: val(ref.fields.last),
         oiChangePct: oi.pct,
         oiExchanges: oi.n,
@@ -283,10 +292,16 @@ export function formatLiquidations(
   );
   if (d.missing.length)
     lines.push(
-      `Not included: ${esc(d.missing.map((m) => `${exchangeName(m.exchange)} (${m.reason})`).join('; '))}`,
+      `Coverage: ${esc(d.missing.map((m) => `${exchangeName(m.exchange)} (${m.reason})`).join('; '))}`,
     );
   lines.push(footer(status));
   return lines.filter(Boolean).join('\n');
+}
+
+/** Cascade and exhausting, longs and shorts: four separate signals per coin. */
+export function liquidationsScopeGroup(c: { data: Record<string, unknown> }): string | null {
+  const { kind, side } = c.data as Partial<LiquidationsData>;
+  return kind && side ? `${kind}:${side}` : null;
 }
 
 export function createLiquidationsScanner(
@@ -298,5 +313,6 @@ export function createLiquidationsScanner(
     intervalMs: 5_000,
     evaluate: (view, settings, now) => evaluateLiquidations(view, settings, deps(), memory, now),
     format: formatLiquidations,
+    scopeGroup: liquidationsScopeGroup,
   };
 }

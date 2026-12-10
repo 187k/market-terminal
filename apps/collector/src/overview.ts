@@ -1,5 +1,11 @@
 import type { StoredMarketOverview } from '@mip/bus';
-import type { CoinSpotStats, GlobalMarketStats, Logger, UniverseInfo } from '@mip/core';
+import {
+  tierOf,
+  type CoinSpotStats,
+  type GlobalMarketStats,
+  type Logger,
+  type UniverseInfo,
+} from '@mip/core';
 
 /** The CoinGecko calls the poller needs (CoinGeckoClient; a stub in tests). */
 export interface OverviewSource {
@@ -17,11 +23,12 @@ export interface OverviewPollerOptions {
 
 /**
  * CoinGecko ids of the universe's assets. Only a CoinGecko-ranked universe has them; a
- * volume-ranked one uses asset codes as ids, which CoinGecko would not recognise.
+ * volume-ranked one uses asset codes as ids, which CoinGecko would not recognise. Tier 1 only
+ * (Stage 7, Phase 4.1): tier-2 coins often have no CoinGecko id, and the home page shows the top coins.
  */
 export function overviewIds(universe: UniverseInfo | null): string[] | null {
   if (!universe || universe.source !== 'coingecko') return null;
-  return universe.assets.map((a) => a.id);
+  return universe.assets.filter((a) => tierOf(a) === '1').map((a) => a.id);
 }
 
 /**

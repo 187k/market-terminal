@@ -28,6 +28,10 @@ const META: Record<string, Meta> = {
   },
   notifyResolved: { label: 'Edit the message when a signal resolves' },
   exchanges: { label: 'Exchanges', help: 'Only the selected exchanges; none selected = all.' },
+  tiers: {
+    label: 'Universe tiers',
+    help: 'Tier 1 = the top coins by market cap; tier 2 = the next coins by perpetual turnover and new listings.',
+  },
   includeAssets: {
     label: 'Only these assets',
     help: 'Asset codes separated by commas, e.g. BTC, ETH. Empty = all.',
@@ -283,6 +287,10 @@ const META: Record<string, Meta> = {
   },
   timeOfDayMinutes: { label: 'Same time of day within', unit: '± min' },
   minMetrics: { label: 'Anomalous metrics per exchange' },
+  requireFlowMetric: {
+    label: 'Need a trade-flow metric',
+    help: 'An exchange counts only with unusual volume, trade count or price range; an OI change alone is left to the Open Interest bot.',
+  },
   minExchanges: { label: 'Exchanges needed at once' },
   minWindowVolumeUsd: { label: 'Min traded in the window', unit: '$' },
   firstMoverFactor: { label: '"Moved first" at', unit: '× normal per-minute volume' },
@@ -295,6 +303,42 @@ const META: Record<string, Meta> = {
   divergenceZThreshold: { label: 'Gap z-score threshold' },
   minDivergencePct: { label: 'Min gap between top traders and all accounts', unit: 'pp' },
   maxDataAgeMinutes: { label: 'Max age of the ratios', unit: 'min' },
+  // New listings
+  trackHours: {
+    label: 'Follow a new listing for',
+    unit: 'h',
+    help: 'The signal stays open and is updated with funding, OI and spreads.',
+  },
+  signalDelistings: { label: 'Signal delistings' },
+  delistingsUniverseOnly: { label: 'Delistings of monitored instruments only' },
+  delistingHours: { label: 'Delisting signal open for', unit: 'h' },
+  highWhenTradedElsewhere: { label: 'High importance when the coin trades elsewhere' },
+  // Hyperliquid whales
+  discoverTradeUsd: { label: 'Watch wallets of trades from', unit: '$' },
+  discoverTwapWallets: { label: 'Watch TWAP wallets' },
+  maxWallets: { label: 'Wallets watched at most' },
+  pollIntervalSec: {
+    label: 'One position request every',
+    unit: 's',
+    help: 'Each request weighs 2 of the 1,200 per minute Hyperliquid allows per IP (shared with the TWAP fill history and the collector).',
+  },
+  minPositionUsd: { label: 'Min position', unit: '$' },
+  minChangeUsd: { label: 'Min open / increase / reduction', unit: '$' },
+  liquidationDistancePct: { label: 'Near liquidation within', unit: '%' },
+  signalOpens: { label: 'Signal opens and increases' },
+  signalReductions: { label: 'Signal reductions and closes' },
+  signalNearLiquidation: { label: 'Signal positions near liquidation' },
+  // Lead-lag
+  minMovePct: {
+    label: "Min leader's move",
+    unit: '%',
+    help: 'The collector records moves from LEAD_LAG_MIN_MOVE_PCT within LEAD_LAG_WINDOW_SEC (env).',
+  },
+  maxLagShare: { label: 'Lagging below', unit: "× the leader's move" },
+  minDepthUsd: { label: 'Min depth at the lagging venue', unit: '$' },
+  maxFeedDelayMs: { label: 'Max feed delay (p95)', unit: 'ms' },
+  signalLaggards: { label: 'Signal lagging venues' },
+  statsHours: { label: 'Statistics over', unit: 'h' },
 };
 
 const GROUPS: { title: string; keys: string[] }[] = [
@@ -314,6 +358,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
     title: 'Filters',
     keys: [
       'exchanges',
+      'tiers',
       'includeAssets',
       'excludeAssets',
       'minTurnover24hUsd',

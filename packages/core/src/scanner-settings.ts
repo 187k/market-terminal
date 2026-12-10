@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { EXCHANGE_IDS } from './types/exchanges.js';
+import { UNIVERSE_TIERS } from './types/market.js';
 import type { OiWindow, ScannerId } from './types/scanners.js';
 
 /**
@@ -15,6 +16,11 @@ export const commonSettingsShape = {
   includeAssets: z.array(z.string().min(1)).default([]),
   /** Never these asset codes. */
   excludeAssets: z.array(z.string().min(1)).default([]),
+  /**
+   * Universe tiers this scanner looks at (Stage 7, Phase 4.1): '1' = the top coins by market cap,
+   * '2' = the next coins by perpetual turnover and new listings.
+   */
+  tiers: z.array(z.enum(UNIVERSE_TIERS)).min(1).default(['1', '2']),
   /** Minimum 24 h turnover of the instrument, quote currency (USDT / USDC ≈ USD). */
   minTurnover24hUsd: z.number().min(0).default(1_000_000),
   /** A condition must hold this long before a signal opens (filters single-tick noise). */
@@ -453,6 +459,11 @@ export const activitySettingsSchema = z.object({
   timeOfDayMinutes: z.number().int().min(0).max(180).default(30),
   /** Anomalous metrics an exchange needs to count. */
   minMetrics: z.number().int().min(1).max(4).default(1),
+  /**
+   * An exchange counts only when at least one trade-flow metric (volume, trade count or price
+   * range) is anomalous; an OI change alone is the Open Interest bot's job (Stage 7, Phase 4).
+   */
+  requireFlowMetric: z.boolean().default(true),
   /** Exchanges that must be anomalous at once. */
   minExchanges: z.number().int().min(1).max(8).default(2),
   /** Traded value in the window on an exchange before it can count, USD. */
@@ -492,11 +503,86 @@ export const crowdSettingsSchema = z.object({
   maxDataAgeMinutes: z.number().min(5).max(120).default(15),
 });
 
+/** Stage 7, Phase 4.2, Bot 9: new perpetual listings and delistings. */
+export const listingsSettingsSchema = z.object({
+  ...commonSettingsShape,
+  // A fresh listing has no 24 h turnover yet.
+  minTurnover24hUsd: z.number().min(0).default(0),
+  confirmSec: z.number().min(0).max(3600).default(0),
+  resolveAfterSec: z.number().min(0).max(86_400).default(120),
+  cooldownMinutes: z.number().min(0).max(10_080).default(1440),
+  minUpdateIntervalSec: z.number().min(0).max(86_400).default(900),
+  /** A listing signal stays open (its message updated with funding, OI and spreads) this long after it was found, hours. */
+  trackHours: z.number().min(0.5).max(72).default(6),
+  /** Report instruments that left an exchange's tradable list (delisted, settling or close-only). */
+  signalDelistings: z.boolean().default(true),
+  /** Only delistings of instruments that were in the monitored universe. */
+  delistingsUniverseOnly: z.boolean().default(true),
+  /** A delisting signal stays open this long, hours. */
+  delistingHours: z.number().min(0.1).max(72).default(1),
+  /** A listing of a coin already traded on another monitored exchange is high importance. */
+  highWhenTradedElsewhere: z.boolean().default(true),
+});
+
+/** Stage 7, Phase 4.3, Bot 10: large Hyperliquid positions of public wallets. */
+export const whalesSettingsSchema = z.object({
+  ...commonSettingsShape,
+  minTurnover24hUsd: z.number().min(0).default(0),
+  confirmSec: z.number().min(0).max(3600).default(0),
+  resolveAfterSec: z.number().min(0).max(86_400).default(900),
+  cooldownMinutes: z.number().min(0).max(10_080).default(120),
+  minUpdateIntervalSec: z.number().min(0).max(86_400).default(300),
+  /** A Hyperliquid trade of at least this notional adds both wallets to the watch list, USD. */
+  discoverTradeUsd: z.number().min(1_000).default(250_000),
+  /** Also watch wallets seen executing TWAP slices. */
+  discoverTwapWallets: z.boolean().default(true),
+  /** Wallets watched at most; the least recently active give way. */
+  maxWallets: z.number().int().min(1).max(2_000).default(300),
+  /** Seconds between two position requests (one wallet each; weight 2 of the 1,200 per minute). */
+  pollIntervalSec: z.number().min(0.5).max(60).default(1.5),
+  /** Positions smaller than this are not reported, USD. */
+  minPositionUsd: z.number().min(0).default(1_000_000),
+  /** An open, increase or reduction of at least this much between two polls, USD. */
+  minChangeUsd: z.number().min(0).default(500_000),
+  /** Report large positions whose mark price is within this distance of their liquidation price, percent. */
+  liquidationDistancePct: z.number().min(0).max(50).default(5),
+  signalOpens: z.boolean().default(true),
+  signalReductions: z.boolean().default(true),
+  signalNearLiquidation: z.boolean().default(true),
+});
+
+/** Stage 7, Phase 4.4, Bot 11: which exchange moves first, and lagging venues. */
+export const leadLagSettingsSchema = z.object({
+  ...commonSettingsShape,
+  confirmSec: z.number().min(0).max(3600).default(0),
+  resolveAfterSec: z.number().min(0).max(86_400).default(20),
+  cooldownMinutes: z.number().min(0).max(10_080).default(30),
+  minUpdateIntervalSec: z.number().min(0).max(86_400).default(10),
+  /**
+   * Signal moves of at least this much on the leading exchange, percent. The collector records moves
+   * from LEAD_LAG_MIN_MOVE_PCT within LEAD_LAG_WINDOW_SEC (env); smaller values here change nothing.
+   */
+  minMovePct: z.number().min(0.05).max(20).default(0.6),
+  /** A venue is lagging while it has moved less than this share of the leader's move. */
+  maxLagShare: z.number().min(0).max(0.9).default(0.3),
+  /** Depth at the lagging venue's best level on the entry side, USD. */
+  minDepthUsd: z.number().min(0).default(5_000),
+  /** Venues whose measured feed delay (p95) is above this are left out, ms. */
+  maxFeedDelayMs: z.number().min(100).max(30_000).default(3_000),
+  /** Signal lagging venues (the statistics are collected either way). */
+  signalLaggards: z.boolean().default(true),
+  /** Hours of moves behind the per-coin statistics. */
+  statsHours: z.number().min(1).max(720).default(24),
+});
+
 export type CommonSettings = z.output<z.ZodObject<typeof commonSettingsShape>>;
 export type LiquidationsSettings = z.output<typeof liquidationsSettingsSchema>;
 export type CarrySettings = z.output<typeof carrySettingsSchema>;
 export type ActivitySettings = z.output<typeof activitySettingsSchema>;
 export type CrowdSettings = z.output<typeof crowdSettingsSchema>;
+export type ListingsSettings = z.output<typeof listingsSettingsSchema>;
+export type WhalesSettings = z.output<typeof whalesSettingsSchema>;
+export type LeadLagSettings = z.output<typeof leadLagSettingsSchema>;
 export type AdaptiveSettings = z.output<z.ZodObject<typeof adaptiveSettingsShape>>;
 export type TwapSettings = z.output<typeof twapSettingsSchema>;
 export type SpreadSettings = z.output<typeof spreadSettingsSchema>;
@@ -515,6 +601,9 @@ export const SCANNER_SETTINGS_SCHEMAS: Record<ScannerId, z.ZodObject> = {
   carry: carrySettingsSchema,
   activity: activitySettingsSchema,
   crowd: crowdSettingsSchema,
+  listings: listingsSettingsSchema,
+  whales: whalesSettingsSchema,
+  'lead-lag': leadLagSettingsSchema,
 };
 
 /**

@@ -3,6 +3,7 @@ import {
   connectRedis,
   createRedis,
   readExchangeHealth,
+  readLeadLagMoves,
   readFeeTiers,
   readQuoteRate,
   readRestPauses,
@@ -26,6 +27,7 @@ import {
   type ExchangeId,
   type QuoteRate,
   type StoredFeeTiers,
+  type StoredLeadLagMoves,
 } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
 import { TelegramNotifier, telegramConfigFromEnv } from './notifier.js';
@@ -57,6 +59,12 @@ import { createLiquidationsScanner } from './scanners/liquidations.js';
 import { createCarryScanner } from './scanners/carry.js';
 import { createActivityScanner } from './scanners/activity.js';
 import { createCrowdScanner } from './scanners/crowd.js';
+import { createListingsScanner } from './scanners/listings.js';
+import { createWhalesScanner } from './scanners/whales.js';
+import { createLeadLagScanner } from './scanners/lead-lag.js';
+import { ListingBook, prismaListingSource } from './listing-book.js';
+import { LeadLagBook, prismaLeadLagSource } from './lead-lag-book.js';
+import { WhaleWatcher } from './hl-whales.js';
 
 const TICK_MS = 1_000;
 const COUNTS_EVERY_MS = 60_000;
@@ -79,6 +87,9 @@ const FLOW_EVERY_MS = 15_000;
 const LIQUIDATIONS_EVERY_MS = 5_000;
 const LIQ_BASELINE_EVERY_MS = 15 * 60_000;
 const LONG_SHORT_EVERY_MS = 5 * 60_000;
+/** Stage 7, Phase 4: listings change at most every 15 minutes per exchange; lead-lag stats are hours deep. */
+const LISTINGS_EVERY_MS = 30_000;
+const LEAD_LAG_STATS_EVERY_MS = 5 * 60_000;
 
 /** Analytics engine: scanners → signals → Telegram, PostgreSQL and Redis. */
 async function main(): Promise<void> {
@@ -164,6 +175,12 @@ async function main(): Promise<void> {
   const liqDays = () => Number(settings.get('liquidations').settings.baselineDays ?? 7);
   const longShort = new LongShortBook(prismaLongShortSource(prisma));
   const longShortDays = () => Number(settings.get('crowd').settings.baselineDays ?? 7);
+  // Stage 7, Phase 4: listings (collector table), Hyperliquid wallets, lead-lag moves and statistics.
+  const listingBook = new ListingBook(prismaListingSource(prisma));
+  const whaleWatcher = new WhaleWatcher(createPublicRestClient('hyperliquid', logger), logger);
+  const leadLagBook = new LeadLagBook(prismaLeadLagSource(prisma));
+  let leadLagMoves: StoredLeadLagMoves | null = null;
+  const leadLagStats = () => (leadLagBook.loadedAt > 0 ? leadLagBook : null);
   const scanners = [
     createFairPriceScanner(fairDeps),
     createOpenInterestScanner(oiDeps, oiContext),
@@ -173,6 +190,7 @@ async function main(): Promise<void> {
       quoteRate: () => quoteRate,
       latency: () => latency,
       fees,
+      leadLag: leadLagStats,
     }),
     createTwapScanner(tradeBuffer, twapWatcher, twapFills),
     createLiquidationsScanner(() => ({
@@ -189,6 +207,9 @@ async function main(): Promise<void> {
       history,
     })),
     createCrowdScanner({ book: longShort, history }),
+    createListingsScanner({ book: listingBook, history }),
+    createWhalesScanner({ watcher: whaleWatcher }),
+    createLeadLagScanner({ moves: () => leadLagMoves, stats: leadLagStats, latency: () => latency }),
   ];
   // Outcome tracking and Spread paper trades (Stage 7, Phase 1B) start when a signal opens.
   const outcomes = new OutcomeTracker(new PrismaOutcomeStore(prisma), logger);
@@ -406,6 +427,33 @@ async function main(): Promise<void> {
     liqBook.refreshBaselines(Date.now(), liqDays()),
   );
   const refreshLongShort = guarded('long/short ratios', () => longShort.refresh(Date.now(), longShortDays()));
+  const refreshListings = guarded('listings', () => {
+    const s = settings.get('listings').settings;
+    return listingBook.refresh(Date.now(), Number(s.trackHours ?? 6), Number(s.delistingHours ?? 1));
+  });
+  const refreshLeadLagStats = guarded('lead-lag statistics', () =>
+    leadLagBook.refresh(Date.now(), Number(settings.get('lead-lag').settings.statsHours ?? 24)),
+  );
+  void refreshListings();
+  void refreshLeadLagStats();
+  const listingsTimer = setInterval(() => void refreshListings(), LISTINGS_EVERY_MS);
+  const leadLagStatsTimer = setInterval(() => void refreshLeadLagStats(), LEAD_LAG_STATS_EVERY_MS);
+  // Whale positions are polled only while the bot is on (they use Hyperliquid's request budget).
+  const syncWhales = (now: number) => {
+    const w = settings.get('whales');
+    if (!w.enabled) return whaleWatcher.stop();
+    const s = w.settings;
+    whaleWatcher.start(Number(s.pollIntervalSec ?? 1.5) * 1_000);
+    whaleWatcher.discover(
+      tradeBuffer,
+      {
+        discoverTradeUsd: Number(s.discoverTradeUsd ?? 250_000),
+        discoverTwapWallets: s.discoverTwapWallets !== false,
+        maxWallets: Number(s.maxWallets ?? 300),
+      },
+      now,
+    );
+  };
   void refreshFlow();
   void refreshLiquidations().then(() => refreshLiqBaselines());
   void refreshLongShort();
@@ -435,6 +483,8 @@ async function main(): Promise<void> {
         historyAt = now;
       }
       const view = await readView(redis, now);
+      leadLagMoves = await readLeadLagMoves(redis).catch(() => null);
+      syncWhales(now);
       await runner.tick(view, now);
       outcomes.tick(view, now);
       paper.tick(
@@ -480,6 +530,9 @@ async function main(): Promise<void> {
     clearInterval(liqTimer);
     clearInterval(liqBaselineTimer);
     clearInterval(longShortTimer);
+    clearInterval(listingsTimer);
+    clearInterval(leadLagStatsTimer);
+    whaleWatcher.stop();
     tradeFeed.stop();
     await twapWatcher.stop();
     await engine.settle();

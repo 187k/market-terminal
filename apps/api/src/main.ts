@@ -20,6 +20,7 @@ import {
 } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
 import { createAssetSource } from './assets.js';
+import { createLeadLagSource } from './lead-lag.js';
 import { createLiquidationSource } from './liquidations.js';
 import { createMarketSource } from './markets.js';
 import { createOverviewSource } from './overview.js';
@@ -86,6 +87,7 @@ async function main(): Promise<void> {
     assets: createAssetSource(redis, prisma, scanners),
     overview: createOverviewSource(redis, prisma),
     liquidations: createLiquidationSource(redis, prisma),
+    leadLag: createLeadLagSource(prisma),
     performance: createPerformanceSource(prisma),
     terminal: createTerminalSource({
       ...redisTerminalReaders(redis),

@@ -19,8 +19,10 @@ import {
   type SpreadExecution,
   type SpreadLeg,
   type SpreadSettings,
+  type LeadLagStats,
 } from '@mip/core';
 import { DEFAULT_FEES_ONLY, type FeeLookup } from '../fees.js';
+import { laggingLegNote } from '../lead-lag-book.js';
 import { esc, exchangeName, footer, link, pct, price, rate, usd } from '../format.js';
 import { val, type MarketView, type ViewRow } from '../view.js';
 import {
@@ -64,6 +66,8 @@ export interface SpreadExtras {
   quoteRate?: () => QuoteRate | null;
   latency?: () => Partial<Record<ExchangeId, ExchangeLatency>>;
   fees?: FeeLookup;
+  /** Stage 7, 4.4: per-coin lead-lag statistics; a leg that usually trails is named in the risk notes. */
+  leadLag?: () => { stats(assetId: string): LeadLagStats | null } | null;
 }
 
 /** 5-minute baseline buckets per hour (minBaselineHours → samples). */
@@ -301,6 +305,11 @@ export async function evaluateSpread(
         reasons.push(
           `low reliability: ${exchangeName(l.exchange)} feed delay ${l.latencyP95Ms === null || l.latencyP95Ms === undefined ? 'unknown' : `p95 ${Math.round(l.latencyP95Ms)} ms`}`,
         );
+    const lag = laggingLegNote(extras.leadLag?.()?.stats(assetId) ?? null, buy.exchange, sell.exchange);
+    const leadLagNote = lag
+      ? `${exchangeName(lag.slow)} usually trails ${exchangeName(lag.fast)} on this coin (median ${Math.round(lag.delayMs)} ms over ${lag.moves} moves): the gap may be the delay`
+      : null;
+    if (leadLagNote) reasons.push(leadLagNote);
     if (grossPct > 2) reasons.push('unusually large gap: check both markets before acting');
     if ((buy.turnover24h ?? 0) < 5e6 || (sell.turnover24h ?? 0) < 5e6) reasons.push('low volume on one leg');
     if (fundingCost > 0) reasons.push('funding works against the position');
@@ -327,6 +336,7 @@ export async function evaluateSpread(
       compatibility,
       risk: { level: reasons.length >= 3 ? 'high' : reasons.length === 2 ? 'medium' : 'low', reasons },
       correctedSkewMs,
+      leadLagNote,
       thresholdBasis: adaptive?.basis ?? null,
       zThreshold: s.zThreshold,
       pairBaseline:

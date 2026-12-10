@@ -116,6 +116,36 @@ describe('Activity anomalies (Bot 8)', () => {
     expect(r.warnings.join(' ')).toContain('warming up');
   });
 
+  it('an OI change alone does not count unless requireFlowMetric is off (Phase 4)', () => {
+    const v = makeView(
+      [
+        { exchange: 'bybit', symbol: 'BTCUSDT', values: { last: 101, turnover24h: 5e9, openInterest: 1100 } },
+        {
+          exchange: 'binance',
+          symbol: 'BTCUSDT',
+          values: { last: 101, turnover24h: 9e9, openInterest: 1100 },
+        },
+      ],
+      NOW,
+    );
+    const oi = new Float64Array(LEN).map((_, i) => 1000 * (1 + 0.001 * ((i % 5) - 2)));
+    const d: ActivityDeps = {
+      ...deps({ bybit: minutes(null), binance: minutes(null) }),
+      oiBaselines: { loadedTo: book().loadedTo, series: () => oi },
+      history: historyOf({
+        'bybit:BTCUSDT': [{ ts: NOW - 5 * MIN, last: 101, openInterest: 1000 }],
+        'binance:BTCUSDT': [{ ts: NOW - 5 * MIN, last: 101, openInterest: 1000 }],
+      }),
+    };
+    const base = { ...s, windows: ['5m' as const], minWindowVolumeUsd: 0 };
+    expect(evaluateActivity(v, base, d, NOW).candidates).toEqual([]);
+    const off = evaluateActivity(v, { ...base, requireFlowMetric: false }, d, NOW);
+    expect(off.candidates).toHaveLength(1);
+    const ex = (off.candidates[0]!.data as ActivityData).exchanges[0]!;
+    expect(ex.metrics.openInterest.anomalous).toBe(true);
+    expect(ex.metrics.volume.anomalous).toBe(false);
+  });
+
   it('a window with an unrecorded minute is not judged on flow metrics', () => {
     const gap = minutes(0).slice(1);
     const r = evaluateActivity(view(), { ...s, windows: ['5m'] }, deps({ bybit: gap, binance: gap }), NOW);

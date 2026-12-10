@@ -14,6 +14,9 @@ import {
   type CarryData,
   type CrowdData,
   type LiquidationsData,
+  type LeadLagData,
+  type ListingsData,
+  type WhalesData,
 } from '@mip/core/types';
 import {
   formatCompact,
@@ -29,6 +32,7 @@ import { directionTone, exName, headline, signTone } from '../signalView';
 
 import { dash, Facts, Link, n, Notes, pct, usd } from './DetailParts';
 import { ActivityDetails, CarryDetails, CrowdDetails, LiquidationsDetails } from './Phase3Details';
+import { LeadLagDetails, ListingsDetails, WhalesDetails } from './Phase4Details';
 
 function FairPrice({ d }: { d: Partial<FairPriceData> }) {
   const now = useNow();
@@ -790,6 +794,9 @@ export function SignalDetails({ signal }: { signal: SignalDto }) {
       {signal.scanner === 'carry' && <CarryDetails d={d as Partial<CarryData>} />}
       {signal.scanner === 'activity' && <ActivityDetails d={d as Partial<ActivityData>} />}
       {signal.scanner === 'crowd' && <CrowdDetails d={d as Partial<CrowdData>} />}
+      {signal.scanner === 'listings' && <ListingsDetails d={d as Partial<ListingsData>} />}
+      {signal.scanner === 'whales' && <WhalesDetails d={d as Partial<WhalesData>} />}
+      {signal.scanner === 'lead-lag' && <LeadLagDetails d={d as Partial<LeadLagData>} />}
       <p className="small muted disclaimer">Analytical signal, not a trading recommendation.</p>
     </div>
   );

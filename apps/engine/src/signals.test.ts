@@ -512,4 +512,82 @@ describe('SignalEngine noise controls (Stage 7)', () => {
     engine.process('fair-price', s, [c({ value: -1 })], 300_000); // reopens within cooldown
     expect(opened).toHaveLength(1);
   });
+
+  describe('scope groups (Phase 4 fix: kinds of cross-exchange findings stay apart)', () => {
+    const grouped: ScannerDefinition = {
+      ...def,
+      scopeGroup: (x) => {
+        const d = x.data as { kind?: string; side?: string };
+        return d.kind && d.side ? `${d.kind}:${d.side}` : null;
+      },
+    };
+    const liq = (kind: string, side: string, direction: string, strength = 2): Candidate =>
+      c({
+        key: `${kind}:BTC:${side}`,
+        exchange: null,
+        symbol: null,
+        asset: 'BTC',
+        direction,
+        data: { kind, side },
+        strength,
+      });
+    const make = (store = new MemoryStore()) => {
+      const notifier = new FakeNotifier();
+      const engine = new SignalEngine({ store, notifier, logger });
+      engine.register(grouped);
+      return { store, notifier, engine };
+    };
+    const s = { ...stage7, normalDelivery: 'message' as const };
+
+    it('a cascade and the later "exhausting" are two signals with their own messages', async () => {
+      const t = make();
+      t.engine.process('fair-price', s, [liq('cascade', 'long', 'DOWN')], 1_000);
+      await t.engine.settle();
+      t.engine.process('fair-price', s, [liq('exhausting', 'long', 'UP', 1)], 6_000);
+      await t.engine.settle();
+      expect(
+        t.engine
+          .active('fair-price')
+          .map((x) => [x.key, x.direction])
+          .sort(),
+      ).toEqual([
+        ['asset:BTC:cascade:long', 'DOWN'],
+        ['asset:BTC:exhausting:long', 'UP'],
+      ]);
+      expect(t.notifier.sent).toHaveLength(2);
+    });
+
+    it('long and short cascades on one coin stay separate', async () => {
+      const t = make();
+      t.engine.process(
+        'fair-price',
+        s,
+        [liq('cascade', 'long', 'DOWN'), liq('cascade', 'short', 'UP')],
+        1_000,
+      );
+      await t.engine.settle();
+      expect(t.engine.active('fair-price')).toHaveLength(2);
+    });
+
+    it('adopts a signal stored under the old pair key instead of announcing it again', async () => {
+      const store = new MemoryStore();
+      const old = make(store);
+      // Before the fix: one pair key per coin.
+      old.engine.process(
+        'fair-price',
+        { ...s, cooldownScope: 'signal' },
+        [liq('cascade', 'long', 'DOWN')],
+        1_000,
+      );
+      await old.engine.settle();
+      const row = [...store.rows.values()][0]!;
+      store.rows.set(row.id, { ...row, key: 'asset:BTC:pair' });
+      const t = make(store);
+      await t.engine.restore(10_000, 30 * 60_000);
+      t.engine.process('fair-price', s, [liq('cascade', 'long', 'DOWN')], 10_000);
+      await t.engine.settle();
+      expect(t.engine.active('fair-price').map((x) => x.key)).toEqual(['asset:BTC:cascade:long']);
+      expect(t.notifier.sent).toHaveLength(0);
+    });
+  });
 });

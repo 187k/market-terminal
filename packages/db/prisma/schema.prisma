@@ -401,3 +401,50 @@ model RollupDay {
 
   @@map("rollup_days")
 }
+
+/// Every perpetual each exchange has listed as tradable (Stage 7, Phase 4.2, Bot 9). The collector
+/// compares each instrument list (start, every 15-minute re-sync) with these rows: a new symbol is a
+/// listing, a symbol that left the tradable list is a delisting (delisted, settling or close-only).
+/// `seeded` rows were already listed when the exchange was first seen and are never announced.
+/// Delisted rows are purged after LISTING_RETENTION_DAYS.
+model InstrumentListing {
+  exchange        String
+  symbol          String
+  asset           String
+  multiplier      Float
+  firstSeenAt     DateTime  @db.Timestamptz(3)
+  lastSeenAt      DateTime  @db.Timestamptz(3)
+  /// The exchange's own listing time, when it publishes one.
+  launchTime      DateTime? @db.Timestamptz(3)
+  seeded          Boolean
+  delistedAt      DateTime? @db.Timestamptz(3)
+  /// The instrument was in the monitored universe when it left the list.
+  delistedTracked Boolean   @default(false)
+
+  @@id([exchange, symbol])
+  @@index([firstSeenAt])
+  @@index([delistedAt])
+  @@map("instrument_listings")
+}
+
+/// Fast moves of one coin and which exchange moved first (Stage 7, Phase 4.4, Bot 11). Written by the
+/// collector once a move's follow-up window has passed; `venues` holds every venue's move, first
+/// crossing time, delay behind the leader and how its time was taken (LeadLagMoveVenue[]).
+/// Purged after LEAD_LAG_RETENTION_DAYS.
+model LeadLagMove {
+  id            BigInt   @id @default(autoincrement())
+  assetId       String
+  asset         String
+  /// The leader's first crossing (exchange time).
+  ts            DateTime @db.Timestamptz(3)
+  direction     String
+  leader        String
+  leaderMovePct Float
+  thresholdPct  Float
+  windowMs      Int
+  venues        Json
+
+  @@index([ts])
+  @@index([assetId, ts])
+  @@map("lead_lag_moves")
+}

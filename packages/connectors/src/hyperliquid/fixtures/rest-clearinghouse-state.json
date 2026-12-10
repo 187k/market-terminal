@@ -1,0 +1,88 @@
+{
+  "marginSummary": {
+    "accountValue": "546098.688804",
+    "totalNtlPos": "3130622.2185",
+    "totalRawUsd": "-1571034.315896",
+    "totalMarginUsed": "156967.270565"
+  },
+  "crossMarginSummary": {
+    "accountValue": "546098.688804",
+    "totalNtlPos": "3130622.2185",
+    "totalRawUsd": "-1571034.315896",
+    "totalMarginUsed": "156967.270565"
+  },
+  "crossMaintenanceMarginUsed": "43260.482013",
+  "withdrawable": "232263.227704",
+  "assetPositions": [
+    {
+      "type": "oneWay",
+      "position": {
+        "coin": "BTC",
+        "szi": "54.8676",
+        "leverage": {
+          "type": "cross",
+          "value": 20
+        },
+        "entryPx": "48211.7",
+        "positionValue": "2615154.4188000001",
+        "unrealizedPnl": "-30107.072427",
+        "returnOnEquity": "-0.2276302175",
+        "liquidationPx": "38382.4182471387",
+        "marginUsed": "130757.72094",
+        "maxLeverage": 40,
+        "cumFunding": {
+          "allTime": "-25051.392743",
+          "sinceOpen": "12557.340974",
+          "sinceChange": "0.0"
+        }
+      }
+    },
+    {
+      "type": "oneWay",
+      "position": {
+        "coin": "ETH",
+        "szi": "-343.9054",
+        "leverage": {
+          "type": "cross",
+          "value": 20
+        },
+        "entryPx": "1462.23",
+        "positionValue": "506744.6069",
+        "unrealizedPnl": "-3874.196639",
+        "returnOnEquity": "-0.154083301",
+        "liquidationPx": "2906.971629433",
+        "marginUsed": "25337.230345",
+        "maxLeverage": 25,
+        "cumFunding": {
+          "allTime": "-1798.763661",
+          "sinceOpen": "-1741.332086",
+          "sinceChange": "0.0"
+        }
+      }
+    },
+    {
+      "type": "oneWay",
+      "position": {
+        "coin": "ZEC",
+        "szi": "11.48",
+        "leverage": {
+          "type": "cross",
+          "value": 10
+        },
+        "entryPx": "869.8056",
+        "positionValue": "8723.1928",
+        "unrealizedPnl": "-1262.176519",
+        "returnOnEquity": "-1.2640258749",
+        "liquidationPx": null,
+        "marginUsed": "872.31928",
+        "maxLeverage": 10,
+        "cumFunding": {
+          "allTime": "59.532609",
+          "sinceOpen": "59.701263",
+          "sinceChange": "59.50038"
+        }
+      }
+    }
+  ],
+  "time": 1796922245772
+}

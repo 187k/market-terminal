@@ -78,10 +78,7 @@ export function LiquidationsDetails({ d }: { d: Partial<LiquidationsData> }) {
           </tbody>
         </table>
       </div>
-      <Notes
-        title="Not included"
-        items={(d.missing ?? []).map((m) => `${exName(m.exchange)}: ${m.reason}`)}
-      />
+      <Notes title="Coverage" items={(d.missing ?? []).map((m) => `${exName(m.exchange)}: ${m.reason}`)} />
     </>
   );
 }

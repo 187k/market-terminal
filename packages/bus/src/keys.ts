@@ -29,6 +29,8 @@ export const KEYS = {
   feeTiers: `${PREFIX}:fees`,
   /** The collector's per-instrument trade filter, USD (collector → engine, api; Stage 7, 2D). */
   tradeFilter: `${PREFIX}:trades:filter`,
+  /** Fast moves of the last minute and who moved first (collector → engine; Stage 7, 4.4). */
+  leadLagMoves: `${PREFIX}:leadlag:moves`,
 } as const;
 
 export const CHANNELS = {

@@ -22,7 +22,11 @@ export type ConnectorEvents = {
 /** Receives normalised data from connectors. Called synchronously on the hot path; keep it cheap. */
 export interface MarketSink {
   market(exchange: ExchangeId, update: MarketUpdate): void;
-  instruments(exchange: ExchangeId, list: InstrumentInfo[]): void;
+  /**
+   * The exchange's tradable instruments, at start and on every re-sync; `boot` carries the REST
+   * snapshot of the same load (prices of untracked instruments, e.g. a new listing; Phase 4.2).
+   */
+  instruments(exchange: ExchangeId, list: InstrumentInfo[], boot?: MarketsBootstrap): void;
   /** Public trades of tracked symbols (optional: connectors skip trade work without it). */
   trade?(trade: TradeEvent): void;
   /** Liquidations reported by the exchange for tracked symbols (optional, like trades). */
@@ -179,7 +183,7 @@ export abstract class BaseConnector extends EventEmitter<ConnectorEvents> implem
   /** Reloads instruments and the REST snapshot; forwards both to the sink. */
   protected async refreshMarkets(): Promise<void> {
     const boot = await this.loadMarkets();
-    this.sink.instruments(this.exchange, boot.instruments);
+    this.sink.instruments(this.exchange, boot.instruments, boot);
     const listed = new Set(boot.instruments.map((i) => i.symbol));
     const gone = this.tracked().filter((s) => !listed.has(s));
     if (gone.length > 0) {

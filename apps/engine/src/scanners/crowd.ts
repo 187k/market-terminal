@@ -233,11 +233,18 @@ export function formatCrowd(
   return lines.filter(Boolean).join('\n');
 }
 
+/** Crowded side and top-trader divergence, long and short: separate signals per coin. */
+export function crowdScopeGroup(c: { data: Record<string, unknown> }): string | null {
+  const { kind, side } = c.data as Partial<CrowdData>;
+  return kind && side ? `${kind}:${side}` : null;
+}
+
 export function createCrowdScanner(deps: CrowdDeps): ScannerDefinition<CrowdSettings> {
   return {
     id: 'crowd',
     intervalMs: 60_000,
     evaluate: (view, settings, now) => evaluateCrowd(view, settings, deps, now),
     format: formatCrowd,
+    scopeGroup: crowdScopeGroup,
   };
 }

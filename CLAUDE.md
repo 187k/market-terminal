@@ -14,7 +14,7 @@ Other documents:
 
 - Real-time market data for crypto perpetuals from eight exchanges: Bybit, Binance, MEXC, Hyperliquid, Bitget, BingX, Gate and OKX (OKX added in Stage 7, Phase 3).
 - The data is normalised into one model.
-- Nine analytical scanners run on it: Fair Price, Open Interest, Funding Rate, Cross-Exchange Spread, TWAP/DCA and, since Stage 7 Phase 3, Liquidation Cascades, Carry, Activity Anomalies and Crowd Positioning.
+- Twelve analytical scanners run on it: Fair Price, Open Interest, Funding Rate, Cross-Exchange Spread, TWAP/DCA; since Stage 7 Phase 3, Liquidation Cascades, Carry, Activity Anomalies and Crowd Positioning; since Phase 4, New Listings, Hyperliquid Whales and Lead-Lag.
 - Each scanner posts to its own Telegram bot and topic.
 - A dark React dashboard shows everything, including a view-only terminal (chart, order book, trades) per instrument.
 

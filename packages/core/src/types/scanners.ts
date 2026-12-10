@@ -1,6 +1,7 @@
 /**
  * The analytical modules. Each becomes one Telegram bot / topic and one dashboard window. The
- * first five are the original scanners; Stage 7, Phase 3 added liquidations, carry, activity and crowd.
+ * first five are the original scanners; Stage 7, Phase 3 added liquidations, carry, activity and crowd;
+ * Phase 4 added listings, whales and lead-lag.
  */
 export const SCANNER_IDS = [
   'fair-price',
@@ -12,6 +13,9 @@ export const SCANNER_IDS = [
   'carry',
   'activity',
   'crowd',
+  'listings',
+  'whales',
+  'lead-lag',
 ] as const;
 
 export type ScannerId = (typeof SCANNER_IDS)[number];
@@ -71,5 +75,21 @@ export const SCANNERS: readonly ScannerInfo[] = [
     id: 'crowd',
     name: 'Crowd Positioning',
     summary: 'Long/short ratios far from normal with funding and OI the same way; top traders vs everyone.',
+  },
+  {
+    id: 'listings',
+    name: 'New Listings',
+    summary:
+      'New perpetuals on any exchange (where else the coin trades, spread, funding, OI) and delistings.',
+  },
+  {
+    id: 'whales',
+    name: 'Hyperliquid Whales',
+    summary: 'Large positions of public Hyperliquid wallets: opens, reductions, nearing liquidation.',
+  },
+  {
+    id: 'lead-lag',
+    name: 'Lead-Lag',
+    summary: 'Which exchange moves first, the typical delay of the others, and venues still lagging a move.',
   },
 ];

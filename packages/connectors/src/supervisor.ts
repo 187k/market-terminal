@@ -150,7 +150,7 @@ export class ConnectorSupervisor extends EventEmitter<Events> {
       slot.connector = connector;
 
       const boot = await connector.loadMarkets();
-      this.#opts.sink.instruments(exchange, boot.instruments);
+      this.#opts.sink.instruments(exchange, boot.instruments, boot);
       this.#log.info({ exchange, instruments: boot.instruments.length }, 'markets loaded');
 
       step = 'select symbols';

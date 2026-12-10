@@ -17,3 +17,5 @@ export * from './carry.js';
 export * from './cascade.js';
 export * from './activity.js';
 export * from './crowd.js';
+export * from './whales.js';
+export * from './lead-lag.js';

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ExchangeId, InstrumentInfo } from '@mip/core';
 import type { CoinMarket } from '@mip/connectors';
 import {
+  addTier2,
   extendUniverse,
   quoteKey,
   selectByMarketCap,
@@ -163,5 +164,94 @@ describe('extendUniverse', () => {
     const ext = extendUniverse(base, 'binance', instruments, quotes, 0.15);
     expect(symbolsFor(ext, 'binance')).toEqual(['BTCUSDT', '1000PEPEUSDT']);
     expect(ext.assets[0]!.instruments.map((i) => i.exchange)).toEqual(['bybit', 'binance']);
+  });
+});
+
+describe('addTier2 (Stage 7, Phase 4.1)', () => {
+  const t1 = [inst('bybit', 'BTCUSDT', 'BTC'), inst('binance', 'BTCUSDT', 'BTC')];
+  const t2 = [
+    // Two exchanges, agreeing prices, most turnover: in.
+    inst('bybit', 'AAAUSDT', 'AAA'),
+    inst('gate', 'AAA_USDT', 'AAA'),
+    // Only one exchange: out.
+    inst('bybit', 'SOLOUSDT', 'SOLO'),
+    // Two exchanges, one priced 10x off: the outlier is a problem, one exchange left: out.
+    inst('bybit', 'BADUSDT', 'BAD'),
+    inst('mexc', 'BAD_USDT', 'BAD'),
+    // A CoinGecko coin with the same ticker and price: takes its id; with 1000x multiplier on one venue.
+    inst('bybit', 'CCCUSDT', 'CCC'),
+    inst('okx', '1000CCC-USDT-SWAP', 'CCC', 1000),
+    // A stablecoin: never.
+    inst('bybit', 'USDEUSDT', 'USDE'),
+    inst('gate', 'USDE_USDT', 'USDE'),
+    // Matches an excluded CoinGecko coin: out.
+    inst('bybit', 'XSTKUSDT', 'XSTK'),
+    inst('gate', 'XSTK_USDT', 'XSTK'),
+  ];
+  const q = new Map<string, Quote>([
+    [quoteKey('bybit', 'BTCUSDT'), { price: 65_000, turnover: 4e9 }],
+    [quoteKey('binance', 'BTCUSDT'), { price: 65_000, turnover: 9e9 }],
+    [quoteKey('bybit', 'AAAUSDT'), { price: 2, turnover: 5e7 }],
+    [quoteKey('gate', 'AAA_USDT'), { price: 2.01, turnover: 1e7 }],
+    [quoteKey('bybit', 'SOLOUSDT'), { price: 1, turnover: 9e9 }],
+    [quoteKey('bybit', 'BADUSDT'), { price: 1, turnover: 9e8 }],
+    [quoteKey('mexc', 'BAD_USDT'), { price: 10, turnover: 9e8 }],
+    [quoteKey('bybit', 'CCCUSDT'), { price: 0.005, turnover: 2e7 }],
+    [quoteKey('okx', '1000CCC-USDT-SWAP'), { price: 5.01, turnover: 1e7 }],
+    [quoteKey('bybit', 'USDEUSDT'), { price: 1, turnover: 8e9 }],
+    [quoteKey('gate', 'USDE_USDT'), { price: 1, turnover: 8e9 }],
+    [quoteKey('bybit', 'XSTKUSDT'), { price: 300, turnover: 7e9 }],
+    [quoteKey('gate', 'XSTK_USDT'), { price: 300, turnover: 7e9 }],
+  ]);
+  const base = selectByMarketCap([coin('bitcoin', 'btc', 65_000, 1.3e12, 1)], new Set(), {
+    size: 1,
+    instruments: [...t1, ...t2],
+    quotes: q,
+    maxDeviation: 0.15,
+  });
+  const coins = [coin('ccc-token', 'ccc', 0.005, 5e7, 400), coin('xstock', 'xstk', 300, 1e8, 300)];
+  const u = addTier2(base, {
+    size: 10,
+    instruments: [...t1, ...t2],
+    quotes: q,
+    maxDeviation: 0.15,
+    minExchanges: 2,
+    coins,
+    excludedIds: new Set(['xstock']),
+  });
+
+  it('adds coins on 2+ exchanges by turnover, after tier 1, labelled tier 2', () => {
+    expect(u.assets.map((a) => [a.id, a.tier, a.rank])).toEqual([
+      ['bitcoin', '1', 1],
+      ['AAA', '2', 2],
+      ['ccc-token', '2', 3],
+    ]);
+    expect(u.tier2Size).toBe(10);
+    expect(u.size).toBe(1);
+  });
+
+  it('takes the CoinGecko id only when the price matches, after the multiplier', () => {
+    const ccc = u.assets.find((a) => a.symbol === 'CCC')!;
+    expect(ccc.marketCapRank).toBe(400);
+    expect(ccc.instruments).toEqual([
+      { exchange: 'bybit', symbol: 'CCCUSDT' },
+      { exchange: 'okx', symbol: '1000CCC-USDT-SWAP' },
+    ]);
+    expect(u.assets.find((a) => a.symbol === 'AAA')!.marketCapUsd).toBeNull();
+  });
+
+  it('leaves out single-exchange coins, price outliers, stablecoins and excluded categories', () => {
+    for (const code of ['SOLO', 'BAD', 'USDE', 'XSTK'])
+      expect(u.assets.some((a) => a.symbol === code)).toBe(false);
+    expect(u.warnings.join(' ')).toContain('only 2 of 10');
+  });
+
+  it('size 0 marks tier 1 and adds nothing', () => {
+    const none = addTier2(base, { size: 0, instruments: t1, quotes: q, maxDeviation: 0.15, minExchanges: 2 });
+    expect(none.assets.map((a) => a.tier)).toEqual(['1']);
+  });
+
+  it('streams tier-2 symbols too', () => {
+    expect(symbolsFor(u, 'gate')).toEqual(['AAA_USDT']);
   });
 });

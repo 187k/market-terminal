@@ -59,10 +59,13 @@ function UniverseSummary({ universe }: { universe: UniverseInfo | null }) {
   if (!universe) return <span className="muted small">Universe not built yet</span>;
   const source = universe.source === 'coingecko' ? 'CoinGecko market cap' : '24 h perp turnover';
   const notes = universe.warnings.length + universe.problems.length;
+  const tier2 = universe.assets.filter((a) => a.tier === '2').length;
   return (
     <details className="universe small">
       <summary>
-        {universe.assets.length} assets · ranked by {source} · built {formatWhen(universe.builtAt)}
+        {universe.assets.length} assets
+        {tier2 > 0 ? ` (${universe.assets.length - tier2} top + ${tier2} tier 2 by perp turnover)` : ''} ·
+        ranked by {source} · built {formatWhen(universe.builtAt)}
         {notes > 0 ? (
           <span className="warn">
             {' '}
@@ -230,7 +233,18 @@ export function MarketPanel({
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.symbol}>
-                    <td className="num muted">{r.assetRank ?? ''}</td>
+                    <td className="num muted">
+                      {r.assetRank ?? ''}
+                      {r.assetTier === '2' ? (
+                        <span
+                          className="tier2"
+                          title="Tier 2: beyond the top coins, ranked by perpetual turnover"
+                        >
+                          {' '}
+                          T2
+                        </span>
+                      ) : null}
+                    </td>
                     <td>
                       {r.instrument && (
                         <button

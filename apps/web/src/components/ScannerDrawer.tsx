@@ -12,11 +12,12 @@ import { formatDuration, formatWhen } from '../format';
 import { commonColumns, SCANNER_COLUMNS, type Column } from '../signalView';
 import { Drawer } from './Drawer';
 import { FilterBar } from './FilterBar';
+import { LeadLagStatsView } from './Phase4Details';
 import { SettingsForm } from './SettingsForm';
 import { SignalDetails } from './SignalDetails';
 import { SortableTable } from './SortableTable';
 
-export type ScannerTab = 'active' | 'history' | 'settings';
+export type ScannerTab = 'active' | 'history' | 'stats' | 'settings';
 
 const PAGE = 50;
 
@@ -184,6 +185,8 @@ export function ScannerDrawer({
   const tabs: [ScannerTab, string][] = [
     ['active', `Active (${active.length})`],
     ['history', 'History'],
+    // Lead-lag: the statistics are the bot's main output (Stage 7, 4.4).
+    ...(scanner.id === 'lead-lag' ? ([['stats', 'Statistics']] as [ScannerTab, string][]) : []),
     ['settings', 'Settings'],
   ];
 
@@ -224,6 +227,7 @@ export function ScannerDrawer({
         </>
       )}
       {tab === 'history' && <History scanner={scanner} columns={columns} onUnauthorized={onUnauthorized} />}
+      {tab === 'stats' && <LeadLagStatsView onUnauthorized={onUnauthorized} />}
       {tab === 'settings' && <SettingsForm scanner={scanner.id} onUnauthorized={onUnauthorized} />}
     </Drawer>
   );

@@ -8,6 +8,7 @@ import {
 } from '@mip/bus';
 import {
   EXCHANGE_IDS,
+  tierOf,
   type AssetDetailResponse,
   type AssetHistorySeries,
   type AssetMarketRow,
@@ -79,6 +80,7 @@ export function buildAssetRows(
         fields: r.fields,
         assetId: entry?.id ?? null,
         assetRank: entry?.rank ?? null,
+        assetTier: entry ? tierOf(entry) : null,
         instrument: instruments?.instruments[raw.exchange]?.find((i) => i.symbol === r.symbol) ?? null,
       });
     }

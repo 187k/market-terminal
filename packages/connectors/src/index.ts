@@ -13,7 +13,12 @@ export { GateConnector, GATE_CAPABILITIES } from './gate/index.js';
 export { BitgetConnector, BITGET_CAPABILITIES } from './bitget/index.js';
 export { BingxConnector, BINGX_CAPABILITIES } from './bingx/index.js';
 export { HyperliquidConnector, HYPERLIQUID_CAPABILITIES } from './hyperliquid/index.js';
-export { isZeroHash } from './hyperliquid/parse.js';
+export {
+  isZeroHash,
+  parseClearinghouseState,
+  type HlAccountState,
+  type HlPosition,
+} from './hyperliquid/parse.js';
 export { MexcConnector, MEXC_CAPABILITIES } from './mexc/index.js';
 export { OkxConnector, OKX_CAPABILITIES } from './okx/index.js';
 export * from './coingecko/index.js';

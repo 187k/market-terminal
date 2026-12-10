@@ -2,7 +2,7 @@ import type { Logger, ScannerId, ScannerStatusDto } from '@mip/core';
 import type { ScannerDefinition } from './scanners/types.js';
 import type { SettingsStore } from './settings.js';
 import type { SignalEngine } from './signals.js';
-import type { MarketView } from './view.js';
+import { viewForTiers, type MarketView } from './view.js';
 
 interface RunState {
   lastRunAt: number | null;
@@ -64,7 +64,7 @@ export class ScannerRunner {
       }
       const started = performance.now();
       try {
-        const result = await def.evaluate(view, cfg.settings, now);
+        const result = await def.evaluate(viewForTiers(view, cfg.settings.tiers), cfg.settings, now);
         this.#opts.engine.process(def.id, cfg.settings, result.candidates, now);
         Object.assign(st, {
           evaluated: result.evaluated,

@@ -1,4 +1,5 @@
 import type { ExchangeId } from './exchanges.js';
+import type { UniverseTier } from './market.js';
 import type { OiWindow } from './scanners.js';
 
 /**
@@ -356,6 +357,8 @@ export interface SpreadData extends Record<string, unknown> {
   // Stage 7, Phase 2C (absent in older signals).
   /** Time between the two quotes after removing each exchange's measured delay, ms. */
   correctedSkewMs?: number;
+  /** Stage 7, 4.4: one leg usually trails the other on this coin (lead-lag statistics); null if not. */
+  leadLagNote?: string | null;
   thresholdBasis?: ThresholdBasis | null;
   zThreshold?: number;
   /** This pair's gross gap (before any USDC conversion) against its own history. */
@@ -451,13 +454,17 @@ export interface LiquidationsData extends Record<string, unknown> {
   /** The liquidated side's total in the window. */
   sideUsd: number;
   byExchange: LiquidationsExchangeData[];
-  /** Exchanges listing the coin whose liquidations are not published or not connected. */
+  /**
+   * Coverage notes per exchange listing the coin: no liquidation feed (not included), feed not
+   * connected the whole window (total is a lower bound), or stale market data (price / OI context).
+   */
   missing: { exchange: ExchangeId; reason: string }[];
   /** z-score of the side's window total (log10(1 + USD)) against the coin's 5-minute totals. */
   score: BaselineScore & { medianUsd: number | null };
   thresholdBasis: ThresholdBasis;
   /** Median price change over the window across the coin's exchanges, percent. */
   priceChangePct: number | null;
+  /** Price on the reference instrument at the window's start (stored snapshot), if stored. */
   priceBefore: number | null;
   priceNow: number | null;
   /** Median OI change over the window (each exchange's own base units), percent; exchanges behind it. */
@@ -606,4 +613,142 @@ export interface CrowdData extends Record<string, unknown> {
   exchanges: CrowdExchangeData[];
   oiWindowHours: number;
   turnover24h: number | null;
+}
+
+// --- Stage 7, Phase 4 ------------------------------------------------------------------------
+
+/** Another monitored venue of a newly listed coin. */
+export interface ListingVenueData {
+  exchange: ExchangeId;
+  symbol: string;
+  url: string | null;
+  /** Mid price per asset unit (multiplier applied); null without a fresh book. */
+  mid: number | null;
+  funding24hPct: number | null;
+  turnover24h: number | null;
+}
+
+/** Bot 9: a new perpetual on an exchange, or one that left the tradable list. */
+export interface ListingsData extends Record<string, unknown> {
+  kind: 'listing' | 'delisting';
+  asset: string;
+  exchange: ExchangeId;
+  symbol: string;
+  url: string | null;
+  /** When the collector first saw it in the exchange's instrument list (re-synced every 15 min). */
+  firstSeenAt: number;
+  /** The exchange's own listing time, when published. */
+  launchTime: number | null;
+  delistedAt: number | null;
+  /** Streamed as part of the monitored universe, and its tier; null with a reason otherwise. */
+  tier: UniverseTier | null;
+  notMonitoredReason: string | null;
+  /** Live values of the new instrument (per asset unit); null while not fresh. */
+  mid: number | null;
+  last: number | null;
+  spreadPct: number | null;
+  funding: { rate: number; intervalHours: number; rate24hPct: number; nextFundingTime: number | null } | null;
+  /** Open interest in asset units and USD, and its change since the first snapshot after listing. */
+  oi: {
+    value: number;
+    usd: number | null;
+    changeSinceFirstPct: number | null;
+    firstAt: number | null;
+  } | null;
+  turnover24h: number | null;
+  /** Other monitored venues of the coin. */
+  others: ListingVenueData[];
+  /** New instrument's mid vs the median mid of the other venues, percent; null without both. */
+  premiumPct: number | null;
+}
+
+/** One Hyperliquid position of a wallet. */
+export interface WhalePositionData {
+  side: 'long' | 'short';
+  /** Signed size in asset units is `side` × size. */
+  size: number;
+  notionalUsd: number;
+  entryPx: number | null;
+  liquidationPx: number | null;
+  leverage: number | null;
+  leverageType: string | null;
+  unrealizedPnlUsd: number | null;
+}
+
+/** Bot 10: a large position change of a public Hyperliquid wallet. */
+export interface WhalesData extends Record<string, unknown> {
+  kind: 'open' | 'increase' | 'reduce' | 'close' | 'near_liquidation';
+  /** Public on-chain address (never linked to a person). */
+  wallet: string;
+  asset: string;
+  exchange: 'hyperliquid';
+  symbol: string;
+  url: string | null;
+  /** Side of the position (before it, for a close). */
+  side: 'long' | 'short';
+  before: WhalePositionData | null;
+  now: WhalePositionData | null;
+  /** Change of notional between the two polls, USD (positive = larger). */
+  changeUsd: number;
+  mark: number | null;
+  /** Distance from mark to the liquidation price in the losing direction, percent. */
+  liquidationDistancePct: number | null;
+  accountValueUsd: number | null;
+  polledAt: number;
+  previousPollAt: number | null;
+  discoveredBy: 'trade' | 'twap';
+  walletsWatched: number;
+}
+
+/** One venue in a lead-lag move. */
+export interface LeadLagVenueData {
+  exchange: ExchangeId;
+  symbol: string;
+  url: string | null;
+  /** Move of the mid over the window, percent. */
+  movePct: number | null;
+  /** Corrected time it first moved half the leader's move (receive time − measured feed delay). */
+  firstMoveAt: number | null;
+  /** firstMoveAt − leader's, ms; null when it has not moved yet. */
+  delayMs: number | null;
+  feedDelayMs: number | null;
+  /** Value at the best level on the side one would take (ask when the move is up), USD. */
+  depthUsd: number | null;
+  lagging: boolean;
+}
+
+export interface LeadLagStatsVenue {
+  exchange: ExchangeId;
+  /** Moves of the coin this venue took part in. */
+  moves: number;
+  /** Moves it was first in. */
+  led: number;
+  /** Median delay behind the leader when it was not first, ms. */
+  medianDelayMs: number | null;
+}
+
+/** Per-coin lead-lag statistics over the last `hours`. */
+export interface LeadLagStats {
+  asset: string;
+  hours: number;
+  moves: number;
+  venues: LeadLagStatsVenue[];
+}
+
+/** Bot 11: the first exchange has moved and another has not caught up yet. */
+export interface LeadLagData extends Record<string, unknown> {
+  asset: string;
+  leader: ExchangeId;
+  leaderSymbol: string;
+  /** The lagging venue (the signal's instrument). */
+  exchange: ExchangeId;
+  symbol: string;
+  url: string | null;
+  move: 'up' | 'down';
+  leaderMovePct: number;
+  laggardMovePct: number | null;
+  windowSec: number;
+  movedAt: number;
+  venues: LeadLagVenueData[];
+  stats: LeadLagStats | null;
 }

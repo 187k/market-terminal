@@ -182,7 +182,20 @@ export interface UniverseAsset {
   marketCapUsd: number | null;
   priceUsd: number | null;
   instruments: { exchange: ExchangeId; symbol: string }[];
+  /**
+   * Universe tier (Stage 7, Phase 4.1): 1 = the top N by market cap (or turnover), 2 = the next
+   * coins by summed perpetual turnover listed on at least two exchanges, or a fresh listing.
+   * Absent on universes stored before Phase 4 (read as 1).
+   */
+  tier?: UniverseTier;
 }
+
+export const UNIVERSE_TIERS = ['1', '2'] as const;
+/** '1' or '2' (strings, so settings and JSON stay simple). */
+export type UniverseTier = (typeof UNIVERSE_TIERS)[number];
+
+/** Tier of a universe asset; universes stored before Phase 4 have tier 1 only. */
+export const tierOf = (a: Pick<UniverseAsset, 'tier'> | null | undefined): UniverseTier => a?.tier ?? '1';
 
 /** An exchange instrument that could not be tied to a universe asset safely. */
 export interface MappingProblem {
@@ -195,8 +208,10 @@ export interface MappingProblem {
 export interface UniverseInfo {
   source: 'coingecko' | 'volume';
   builtAt: number;
-  /** Requested size N. */
+  /** Requested size N (tier 1). */
   size: number;
+  /** Requested tier-2 size (0 or absent = no tier 2). */
+  tier2Size?: number;
   assets: UniverseAsset[];
   problems: MappingProblem[];
   warnings: string[];

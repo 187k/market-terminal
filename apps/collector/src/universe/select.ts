@@ -306,6 +306,218 @@ export function extendUniverse(
   return { ...universe, assets, problems };
 }
 
+export interface Tier2Options extends SelectOptions {
+  /** Exchanges (after the price check) a tier-2 coin must be listed on. */
+  minExchanges: number;
+  /** CoinGecko coins, when known: give a coin its id and catch excluded categories. */
+  coins?: readonly CoinMarket[];
+  excludedIds?: ReadonlySet<string>;
+}
+
+/**
+ * Adds tier 2 (Stage 7, Phase 4.1) to a tier-1 universe: the next `opts.size` coins by summed 24 h
+ * perpetual turnover among instruments tier 1 did not claim. Each coin must be listed on at least
+ * `minExchanges` exchanges whose prices agree within `maxDeviation` of their median (many tier-2
+ * coins have no fresh CoinGecko price, so the exchanges vouch for each other). Where a CoinGecko
+ * coin with the same ticker is priced near that median, the coin takes its id and market cap, and
+ * an excluded category (stablecoins, tokenised assets) keeps it out. Stablecoins and wrapped
+ * tokens of the volume ranking are never added.
+ */
+export function addTier2(base: UniverseInfo, opts: Tier2Options): UniverseInfo {
+  const tier1 = base.assets.map((a) => ({ ...a, tier: '1' as const }));
+  if (opts.size <= 0) return { ...base, tier2Size: 0, assets: tier1 };
+  const claimed = new Set(
+    base.assets.flatMap((a) => a.instruments.map((i) => quoteKey(i.exchange, i.symbol))),
+  );
+  const claimedIds = new Set(base.assets.map((a) => a.id));
+  const claimedCodes = new Set(
+    base.assets.flatMap((a) => [a.symbol, ...(OVERRIDES.aliases[a.id] ?? [])].map((c) => c.toUpperCase())),
+  );
+  const excludedCodes = new Set(OVERRIDES.volumeExcludedAssets);
+  const excludedIds = new Set([...(opts.excludedIds ?? []), ...OVERRIDES.excludedIds]);
+  const coinsBySymbol = new Map<string, CoinMarket[]>();
+  for (const c of opts.coins ?? []) {
+    const code = c.symbol.toUpperCase();
+    coinsBySymbol.set(code, [...(coinsBySymbol.get(code) ?? []), c]);
+  }
+
+  const ranked: {
+    asset: Omit<UniverseAsset, 'rank'>;
+    turnover: number;
+    problems: MappingProblem[];
+  }[] = [];
+  for (const [code, instruments] of byAsset(opts.instruments)) {
+    if (claimedCodes.has(code) || excludedCodes.has(code)) continue;
+    const candidates: Candidate[] = [];
+    for (const instrument of instruments) {
+      if (claimed.has(quoteKey(instrument.exchange, instrument.symbol))) continue;
+      const quote = opts.quotes.get(quoteKey(instrument.exchange, instrument.symbol));
+      if (quote) candidates.push({ instrument, quote, assetPrice: quote.price / instrument.multiplier });
+    }
+    if (candidates.length < opts.minExchanges) continue;
+    const reference = median(candidates.map((c) => c.assetPrice));
+    const problems: MappingProblem[] = [];
+    const accepted = candidates.filter((c) => {
+      const deviation = Math.abs(c.assetPrice / reference - 1);
+      if (deviation <= opts.maxDeviation) return true;
+      problems.push({
+        exchange: c.instrument.exchange,
+        symbol: c.instrument.symbol,
+        assetId: code,
+        reason: `price ${c.assetPrice.toPrecision(6)} is ${pct(deviation)} from the cross-exchange median ${reference.toPrecision(6)}`,
+      });
+      return false;
+    });
+    const chosen = onePerExchange(accepted);
+    if (chosen.length < opts.minExchanges) continue;
+    const consensus = median(chosen.map((c) => c.assetPrice));
+    // The CoinGecko coin with this ticker whose price matches the exchanges (tickers are not unique).
+    const coin =
+      (coinsBySymbol.get(code) ?? [])
+        .filter((c) => c.current_price && Math.abs(consensus / c.current_price - 1) <= opts.maxDeviation)
+        .sort((a, b) => (b.market_cap ?? 0) - (a.market_cap ?? 0))[0] ?? null;
+    if (coin && excludedIds.has(coin.id)) continue;
+    const id = coin?.id ?? code;
+    if (claimedIds.has(id)) continue;
+    ranked.push({
+      asset: {
+        id,
+        symbol: code,
+        name: coin?.name ?? code,
+        marketCapRank: coin?.market_cap_rank ?? null,
+        marketCapUsd: coin?.market_cap ?? null,
+        priceUsd: consensus,
+        instruments: chosen.map((c) => ({ exchange: c.instrument.exchange, symbol: c.instrument.symbol })),
+        tier: '2',
+      },
+      turnover: chosen.reduce((sum, c) => sum + (c.quote.turnover ?? 0), 0),
+      problems: problems.map((p) => ({ ...p, assetId: id })),
+    });
+  }
+  ranked.sort((a, b) => b.turnover - a.turnover);
+  const picked = ranked.slice(0, opts.size);
+  const warnings = [...base.warnings];
+  if (picked.length < opts.size)
+    warnings.push(
+      `tier 2: only ${picked.length} of ${opts.size} coins are listed on ${opts.minExchanges}+ exchanges with agreeing prices`,
+    );
+  return {
+    ...base,
+    tier2Size: opts.size,
+    assets: [...tier1, ...picked.map((r, i) => ({ ...r.asset, rank: tier1.length + i + 1 }))],
+    problems: [...base.problems, ...picked.flatMap((r) => r.problems)],
+    warnings,
+  };
+}
+
+/**
+ * New listings join the universe at once (Stage 7, Phase 4.2). A listing of a coin already in the
+ * universe is added to it when its price is within `maxDeviation` of the coin's reference price
+ * (the live cross-exchange price where the caller has one, else the build-time price); otherwise it
+ * is reported as a mapping problem, never added. A coin new to the universe joins tier 2 with this
+ * one instrument (a lone instrument cannot be mismatched against another venue; a second venue
+ * listing it later must pass the price check against it). An exchange that already has the coin
+ * keeps its instrument.
+ */
+export function addListings(
+  universe: UniverseInfo,
+  listings: readonly InstrumentInfo[],
+  quotes: Map<string, Quote>,
+  maxDeviation: number,
+  reference: (asset: UniverseAsset) => number | null = (a) => a.priceUsd,
+  /** Every known instrument (all exchanges): a coin new to the universe brings its other venues. */
+  instruments: readonly InstrumentInfo[] = [],
+): { universe: UniverseInfo; added: { exchange: ExchangeId; symbol: string }[] } {
+  const assets = universe.assets.map((a) => ({ ...a, instruments: [...a.instruments] }));
+  const problems = [...universe.problems];
+  const added: { exchange: ExchangeId; symbol: string }[] = [];
+  const taken = new Set(assets.flatMap((a) => a.instruments.map((i) => quoteKey(i.exchange, i.symbol))));
+  for (const l of listings) {
+    const key = quoteKey(l.exchange, l.symbol);
+    if (taken.has(key)) continue;
+    const quote = quotes.get(key);
+    const code = l.asset.toUpperCase();
+    const asset = assets.find(
+      (a) => a.symbol === code || (OVERRIDES.aliases[a.id] ?? []).some((c) => c.toUpperCase() === code),
+    );
+    if (!quote) {
+      problems.push({
+        exchange: l.exchange,
+        symbol: l.symbol,
+        assetId: asset?.id ?? code,
+        reason: 'new listing without a price yet',
+      });
+      continue;
+    }
+    const assetPrice = quote.price / l.multiplier;
+    if (asset) {
+      if (asset.instruments.some((i) => i.exchange === l.exchange)) continue;
+      const ref = reference(asset);
+      const deviation = ref ? Math.abs(assetPrice / ref - 1) : Infinity;
+      if (deviation > maxDeviation) {
+        problems.push({
+          exchange: l.exchange,
+          symbol: l.symbol,
+          assetId: asset.id,
+          reason: ref
+            ? `new listing priced ${assetPrice.toPrecision(6)} vs ${ref.toPrecision(6)} on the other exchanges (${pct(deviation)} apart): not added`
+            : 'new listing: no reference price to check it against',
+        });
+        continue;
+      }
+      asset.instruments.push({ exchange: l.exchange, symbol: l.symbol });
+      asset.instruments.sort((a, b) => EXCHANGE_IDS.indexOf(a.exchange) - EXCHANGE_IDS.indexOf(b.exchange));
+    } else {
+      if (OVERRIDES.volumeExcludedAssets.includes(code)) continue;
+      // The coin may already trade elsewhere below the tier-2 cut: those venues join with it when
+      // their prices agree with the new listing's (it is the coin being announced).
+      const others: Candidate[] = [];
+      for (const i of instruments) {
+        const k = quoteKey(i.exchange, i.symbol);
+        if (i.exchange === l.exchange || i.asset.toUpperCase() !== code || taken.has(k)) continue;
+        const q = quotes.get(k);
+        if (!q) continue;
+        const p = q.price / i.multiplier;
+        if (Math.abs(p / assetPrice - 1) <= maxDeviation)
+          others.push({ instrument: i, quote: q, assetPrice: p });
+        else
+          problems.push({
+            exchange: i.exchange,
+            symbol: i.symbol,
+            assetId: code,
+            reason: `price ${p.toPrecision(6)} vs ${assetPrice.toPrecision(6)} of the new ${l.exchange} listing (${pct(Math.abs(p / assetPrice - 1))} apart)`,
+          });
+      }
+      const venues = [
+        { exchange: l.exchange, symbol: l.symbol },
+        ...onePerExchange(others).map((c) => ({
+          exchange: c.instrument.exchange,
+          symbol: c.instrument.symbol,
+        })),
+      ];
+      venues.sort((a, b) => EXCHANGE_IDS.indexOf(a.exchange) - EXCHANGE_IDS.indexOf(b.exchange));
+      assets.push({
+        id: assets.some((a) => a.id === code) ? `${code}:${l.exchange}` : code,
+        symbol: code,
+        name: code,
+        rank: assets.length + 1,
+        marketCapRank: null,
+        marketCapUsd: null,
+        priceUsd: assetPrice,
+        instruments: venues,
+        tier: '2',
+      });
+      for (const v of venues) {
+        taken.add(quoteKey(v.exchange, v.symbol));
+        if (v.exchange !== l.exchange) added.push(v);
+      }
+    }
+    taken.add(key);
+    added.push({ exchange: l.exchange, symbol: l.symbol });
+  }
+  return { universe: { ...universe, assets, problems }, added };
+}
+
 /** Symbols of one exchange that belong to the universe. */
 export function symbolsFor(universe: UniverseInfo, exchange: ExchangeId): string[] {
   return universe.assets.flatMap((a) =>

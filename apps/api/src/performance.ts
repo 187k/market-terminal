@@ -72,6 +72,10 @@ export const DIRECTION_NOTES: Record<ScannerId, string> = {
   activity: 'Price continued in the direction it moved during the anomaly (continuation reading).',
   crowd:
     'Crowded side: price moved against the crowd (contrarian reading). Divergence: price moved the way the top traders lean.',
+  listings: 'No direction: the price move of the new instrument is recorded without a hit / miss.',
+  whales:
+    'Open / increase: price moved the way the wallet is positioned. Near liquidation: price moved further against the position. Reductions have no direction.',
+  'lead-lag': 'The lagging venue moved the way the leader had moved.',
 };
 
 export const METRIC_LABELS: Record<ScannerId, string | null> = {
@@ -84,6 +88,9 @@ export const METRIC_LABELS: Record<ScannerId, string | null> = {
   carry: 'Funding per 24 h, short − long leg, %',
   activity: 'OI change since opening, %',
   crowd: 'Funding per 24 h, %',
+  listings: null,
+  whales: null,
+  'lead-lag': null,
 };
 
 /** The standard note on every closed paper trade; anything else makes the result preliminary. */

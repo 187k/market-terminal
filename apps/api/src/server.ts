@@ -13,6 +13,7 @@ import {
   type CandlesResponse,
   type ExchangeId,
   type HealthResponse,
+  type LeadLagStatsResponse,
   type LiquidationHistoryResponse,
   type LiquidationLevelsResponse,
   type Logger,
@@ -26,6 +27,7 @@ import { isAssetCode, type AssetSource } from './assets.js';
 
 const DAY_MS = 86_400_000;
 import { registerAuth, requireAuth, type AuthConfig } from './auth.js';
+import type { LeadLagSource } from './lead-lag.js';
 import type { LiquidationSource } from './liquidations.js';
 import type { MarketSource } from './markets.js';
 import type { OverviewSource } from './overview.js';
@@ -49,6 +51,8 @@ export interface ServerDeps {
   overview: OverviewSource;
   liquidations: LiquidationSource;
   performance: PerformanceSource;
+  /** Stage 7, 4.4: lead-lag statistics; absent in tests that do not need it. */
+  leadLag?: LeadLagSource;
 }
 
 /** Realtime topics and how often each is re-read (the collector publishes once per second). */
@@ -164,6 +168,21 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
   app.get('/api/overview/perps', { preHandler: requireAuth }, async () => deps.overview.perps());
 
   app.get('/api/liquidations', { preHandler: requireAuth }, async () => deps.liquidations.overview());
+
+  app.get<{ Querystring: { hours?: string } }>(
+    '/api/lead-lag',
+    { preHandler: requireAuth },
+    async (request, reply): Promise<LeadLagStatsResponse | void> => {
+      if (!deps.leadLag)
+        return reply.code(503).send({ error: 'unavailable', message: 'Lead-lag source not configured' });
+      const raw = Number(request.query.hours ?? 24);
+      if (!Number.isFinite(raw))
+        return reply
+          .code(400)
+          .send({ error: 'bad_request', message: `Invalid hours: ${request.query.hours}` });
+      return deps.leadLag.stats(Math.min(720, Math.max(1, Math.round(raw))));
+    },
+  );
 
   app.get<{ Querystring: { range?: string; asset?: string } }>(
     '/api/liquidations/history',

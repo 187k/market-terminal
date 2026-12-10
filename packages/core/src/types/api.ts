@@ -6,7 +6,9 @@ import type {
   MarketRow,
   UniverseAsset,
   UniverseInfo,
+  UniverseTier,
 } from './market.js';
+import type { LeadLagStats } from './signal-data.js';
 import type { SignalDto } from './signals.js';
 
 /** Contracts between the API server and the web dashboard. */
@@ -47,6 +49,8 @@ export interface MarketTableRow extends MarketRow {
   assetId: string | null;
   /** Rank of the asset within the universe (1 = largest). */
   assetRank: number | null;
+  /** Universe tier of the asset (Stage 7, Phase 4.1); null when not in the universe. */
+  assetTier: UniverseTier | null;
   instrument: InstrumentInfo | null;
 }
 
@@ -157,3 +161,13 @@ export type RealtimeServerMessage =
 
 /** WebSocket close code sent when the session is missing or expired. */
 export const WS_CLOSE_UNAUTHORIZED = 4401;
+
+/** GET /api/lead-lag?hours=N (Stage 7, Phase 4.4): who moves first per coin over the stored moves. */
+export interface LeadLagStatsResponse {
+  hours: number;
+  generatedAt: number;
+  /** Stored moves in the period, all coins. */
+  moves: number;
+  /** Coins with at least one move, most moves first. */
+  assets: LeadLagStats[];
+}

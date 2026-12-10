@@ -88,6 +88,32 @@ export const collectorEnvSchema = baseEnvSchema.extend({
   UNIVERSE_REFRESH_HOURS: z.coerce.number().positive().default(24),
   /** Largest relative gap between an instrument's price and the reference price for a mapping to count. */
   UNIVERSE_MAX_PRICE_DEVIATION: z.coerce.number().positive().max(1).default(0.15),
+  /**
+   * Tier-2 coins (Stage 7, Phase 4.1): after the top UNIVERSE_SIZE, the next coins by summed 24 h
+   * perpetual turnover that are listed on at least UNIVERSE_TIER2_MIN_EXCHANGES exchanges. 0 = off.
+   * Started small on the owner's dev PC (owner, 2026-12-10); the prompt proposes 200.
+   */
+  UNIVERSE_TIER2_SIZE: z.coerce.number().int().min(0).max(1000).default(100),
+  UNIVERSE_TIER2_MIN_EXCHANGES: z.coerce.number().int().min(1).max(8).default(2),
+  /**
+   * New listings (Phase 4.2): found by comparing instrument lists at start and every 15 minutes
+   * (`instrument_listings`). A new listing joins tier 2 at once and stays for UNIVERSE_LISTING_DAYS
+   * (0 = never added to the universe; the listings bot still reports it). Delisted rows are purged
+   * after LISTING_RETENTION_DAYS.
+   */
+  LISTINGS_ENABLED: booleanString.default(true),
+  UNIVERSE_LISTING_DAYS: z.coerce.number().int().min(0).max(90).default(7),
+  LISTING_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+  /**
+   * Lead-lag moves (Phase 4.4, Bot 11): a universe coin whose mid moves LEAD_LAG_MIN_MOVE_PCT within
+   * LEAD_LAG_WINDOW_SEC on some exchange is recorded with each venue's first-move time (exchange
+   * event times). The lead-lag bot signals moves at or above its own `minMovePct`, so keep this
+   * threshold at or below it. Stored moves are purged after LEAD_LAG_RETENTION_DAYS.
+   */
+  LEAD_LAG_ENABLED: booleanString.default(true),
+  LEAD_LAG_MIN_MOVE_PCT: z.coerce.number().min(0.05).max(20).default(0.3),
+  LEAD_LAG_WINDOW_SEC: z.coerce.number().int().min(2).max(60).default(10),
+  LEAD_LAG_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   COINGECKO_API_KEY: optionalSecret,
   COINGECKO_API_PLAN: z.enum(['demo', 'pro']).default('demo'),
   /**
@@ -172,6 +198,11 @@ export const collectorEnvSchema = baseEnvSchema.extend({
   TRADE_FLOW_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(7),
   /** Poll the exchanges' long/short ratios every 5 minutes (`long_short_ratios`, Phase 3). */
   LONG_SHORT_ENABLED: booleanString.default(true),
+  /**
+   * Also poll tier-2 coins (Stage 7, Phase 4.1). Off by default: three Binance and OKX requests per
+   * instrument every 5 minutes would push a sweep past its period in the shared history pacer.
+   */
+  LONG_SHORT_TIER2: booleanString.default(false),
   /** Days of long/short ratios kept (the crowd bot's baseline reads up to 30). */
   LONG_SHORT_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
   /** Host overrides for networks where MEXC's documented hosts are blocked (leave empty normally). */
@@ -201,6 +232,13 @@ const telegramShape = {
   TELEGRAM_ACTIVITY_TOPIC_ID: z.coerce.number().int().optional(),
   TELEGRAM_CROWD_BOT_TOKEN: optionalSecret,
   TELEGRAM_CROWD_TOPIC_ID: z.coerce.number().int().optional(),
+  // Stage 7, Phase 4 bots.
+  TELEGRAM_LISTINGS_BOT_TOKEN: optionalSecret,
+  TELEGRAM_LISTINGS_TOPIC_ID: z.coerce.number().int().optional(),
+  TELEGRAM_WHALES_BOT_TOKEN: optionalSecret,
+  TELEGRAM_WHALES_TOPIC_ID: z.coerce.number().int().optional(),
+  TELEGRAM_LEAD_LAG_BOT_TOKEN: optionalSecret,
+  TELEGRAM_LEAD_LAG_TOPIC_ID: z.coerce.number().int().optional(),
 };
 
 export const engineEnvSchema = baseEnvSchema.extend({

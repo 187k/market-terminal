@@ -59,6 +59,13 @@ export interface ScannerDefinition<S extends CommonSettings = CommonSettings> {
   ): string;
   /** Overrides the default "relative change of `value` ≥ significantChangePct". */
   significantChange?(previous: Candidate, next: Candidate, settings: S): boolean;
+  /**
+   * Kind of finding for the cooldown scope, read from a signal's data (so restored signals map the
+   * same way). Findings of different groups on one coin stay separate signals: e.g. a liquidation
+   * cascade and the later "cascade exhausting" (Stage 7, Phase 4 fix). Without it a cross-exchange
+   * finding (`exchange: null`) is one venue-pair signal per coin, as for Spread and Carry.
+   */
+  scopeGroup?(c: { data: Record<string, unknown> }): string | null;
 }
 
 export interface FormatStatus {
