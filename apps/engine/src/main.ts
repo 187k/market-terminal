@@ -471,6 +471,7 @@ async function main(): Promise<void> {
   const volatilityTimer = setInterval(() => void refreshVolatility(), VOLATILITY_EVERY_MS);
 
   let busy = false;
+  let viewProblemLogged = false;
   const tick = async () => {
     if (busy) return; // a slow tick is skipped, never stacked
     busy = true;
@@ -486,13 +487,19 @@ async function main(): Promise<void> {
       leadLagMoves = await readLeadLagMoves(redis).catch(() => null);
       syncWhales(now);
       await runner.tick(view, now);
-      outcomes.tick(view, now);
-      paper.tick(
-        view,
-        now,
-        new Set(engine.active('spread').map((s) => s.id)),
-        Number(settings.get('spread').settings.paperMaxHoldingHours ?? 24),
-      );
+      if (view.unusable) {
+        if (!viewProblemLogged)
+          logger.warn({ reason: view.unusable }, 'scanners waiting for a complete market view');
+        viewProblemLogged = true;
+      } else viewProblemLogged = false;
+      if (!view.unusable) outcomes.tick(view, now);
+      if (!view.unusable)
+        paper.tick(
+          view,
+          now,
+          new Set(engine.active('spread').map((s) => s.id)),
+          Number(settings.get('spread').settings.paperMaxHoldingHours ?? 24),
+        );
       for (const def of runner.scanners) {
         if (engine.takeDirty(def.id)) {
           await writeSignals(redis, def.id, {
@@ -535,6 +542,7 @@ async function main(): Promise<void> {
     whaleWatcher.stop();
     tradeFeed.stop();
     await twapWatcher.stop();
+    await runner.settle();
     await engine.settle();
     await outcomes.settle();
     await paper.settle();

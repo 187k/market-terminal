@@ -307,7 +307,7 @@ export async function evaluateSpread(
         );
     const lag = laggingLegNote(extras.leadLag?.()?.stats(assetId) ?? null, buy.exchange, sell.exchange);
     const leadLagNote = lag
-      ? `${exchangeName(lag.slow)} usually trails ${exchangeName(lag.fast)} on this coin (median ${Math.round(lag.delayMs)} ms over ${lag.moves} moves): the gap may be the delay`
+      ? `${exchangeName(lag.slow)} usually moves later than the first venue on this coin (at least ${Math.round(lag.delayMs)} ms, median; ${lag.behind} of ${lag.moves} moves) and ${exchangeName(lag.fast)} is first more often: the gap may be the delay`
       : null;
     if (leadLagNote) reasons.push(leadLagNote);
     if (grossPct > 2) reasons.push('unusually large gap: check both markets before acting');

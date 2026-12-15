@@ -1,4 +1,4 @@
-import { firstCrossing, leadOrder, midAt, moveSince, type MidSample } from '@mip/analytics';
+import { crossing, leadOrder, midAt, moveSince, type MidSample } from '@mip/analytics';
 import type {
   ExchangeId,
   LeadLagMove,
@@ -72,14 +72,17 @@ const KEEP_FACTOR = 4;
  * book update of a universe instrument becomes a mid sample timed by the exchange's event time
  * (else the receive time minus the venue's measured feed delay). Once a second, a coin whose mid
  * moved `minMovePct` within `windowMs` on some venue becomes a move; each venue's time is the first
- * sample half that far from its own mid at the start of the window. A move stays open for one more
- * window so late venues can still cross, then it is stored. Venues without any book update in the
- * window are left out (a stalled feed is not a lagging market).
+ * update half that far from its own mid at the start of the window, together with the newest update
+ * before it that was not (feeds update at different intervals, so only a gap between the two proves
+ * an order). A move stays open for one more window so late venues can still cross, then it is
+ * stored. Venues without any book update in the window are left out (a stalled feed is not a
+ * lagging market).
  */
 export class LeadLagDetector {
   readonly #series = new Map<string, Series>();
   readonly #byAsset = new Map<string, { asset: string; keys: string[] }>();
-  readonly #open = new Map<string, LeadLagMove>();
+  /** Open moves by asset, with the start of the window they were detected in. */
+  readonly #open = new Map<string, { move: LeadLagMove; from: number }>();
   readonly #coolUntil = new Map<string, number>();
   #recent: LeadLagMove[] = [];
   #failing = false;
@@ -138,7 +141,12 @@ export class LeadLagDetector {
     const list = s.samples;
     const last = list[list.length - 1];
     if (last) {
-      if (t < last.t || mid === last.mid) return;
+      if (t < last.t) return;
+      // An update that changes nothing still shows the venue had not moved by `t`.
+      if (mid === last.mid) {
+        last.seen = Math.max(last.seen ?? last.t, t);
+        return;
+      }
       const prev = list[list.length - 2];
       if (prev && t - prev.t < (this.o.sampleMs ?? 50)) {
         list[list.length - 1] = { t, mid };
@@ -162,12 +170,13 @@ export class LeadLagDetector {
       if (series.length < 2) continue;
       const open = this.#open.get(assetId);
       if (open) {
-        this.#follow(open, series);
-        if (now - open.detectedAt >= open.windowMs) {
-          open.final = true;
-          finished.push(open);
+        const m = open.move;
+        this.#follow(m, open.from, series);
+        if (now - m.detectedAt >= m.windowMs) {
+          m.final = true;
+          finished.push(m);
           this.#open.delete(assetId);
-          this.#coolUntil.set(assetId, now + open.windowMs);
+          this.#coolUntil.set(assetId, now + m.windowMs);
         }
         continue;
       }
@@ -186,10 +195,15 @@ export class LeadLagDetector {
       }
     }
     this.#recent = [...this.#recent, ...finished].filter((m) => now - m.detectedAt <= 60_000);
-    return [...this.#recent, ...this.#open.values()];
+    return [...this.#recent, ...[...this.#open.values()].map((o) => o.move)];
   }
 
-  #detect(assetId: string, asset: string, series: Series[], now: number): LeadLagMove | null {
+  #detect(
+    assetId: string,
+    asset: string,
+    series: Series[],
+    now: number,
+  ): { move: LeadLagMove; from: number } | null {
     // Common time axis: the newest sample of any venue (exchange clocks, not the local one).
     const end = Math.max(...series.map((s) => s.seenAt));
     const from = end - this.o.windowMs;
@@ -209,16 +223,16 @@ export class LeadLagDetector {
         symbol: s.symbol,
         refMid: ref.mid,
         movePct: ((s.samples[s.samples.length - 1]!.mid - ref.mid) / ref.mid) * 100,
-        crossAt: firstCrossing(s.samples, from, ref.mid, dir, this.o.minMovePct / 2),
+        ...crossing(s.samples, from, ref.mid, dir, this.o.minMovePct / 2),
         delayMs: null,
         timing: s.timing,
       });
     }
-    const order = leadOrder(venues);
+    const order = leadOrder(venues.map((v) => ({ ...v, notMovedAt: v.notMovedAt ?? null })));
     if (!order || venues.length < 2) return null;
     for (const v of venues) v.delayMs = order.delays[v.exchange] ?? null;
     const leader = venues.find((v) => v.exchange === order.leader)!;
-    return {
+    const move: LeadLagMove = {
       id: `${assetId}:${order.leaderAt}`,
       assetId,
       asset,
@@ -226,18 +240,23 @@ export class LeadLagDetector {
       detectedAt: now,
       leader: leader.exchange,
       leaderAt: order.leaderAt,
+      clearLead: order.clear,
       leaderMovePct: leader.movePct ?? best.move,
       thresholdPct: this.o.minMovePct,
       windowMs: this.o.windowMs,
       venues,
       final: false,
     };
+    return { move, from };
   }
 
-  /** Late venues may still cross while the move is open; delays are kept relative to the leader. */
-  #follow(m: LeadLagMove, series: Series[]): void {
+  /**
+   * Late venues may still cross while the move is open; delays are kept relative to the leader.
+   * `from` is the start of the window the move was detected in (deriving it from leaderAt would
+   * reach back before the move and could count older prices as crossings).
+   */
+  #follow(m: LeadLagMove, from: number, series: Series[]): void {
     const dir: 1 | -1 = m.direction === 'up' ? 1 : -1;
-    const from = m.leaderAt - this.o.windowMs;
     for (const v of m.venues) {
       const s = series.find((x) => x.exchange === v.exchange && x.symbol === v.symbol);
       if (!s) continue;
@@ -245,11 +264,13 @@ export class LeadLagDetector {
         const last = s.samples[s.samples.length - 1];
         return last ? ((last.mid - v.refMid) / v.refMid) * 100 : v.movePct;
       })();
-      if (v.crossAt === null) v.crossAt = firstCrossing(s.samples, from, v.refMid, dir, m.thresholdPct / 2);
+      // Until it moves, every new update moves its "not moved yet" time forward.
+      if (v.crossAt === null) Object.assign(v, crossing(s.samples, from, v.refMid, dir, m.thresholdPct / 2));
     }
     // A venue whose updates arrive late can turn out to have moved before the first leader.
-    const order = leadOrder(m.venues);
+    const order = leadOrder(m.venues.map((v) => ({ ...v, notMovedAt: v.notMovedAt ?? null })));
     if (!order) return;
+    m.clearLead = order.clear;
     if (order.leader !== m.leader) {
       m.leader = order.leader as ExchangeId;
       m.leaderAt = order.leaderAt;

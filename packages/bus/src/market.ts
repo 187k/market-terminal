@@ -100,6 +100,15 @@ export async function writeUniverse(redis: Redis, universe: UniverseInfo): Promi
   await redis.set(KEYS.universe, JSON.stringify(universe));
 }
 
+/**
+ * True when both the universe and the instrument list are in Redis. They are written when the
+ * universe changes (daily) and vanish together when Redis restarts (no persistence), so the
+ * collector checks this and writes them again.
+ */
+export async function universePublished(redis: Redis): Promise<boolean> {
+  return (await redis.exists(KEYS.universe, KEYS.instruments)) === 2;
+}
+
 export async function readUniverse(redis: Redis): Promise<UniverseInfo | null> {
   const raw = await redis.get(KEYS.universe);
   return raw ? (JSON.parse(raw) as UniverseInfo) : null;

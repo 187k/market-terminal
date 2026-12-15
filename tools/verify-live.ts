@@ -31,7 +31,9 @@ import {
   funding24h,
   grossSpreadPct,
   carryNetPct,
+  liquidationDistancePct,
   median,
+  pctDiff,
   oiChange,
   profit,
   weightedMedian,
@@ -52,6 +54,9 @@ import {
   type ActivityData,
   type CarryData,
   type LiquidationsData,
+  type LeadLagData,
+  type ListingsData,
+  type WhalesData,
 } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
 
@@ -352,11 +357,71 @@ try {
         d.exchanges.filter((e) => e.anomalous).length === d.anomalousCount,
         'anomalous count mismatch',
       );
+    } else if (s.scanner === 'listings') {
+      // Stage 7, Phase 4: premium = new venue's mid vs the median mid of the others.
+      const d = s.data as Partial<ListingsData>;
+      if (!d.others) continue;
+      const mids = d.others.map((o) => o.mid).filter((v): v is number => v !== null);
+      const other = median(mids);
+      const expected = d.mid != null && other !== null ? pctDiff(d.mid, other) : null;
+      check(
+        s,
+        expected === null ? d.premiumPct == null : close(expected, d.premiumPct),
+        'premium ≠ mid vs median of others',
+      );
+      check(s, close(d.premiumPct ?? 0, s.value), 'value ≠ premium');
+    } else if (s.scanner === 'whales') {
+      const d = s.data as Partial<WhalesData>;
+      if (!d.kind) continue;
+      if (d.kind === 'near_liquidation') {
+        const dist =
+          d.mark != null && d.now ? liquidationDistancePct(d.now.side, d.mark, d.now.liquidationPx) : null;
+        check(
+          s,
+          close(dist, d.liquidationDistancePct),
+          'distance ≠ liquidationDistancePct(side, mark, liq. price)',
+        );
+        check(s, close(d.liquidationDistancePct, s.value), 'value ≠ distance');
+      } else {
+        const a = d.before ? (d.before.side === 'long' ? 1 : -1) * d.before.size : 0;
+        const b = d.now ? (d.now.side === 'long' ? 1 : -1) * d.now.size : 0;
+        const delta =
+          d.kind === 'open' ? Math.abs(b) : d.kind === 'close' ? -Math.abs(a) : Math.abs(b) - Math.abs(a);
+        const sizeOk =
+          d.kind === 'open'
+            ? b !== 0 && (a === 0 || Math.sign(a) !== Math.sign(b))
+            : d.kind === 'close'
+              ? a !== 0 && (b === 0 || Math.sign(a) !== Math.sign(b))
+              : a !== 0 && Math.sign(a) === Math.sign(b) && (d.kind === 'increase' ? delta > 0 : delta < 0);
+        check(s, sizeOk, `${d.kind} does not match the sizes before and after`);
+        check(s, Math.sign(d.changeUsd ?? 0) === Math.sign(delta), 'change sign ≠ size change sign');
+        check(s, close(d.changeUsd, s.value), 'value ≠ change');
+      }
+    } else if (s.scanner === 'lead-lag') {
+      const d = s.data as Partial<LeadLagData>;
+      if (!d.venues || d.leaderMovePct == null) continue;
+      check(s, close(d.leaderMovePct, s.value), 'value ≠ leader move');
+      check(s, (s.direction === 'LONG') === (d.move === 'up'), 'direction ≠ move');
+      const lag = d.venues.find((v) => v.exchange === d.exchange);
+      check(
+        s,
+        !!lag?.lagging && close(lag.movePct, d.laggardMovePct),
+        'laggard not marked or its move differs',
+      );
+      check(
+        s,
+        lag?.notMovedAt != null && d.movedAt != null && lag.notMovedAt >= d.movedAt,
+        'laggard not seen unmoved after the leader moved',
+      );
     }
   }
+  // Crowd's payload has no single recomputable value yet.
+  const notChecked = new Set(['crowd']);
   for (const id of SCANNER_IDS) {
     const c = checked[id];
-    console.log(`${id.padEnd(14)} ${c ? `${c.n} checks, ${c.bad} mismatches` : 'no signals to check'}`);
+    console.log(
+      `${id.padEnd(14)} ${c ? `${c.n} checks, ${c.bad} mismatches` : notChecked.has(id) ? 'not checked by this tool' : 'no signals to check'}`,
+    );
   }
 
   // ---------------------------------------------------------------- 5. history coverage

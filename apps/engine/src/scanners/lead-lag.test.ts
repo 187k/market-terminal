@@ -15,6 +15,7 @@ const move = (o: Partial<LeadLagMove> = {}): LeadLagMove => ({
   detectedAt: now - 2_000,
   leader: 'binance',
   leaderAt: now - 3_000,
+  clearLead: true,
   leaderMovePct: 0.8,
   thresholdPct: 0.3,
   windowMs: 10_000,
@@ -25,6 +26,7 @@ const move = (o: Partial<LeadLagMove> = {}): LeadLagMove => ({
       refMid: 100_000,
       movePct: 0.8,
       crossAt: now - 3_000,
+      notMovedAt: now - 3_100,
       delayMs: 0,
       timing: 'exchange',
     },
@@ -34,6 +36,8 @@ const move = (o: Partial<LeadLagMove> = {}): LeadLagMove => ({
       refMid: 100_000,
       movePct: 0,
       crossAt: null,
+      // Gate's feed still showed it unmoved 2 s after Binance moved.
+      notMovedAt: now - 1_000,
       delayMs: null,
       timing: 'exchange',
     },
@@ -43,6 +47,7 @@ const move = (o: Partial<LeadLagMove> = {}): LeadLagMove => ({
       refMid: 100_000,
       movePct: 0.7,
       crossAt: now - 2_800,
+      notMovedAt: now - 2_900,
       delayMs: 200,
       timing: 'exchange',
     },
@@ -110,23 +115,43 @@ describe('Lead-lag bot (Stage 7, Phase 4.4)', () => {
     expect(r.warnings[0]).toMatch(/no lead-lag data/);
   });
 
+  it('does not call a venue lagging before its feed has updated since the leader moved', () => {
+    const m = move();
+    // Gate's newest update is from before Binance moved (a snapshot feed between updates).
+    m.venues[1]!.notMovedAt = now - 3_500;
+    const r = evaluateLeadLag(
+      view,
+      s,
+      { moves: () => ({ ts: now, moves: [m] }), stats: () => null, latency: () => latency },
+      now,
+    );
+    expect(r.candidates).toHaveLength(0);
+  });
+
   it('builds per-coin statistics and the lagging-leg note for Spread', () => {
+    // Five moves Binance provably first (Gate unmoved until ≥ 600 ms later), one Gate first.
     const rows = Array.from({ length: 6 }, (_, i) => ({
       assetId: 'btc',
       asset: 'BTC',
-      leader: i < 5 ? 'binance' : 'gate',
-      venues: [
-        { exchange: 'binance' as const, delayMs: i < 5 ? 0 : 100 },
-        { exchange: 'gate' as const, delayMs: i < 5 ? 600 : 0 },
-      ],
+      venues:
+        i < 5
+          ? [
+              { exchange: 'binance' as const, crossAt: 1_000, notMovedAt: 900 },
+              { exchange: 'gate' as const, crossAt: 1_700, notMovedAt: 1_600 },
+            ]
+          : [
+              { exchange: 'gate' as const, crossAt: 1_000, notMovedAt: 900 },
+              { exchange: 'binance' as const, crossAt: 1_100, notMovedAt: 1_050 },
+            ],
     }));
     const stats = buildLeadLagStats(rows, 24).get('btc')!;
-    expect(stats.moves).toBe(6);
-    expect(stats.venues[0]).toMatchObject({ exchange: 'binance', led: 5, moves: 6 });
+    expect(stats).toMatchObject({ moves: 6, clear: 6, unclear: 0, solo: 0 });
+    expect(stats.venues[0]).toMatchObject({ exchange: 'binance', led: 5, moves: 6, behind: 1 });
     expect(laggingLegNote(stats, 'gate', 'binance')).toEqual({
       slow: 'gate',
       fast: 'binance',
       delayMs: 600,
+      behind: 5,
       moves: 6,
     });
     expect(laggingLegNote(stats, 'gate', 'binance', 1_000)).toBeNull();

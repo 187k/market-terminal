@@ -14,9 +14,14 @@ export interface LeadLagMoveVenue {
   refMid: number;
   /** Mid move from the start of the window to the newest sample, percent. */
   movePct: number | null;
-  /** First time it moved half the detection threshold the same way; null = not (yet). */
+  /** First update showing it moved half the detection threshold the same way; null = not (yet). */
   crossAt: number | null;
-  /** crossAt − the leader's, ms. */
+  /**
+   * Newest update before crossAt that still showed it unmoved (the newest update when it has not
+   * moved): the move happened in (notMovedAt, crossAt]. Absent in moves stored before 2026-12-11.
+   */
+  notMovedAt?: number | null;
+  /** crossAt − the leader's, ms (an upper bound: the feed may show the move up to one update late). */
   delayMs: number | null;
   timing: LeadLagTiming;
 }
@@ -29,8 +34,14 @@ export interface LeadLagMove {
   asset: string;
   direction: 'up' | 'down';
   detectedAt: number;
+  /** The venue whose update showed the move first. */
   leader: ExchangeId;
   leaderAt: number;
+  /**
+   * Every other venue was still seen unmoved at or after leaderAt, so the leader provably moved
+   * first; false = the first moves fall within the feeds' update intervals (not provable).
+   */
+  clearLead: boolean;
   /** The leader's move over the window when the move was detected, percent (signed). */
   leaderMovePct: number;
   /** Detection threshold; a venue "crossed" at half of it. */

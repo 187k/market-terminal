@@ -5,8 +5,7 @@ import type { PrismaClient } from '@mip/db';
 export interface LeadLagMoveRow {
   assetId: string;
   asset: string;
-  leader: string;
-  venues: Pick<LeadLagMoveVenue, 'exchange' | 'delayMs'>[];
+  venues: Pick<LeadLagMoveVenue, 'exchange' | 'crossAt' | 'notMovedAt'>[];
 }
 
 export interface LeadLagSource {
@@ -18,7 +17,7 @@ export function prismaLeadLagSource(prisma: PrismaClient): LeadLagSource {
     async load(since) {
       const rows = await prisma.leadLagMove.findMany({
         where: { ts: { gte: new Date(since) } },
-        select: { assetId: true, asset: true, leader: true, venues: true },
+        select: { assetId: true, asset: true, venues: true },
       });
       return rows.map((r) => ({ ...r, venues: (r.venues ?? []) as unknown as LeadLagMoveRow['venues'] }));
     },
@@ -62,6 +61,9 @@ export function buildLeadLagStats(rows: readonly LeadLagMoveRow[], hours: number
       asset: x.asset,
       hours,
       moves: x.moves,
+      clear: x.clear,
+      unclear: x.unclear,
+      solo: x.solo,
       venues: x.venues
         .filter((v) => isExchangeId(v.exchange))
         .map((v) => ({ ...v, exchange: v.exchange as LeadLagStats['venues'][number]['exchange'] })),
@@ -70,28 +72,30 @@ export function buildLeadLagStats(rows: readonly LeadLagMoveRow[], hours: number
 }
 
 /**
- * A note for Spread when one leg usually trails the other on this coin by more than `minDelayMs`:
- * the gap may be the delay, not a price difference. Null without enough moves (5) or a clear lag.
+ * A note for Spread when one leg usually moves provably later than the first venue on this coin, by
+ * at least `minDelayMs` (median), and the other leg is first more often: the gap may be the delay,
+ * not a price difference. Null without enough moves (5, of which 3 provably later) or a clear lag.
  */
 export function laggingLegNote(
   stats: LeadLagStats | null,
   a: string,
   b: string,
   minDelayMs = 300,
-): { slow: string; fast: string; delayMs: number; moves: number } | null {
+): { slow: string; fast: string; delayMs: number; behind: number; moves: number } | null {
   if (!stats || stats.moves < 5) return null;
   const va = stats.venues.find((v) => v.exchange === a);
   const vb = stats.venues.find((v) => v.exchange === b);
   if (!va || !vb) return null;
-  const ledA = va.moves > 0 ? va.led / va.moves : 0;
-  const ledB = vb.moves > 0 ? vb.led / vb.moves : 0;
-  const [slow, fast] = ledA < ledB ? [va, vb] : [vb, va];
+  const share = (x: number, n: number) => (n > 0 ? x / n : 0);
+  const [slow, fast] = share(va.led, va.moves) < share(vb.led, vb.moves) ? [va, vb] : [vb, va];
   const d = slow.medianDelayMs;
   if (
     d === null ||
     d < minDelayMs ||
-    slow.led / Math.max(1, slow.moves) >= fast.led / Math.max(1, fast.moves)
+    slow.behind < 3 ||
+    share(slow.behind, slow.moves) < 0.5 ||
+    share(slow.led, slow.moves) >= share(fast.led, fast.moves)
   )
     return null;
-  return { slow: slow.exchange, fast: fast.exchange, delayMs: d, moves: stats.moves };
+  return { slow: slow.exchange, fast: fast.exchange, delayMs: d, behind: slow.behind, moves: slow.moves };
 }

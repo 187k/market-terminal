@@ -313,6 +313,7 @@ const META: Record<string, Meta> = {
   delistingsUniverseOnly: { label: 'Delistings of monitored instruments only' },
   delistingHours: { label: 'Delisting signal open for', unit: 'h' },
   highWhenTradedElsewhere: { label: 'High importance when the coin trades elsewhere' },
+  maxPriceMatchPct: { label: 'Same ticker counts as the same coin within', unit: '%' },
   // Hyperliquid whales
   discoverTradeUsd: { label: 'Watch wallets of trades from', unit: '$' },
   discoverTwapWallets: { label: 'Watch TWAP wallets' },

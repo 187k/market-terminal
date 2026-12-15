@@ -48,6 +48,18 @@ export function ListingsDetails({ d }: { d: Partial<ListingsData> }) {
           ['OI since first snapshot', d.oi ? pct(d.oi.changeSinceFirstPct) : dash],
           ['24h turnover', usd(d.turnover24h)],
           ['vs other venues', pct(d.premiumPct), 'Mid vs the median mid of the other venues'],
+          [
+            'Other venues',
+            d.match === 'universe'
+              ? 'same coin (monitored, price-checked)'
+              : d.match === 'price'
+                ? 'same ticker, price matches'
+                : d.match === 'unverified'
+                  ? 'same ticker, price not confirmed yet'
+                  : d.match === 'mismatch'
+                    ? 'same ticker, price far apart: probably a different coin'
+                    : dash,
+          ],
         ]}
       />
       <Notes title="Coverage" items={d.notMonitoredReason ? [d.notMonitoredReason] : undefined} />
@@ -127,6 +139,12 @@ export function LeadLagDetails({ d }: { d: Partial<LeadLagData> }) {
           ['Lagging venue move', pct(d.laggardMovePct)],
           ['Window', d.windowSec ? `${d.windowSec} s` : dash],
           ['Leader moved at', formatWhen(d.movedAt ?? null)],
+          [
+            'First venue',
+            d.clearLead
+              ? 'provable (the others were seen unmoved after it moved)'
+              : "not provable (within the feeds' update intervals)",
+          ],
         ]}
       />
       <div className="table-wrap">
@@ -135,8 +153,17 @@ export function LeadLagDetails({ d }: { d: Partial<LeadLagData> }) {
             <tr>
               <th>Venue</th>
               <th className="num">Move</th>
-              <th className="num" title="First move of half the detection threshold, behind the leader">
-                Delay
+              <th
+                className="num"
+                title="When its feed first showed a move of half the detection threshold, after the leader's. A feed shows a move up to one update late."
+              >
+                Moved
+              </th>
+              <th
+                className="num"
+                title="Its newest update that still showed it unmoved, after the leader moved"
+              >
+                Unmoved at
               </th>
               <th className="num" title="Median receive − exchange time over the last minute">
                 Feed delay
@@ -158,7 +185,14 @@ export function LeadLagDetails({ d }: { d: Partial<LeadLagData> }) {
                     ? 'not yet'
                     : v.delayMs === 0
                       ? 'first'
-                      : `+${Math.round(v.delayMs)} ms`}
+                      : `seen +${Math.round(v.delayMs)} ms`}
+                </td>
+                <td className="num">
+                  {v.notMovedAt == null || d.movedAt == null || v.delayMs === 0
+                    ? dash
+                    : v.notMovedAt >= d.movedAt
+                      ? `+${Math.round(v.notMovedAt - d.movedAt)} ms`
+                      : 'before'}
                 </td>
                 <td className="num">{n(v.feedDelayMs, (x) => `${Math.round(x)} ms`)}</td>
                 <td className="num">{usd(v.depthUsd)}</td>
@@ -169,10 +203,10 @@ export function LeadLagDetails({ d }: { d: Partial<LeadLagData> }) {
       </div>
       {d.stats && (
         <Notes
-          title={`Last ${d.stats.hours} h on this coin (${d.stats.moves} moves)`}
+          title={`Last ${d.stats.hours} h on this coin: ${d.stats.moves} moves, ${d.stats.clear ?? 0} with a provable first venue, ${d.stats.unclear ?? 0} not provable, ${d.stats.solo ?? 0} on one venue only`}
           items={d.stats.venues.map(
             (v) =>
-              `${exName(v.exchange)}: first in ${v.led} of ${v.moves}${v.medianDelayMs !== null ? `, otherwise median +${Math.round(v.medianDelayMs)} ms` : ''}`,
+              `${exName(v.exchange)}: provably first in ${v.led} of ${v.moves}${v.medianDelayMs !== null ? `, provably later in ${v.behind ?? 0} (by at least ${Math.round(v.medianDelayMs)} ms, median)` : ''}`,
           )}
         />
       )}
@@ -220,7 +254,7 @@ export function LeadLagStatsView({ onUnauthorized }: { onUnauthorized: () => voi
       {error && <p className="neg small">{error}</p>}
       <p className="small muted">
         {data
-          ? `${data.moves} moves on ${data.assets.length} coins. A venue's delay is when it first moved half the detection threshold, behind the first venue (exchange event times).`
+          ? `${data.moves} moves on ${data.assets.length} coins. Feeds update at different intervals (some every 500 ms), so a venue counts as first only when every other venue was seen unmoved after it moved, and later only by the time it was last seen unmoved ("at least" delays, exchange event times). Moves of one venue that nobody followed are counted apart.`
           : 'Loading…'}
       </p>
       {data && data.assets.length > 0 && (
@@ -230,8 +264,11 @@ export function LeadLagStatsView({ onUnauthorized }: { onUnauthorized: () => voi
               <tr>
                 <th>Coin</th>
                 <th className="num">Moves</th>
-                <th>Usually first</th>
-                <th>Others (first in / median delay)</th>
+                <th className="num" title="Provable first venue / not provable / one venue only">
+                  Clear / unclear / solo
+                </th>
+                <th>Most often provably first</th>
+                <th>Others (provably first / later by at least, median)</th>
               </tr>
             </thead>
             <tbody>
@@ -241,12 +278,13 @@ export function LeadLagStatsView({ onUnauthorized }: { onUnauthorized: () => voi
                   <tr key={a.asset}>
                     <td>{a.asset}</td>
                     <td className="num">{a.moves}</td>
-                    <td>{top ? `${exName(top.exchange)} (${top.led}/${top.moves})` : dash}</td>
+                    <td className="num">{`${a.clear ?? 0} / ${a.unclear ?? 0} / ${a.solo ?? 0}`}</td>
+                    <td>{top && top.led > 0 ? `${exName(top.exchange)} (${top.led}/${top.moves})` : dash}</td>
                     <td className="small">
                       {rest
                         .map(
                           (v) =>
-                            `${exName(v.exchange)} ${v.led}/${v.moves}${v.medianDelayMs !== null ? ` +${Math.round(v.medianDelayMs)} ms` : ''}`,
+                            `${exName(v.exchange)} ${v.led}/${v.moves}${v.medianDelayMs !== null ? ` · ≥ ${Math.round(v.medianDelayMs)} ms (${v.behind})` : ''}`,
                         )
                         .join(' · ') || dash}
                     </td>

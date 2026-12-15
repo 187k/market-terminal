@@ -12,12 +12,12 @@ export function createLeadLagSource(prisma: PrismaClient): LeadLagSource {
     async stats(hours, now = Date.now()) {
       const rows = await prisma.leadLagMove.findMany({
         where: { ts: { gte: new Date(now - hours * 3_600_000) } },
-        select: { assetId: true, asset: true, leader: true, venues: true },
+        select: { assetId: true, asset: true, venues: true },
       });
       return leadLagResponse(
         rows.map((r) => ({
           ...r,
-          venues: (r.venues ?? []) as { exchange: string; delayMs: number | null }[],
+          venues: (r.venues ?? []) as unknown as Parameters<typeof leadLagStatsByAsset>[0][number]['venues'],
         })),
         hours,
         now,
@@ -36,6 +36,9 @@ export function leadLagResponse(
       asset: x.asset,
       hours,
       moves: x.moves,
+      clear: x.clear,
+      unclear: x.unclear,
+      solo: x.solo,
       venues: x.venues
         .filter((v) => isExchangeId(v.exchange))
         .map((v) => ({ ...v, exchange: v.exchange as LeadLagStats['venues'][number]['exchange'] })),

@@ -52,6 +52,21 @@ export interface BusinessError {
   kind?: ExchangeErrorKind;
 }
 
+/**
+ * IP-wide usage the exchange reports in a response header (Binance `X-MBX-USED-WEIGHT-1M` [D]).
+ * Our limiter counts only this process, but the collector, engine and API share one IP: when the
+ * reported usage reaches `pauseAt` of `limit`, every request is held until the exchange's window
+ * restarts (windows aligned to the clock, plus 1 s for clock offset; a later response that still
+ * reports high usage pauses again).
+ */
+export interface UsedWeightHeader {
+  header: string;
+  limit: number;
+  windowMs: number;
+  /** Fraction of `limit` at which to pause (default 0.85). */
+  pauseAt?: number;
+}
+
 export interface RestClientOptions {
   exchange: string;
   baseUrl: string;
@@ -65,6 +80,7 @@ export interface RestClientOptions {
   /** Detects errors reported inside an HTTP 200 body (e.g. Bybit `retCode != 0`). */
   checkBody?: (body: unknown) => BusinessError | null;
   beforeSend?: (req: PreparedRequest) => PreparedRequest | Promise<PreparedRequest>;
+  usedWeight?: UsedWeightHeader;
   fetch?: typeof fetch;
   now?: Now;
 }
@@ -85,6 +101,8 @@ export class RestClient {
   #lastError: string | null = null;
   #lastErrorAt: number | null = null;
   #avgLatency: number | null = null;
+  /** End of the last pause caused by the reported IP usage (logged once per pause). */
+  #weightPauseUntil = 0;
 
   constructor(options: RestClientOptions) {
     this.exchange = options.exchange;
@@ -224,6 +242,7 @@ export class RestClient {
       this.#avgLatency = this.#avgLatency === null ? latency : this.#avgLatency * 0.8 + latency * 0.2;
     }
 
+    this.#checkUsedWeight(res);
     if (!res.ok) throw this.#statusError(res, text, details);
 
     let parsed: unknown = null;
@@ -249,6 +268,23 @@ export class RestClient {
       });
     }
     return parsed as T;
+  }
+
+  #checkUsedWeight(res: Response): void {
+    const u = this.#opts.usedWeight;
+    if (!u) return;
+    const raw = res.headers.get(u.header);
+    const used = raw === null ? Number.NaN : Number(raw);
+    if (!Number.isFinite(used) || used < u.limit * (u.pauseAt ?? 0.85)) return;
+    const now = this.#now();
+    const until = now - (now % u.windowMs) + u.windowMs + 1_000;
+    this.#opts.limiter.pause(until - now);
+    if (until > this.#weightPauseUntil)
+      this.#log.warn(
+        { used, limit: u.limit, pauseMs: until - now },
+        'IP-wide request weight near the exchange limit (all our processes); pausing requests',
+      );
+    this.#weightPauseUntil = until;
   }
 
   #statusError(

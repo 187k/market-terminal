@@ -68,6 +68,32 @@ describe('RestClient', () => {
     expect(rest.health().rateLimited).toBe(1);
   });
 
+  it('pauses until the window restarts when the IP-wide usage header nears the limit', async () => {
+    server = await startHttpServer((_req, res) =>
+      json(res, 200, { ok: true }, { 'x-mbx-used-weight-1m': '2100' }),
+    );
+    const now = 1_000_000_020_000 + 45_000; // 45 s into a clock minute (the base is a whole minute)
+    const { rest, limiter } = client(server.baseUrl, {
+      usedWeight: { header: 'x-mbx-used-weight-1m', limit: 2_400, windowMs: 60_000 },
+      now: () => now,
+    });
+    await expect(rest.get('/x')).resolves.toEqual({ ok: true });
+    // Held until the next minute starts (15 s) plus 1 s.
+    expect(limiter.pausedUntil! - Date.now()).toBeGreaterThan(15_000);
+    expect(limiter.pausedUntil! - Date.now()).toBeLessThanOrEqual(16_100);
+  });
+
+  it('does not pause while the reported IP-wide usage is low', async () => {
+    server = await startHttpServer((_req, res) =>
+      json(res, 200, { ok: true }, { 'x-mbx-used-weight-1m': '300' }),
+    );
+    const { rest, limiter } = client(server.baseUrl, {
+      usedWeight: { header: 'x-mbx-used-weight-1m', limit: 2_400, windowMs: 60_000 },
+    });
+    await rest.get('/x');
+    expect(limiter.pausedUntil).toBeNull();
+  });
+
   it('does not retry client errors', async () => {
     server = await startHttpServer((_req, res) => json(res, 400, { msg: 'bad symbol' }));
     const { rest } = client(server.baseUrl);

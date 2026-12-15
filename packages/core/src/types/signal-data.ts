@@ -656,8 +656,15 @@ export interface ListingsData extends Record<string, unknown> {
     firstAt: number | null;
   } | null;
   turnover24h: number | null;
-  /** Other monitored venues of the coin. */
+  /** Other monitored venues of the coin (or, see `match`, of the same ticker). */
   others: ListingVenueData[];
+  /**
+   * How the other venues were tied to it: `universe` (a universe instrument, price-checked by the
+   * collector), `price` (same ticker, mid within `maxPriceMatchPct` of theirs), `unverified` (same
+   * ticker, no price to compare yet) or `mismatch` (same ticker, prices too far apart: probably a
+   * different coin). Null without other venues.
+   */
+  match: 'universe' | 'price' | 'unverified' | 'mismatch' | null;
   /** New instrument's mid vs the median mid of the other venues, percent; null without both. */
   premiumPct: number | null;
 }
@@ -707,9 +714,11 @@ export interface LeadLagVenueData {
   url: string | null;
   /** Move of the mid over the window, percent. */
   movePct: number | null;
-  /** Corrected time it first moved half the leader's move (receive time − measured feed delay). */
+  /** First update showing it moved half the detection threshold (exchange event time, else corrected receive time). */
   firstMoveAt: number | null;
-  /** firstMoveAt − leader's, ms; null when it has not moved yet. */
+  /** Newest update that still showed it unmoved (before firstMoveAt, or the newest when it has not moved). */
+  notMovedAt: number | null;
+  /** firstMoveAt − leader's, ms (an upper bound); null when it has not moved yet. */
   delayMs: number | null;
   feedDelayMs: number | null;
   /** Value at the best level on the side one would take (ask when the move is up), USD. */
@@ -721,9 +730,11 @@ export interface LeadLagStatsVenue {
   exchange: ExchangeId;
   /** Moves of the coin this venue took part in. */
   moves: number;
-  /** Moves it was first in. */
+  /** Moves it provably moved first in (before every other venue's last unmoved update), followed by others. */
   led: number;
-  /** Median delay behind the leader when it was not first, ms. */
+  /** Moves it followed provably later than the first venue. */
+  behind: number;
+  /** Median of how much later it at least moved, over the `behind` moves, ms. */
   medianDelayMs: number | null;
 }
 
@@ -732,6 +743,12 @@ export interface LeadLagStats {
   asset: string;
   hours: number;
   moves: number;
+  /** Moves with a provable first venue that others followed. */
+  clear: number;
+  /** Moves others followed, but which venue was first is within the feeds' update intervals. */
+  unclear: number;
+  /** Moves of one venue that no other venue followed. */
+  solo: number;
   venues: LeadLagStatsVenue[];
 }
 
@@ -749,6 +766,8 @@ export interface LeadLagData extends Record<string, unknown> {
   laggardMovePct: number | null;
   windowSec: number;
   movedAt: number;
+  /** The leader provably moved first (see LeadLagMove.clearLead). */
+  clearLead: boolean;
   venues: LeadLagVenueData[];
   stats: LeadLagStats | null;
 }

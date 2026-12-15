@@ -12,6 +12,7 @@ import {
   writeMarketSnapshots,
   writeRestPause,
   writeUniverse,
+  universePublished,
 } from '@mip/bus';
 import {
   CoinGeckoClient,
@@ -68,6 +69,8 @@ import { LongShortPoller, prismaLongShortStore } from './history/long-short.js';
 import { UniverseService } from './universe/service.js';
 
 const PUBLISH_MS = 1_000;
+/** How often the publish loop checks that the universe and instrument list are still in Redis. */
+const UNIVERSE_CHECK_MS = 5_000;
 const HOUR_MS = 3_600_000;
 /**
  * Pause between history requests per exchange (Stage 7, Phase 1C). Binance's funding history shares
@@ -244,13 +247,26 @@ async function main(): Promise<void> {
     );
     longShort?.setInstruments(trackedList.filter((i) => tier1.has(`${i.exchange}:${i.symbol}`)));
     candleSync?.setInstruments(trackedList);
-    await writeUniverse(redis, universe);
-    await writeInstruments(redis, {
-      ts: Date.now(),
-      instruments: tracked,
-      capabilities: Object.fromEntries(startable.map((ex) => [ex, CONNECTOR_CAPABILITIES[ex]!])),
-    });
+    published = {
+      universe,
+      instruments: {
+        ts: Date.now(),
+        instruments: tracked,
+        capabilities: Object.fromEntries(startable.map((ex) => [ex, CONNECTOR_CAPABILITIES[ex]!])),
+      },
+    };
+    await writeUniverseKeys();
   };
+  // The universe and instrument list change daily, but Redis keeps no data across a restart: the
+  // publish loop writes them again when they are missing (the engine waits without them).
+  let published: { universe: UniverseInfo; instruments: Parameters<typeof writeInstruments>[1] } | null =
+    null;
+  const writeUniverseKeys = async () => {
+    if (!published) return;
+    await writeUniverse(redis, published.universe);
+    await writeInstruments(redis, published.instruments);
+  };
+  let universeCheckedAt = 0;
 
   // Stage 7, Phase 4.4: fast moves and which exchange moved first, from every book update.
   const leadLagStore = prismaLeadLagStore(prisma);
@@ -455,6 +471,13 @@ async function main(): Promise<void> {
       ...(clock && h.exchange === clock.reference ? { clock: clock.health() } : {}),
     }));
     if (leadLag) await writeLeadLagMoves(redis, { ts: now, moves: await leadLag.tick(now) });
+    if (published && now - universeCheckedAt >= UNIVERSE_CHECK_MS) {
+      universeCheckedAt = now;
+      if (!(await universePublished(redis))) {
+        logger.warn('universe missing in Redis (restarted?); publishing it again');
+        await writeUniverseKeys();
+      }
+    }
     liquidations?.sample(health, now);
     flow?.sample(health, now);
     await writeExchangeHealth(redis, health);

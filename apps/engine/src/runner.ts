@@ -1,5 +1,5 @@
 import type { Logger, ScannerId, ScannerStatusDto } from '@mip/core';
-import type { ScannerDefinition } from './scanners/types.js';
+import type { EvaluationResult, ScannerDefinition } from './scanners/types.js';
 import type { SettingsStore } from './settings.js';
 import type { SignalEngine } from './signals.js';
 import { viewForTiers, type MarketView } from './view.js';
@@ -29,6 +29,8 @@ export class ScannerRunner {
   readonly #opts: RunnerOptions;
   readonly #log: Logger;
   readonly #state = new Map<ScannerId, RunState>();
+  readonly #inFlight = new Map<ScannerId, Promise<void>>();
+  #viewProblem: string | null = null;
 
   constructor(options: RunnerOptions) {
     this.#opts = options;
@@ -49,8 +51,19 @@ export class ScannerRunner {
     return this.#opts.scanners;
   }
 
+  /**
+   * Starts every scanner that is due. A scanner whose evaluation waits for I/O (order books for
+   * Spread and Carry, database reads for Open Interest) finishes in the background: the 1-second
+   * scanners (Fair Price, Lead-lag) must not wait seconds behind an order-book request (seen live
+   * after the Phase 4 universe doubled: Spread runs of 1–5 s stretched every tick). Each scanner has
+   * at most one evaluation in flight, so its results reach the signal engine in order.
+   */
   async tick(view: MarketView, now: number): Promise<void> {
+    // Nothing is evaluated (and open signals are left as they are) until the view is complete.
+    this.#viewProblem = view.unusable ?? null;
+    if (this.#viewProblem) return;
     for (const def of this.#opts.scanners) {
+      if (this.#inFlight.has(def.id)) continue;
       const st = this.#state.get(def.id)!;
       const cfg = this.#opts.settings.get(def.id);
       if (st.lastRunAt !== null && now - st.lastRunAt < def.intervalMs) continue;
@@ -63,25 +76,61 @@ export class ScannerRunner {
         continue;
       }
       const started = performance.now();
-      try {
-        const result = await def.evaluate(viewForTiers(view, cfg.settings.tiers), cfg.settings, now);
-        this.#opts.engine.process(def.id, cfg.settings, result.candidates, now);
-        Object.assign(st, {
-          evaluated: result.evaluated,
-          candidates: result.candidates.length,
-          warnings: [
-            ...cfg.problems.map((p) => `invalid stored setting, default used: ${p}`),
-            ...result.warnings,
-          ],
-          error: null,
-        });
-      } catch (err) {
-        st.error = (err as Error).message;
-        this.#log.error({ scanner: def.id, err }, 'scanner failed');
-      }
       st.lastRunAt = now;
-      st.lastRunMs = Math.round((performance.now() - started) * 10) / 10;
+      let result: EvaluationResult | Promise<EvaluationResult>;
+      try {
+        result = def.evaluate(viewForTiers(view, cfg.settings.tiers), cfg.settings, now);
+      } catch (err) {
+        this.#fail(def, st, err, started);
+        continue;
+      }
+      if (result instanceof Promise) {
+        const run = result
+          .then(
+            (r) => this.#apply(def, cfg, st, r, now, started),
+            (err: unknown) => this.#fail(def, st, err, started),
+          )
+          .finally(() => this.#inFlight.delete(def.id));
+        this.#inFlight.set(def.id, run);
+      } else this.#apply(def, cfg, st, result, now, started);
     }
+  }
+
+  /** Resolves when no evaluation is running in the background (shutdown, tests). */
+  async settle(): Promise<void> {
+    while (this.#inFlight.size > 0) await Promise.all(this.#inFlight.values());
+  }
+
+  #apply(
+    def: ScannerDefinition<any>,
+    cfg: ReturnType<SettingsStore['get']>,
+    st: RunState,
+    result: EvaluationResult,
+    now: number,
+    started: number,
+  ): void {
+    try {
+      this.#opts.engine.process(def.id, cfg.settings, result.candidates, now);
+      Object.assign(st, {
+        evaluated: result.evaluated,
+        candidates: result.candidates.length,
+        warnings: [
+          ...cfg.problems.map((p) => `invalid stored setting, default used: ${p}`),
+          ...result.warnings,
+        ],
+        error: null,
+      });
+    } catch (err) {
+      this.#fail(def, st, err, started);
+      return;
+    }
+    st.lastRunMs = Math.round((performance.now() - started) * 10) / 10;
+  }
+
+  #fail(def: ScannerDefinition<any>, st: RunState, err: unknown, started: number): void {
+    st.error = (err as Error).message;
+    st.lastRunMs = Math.round((performance.now() - started) * 10) / 10;
+    this.#log.error({ scanner: def.id, err }, 'scanner failed');
   }
 
   statuses(
@@ -107,12 +156,15 @@ export class ScannerRunner {
         lastSignalAt: counts.get(def.id)?.last ?? null,
         telegram,
         ...delivery,
-        warnings: delivery.budget.hit
-          ? [
-              ...st.warnings,
-              `daily Telegram budget reached (${delivery.budget.used}/${delivery.budget.limit} messages in 24 h): normal signals go to the digest`,
-            ]
-          : st.warnings,
+        warnings: [
+          ...(this.#viewProblem ? [`not running: ${this.#viewProblem}`] : []),
+          ...st.warnings,
+          ...(delivery.budget.hit
+            ? [
+                `daily Telegram budget reached (${delivery.budget.used}/${delivery.budget.limit} messages in 24 h): normal signals go to the digest`,
+              ]
+            : []),
+        ],
         error: st.error,
       };
     });

@@ -1,5 +1,5 @@
 import {
-  absLagChangesPct,
+  absLagChangePctAt,
   firstAbove,
   flowWindow,
   logBaseline,
@@ -7,10 +7,9 @@ import {
   median,
   medianMad,
   robustZ,
-  rollingRangePct,
-  rollingSums,
-  sameTimeOfDay,
-  sameTimeOfDayDays,
+  rollingRangePctAt,
+  rollingSumAt,
+  sameTimeOfDayAt,
   timesNormal,
 } from '@mip/analytics';
 import {
@@ -139,7 +138,8 @@ function evaluateExchange(
       continue;
     }
     let value: number | null = null;
-    let series: ArrayLike<number> | null = null;
+    // The metric's 5-minute series, read point by point (length = buckets in the book).
+    let series: { length: number; at: (j: number) => number } | null = null;
     let book: Pick<BaselineBook, 'loadedTo'> | null = null;
     if (m === 'openInterest') {
       value = changeSince(deps.history, row, 'openInterest', len * MINUTE, now)?.pct ?? null;
@@ -147,7 +147,7 @@ function evaluateExchange(
       const oi = deps.oiBaselines
         ? deps.oiBaselines.series('openInterest', row.exchange, row.symbol, s.baselineDays + 1)
         : null;
-      series = oi ? absLagChangesPct(oi, n) : null;
+      series = oi ? { length: oi.length, at: (j) => absLagChangePctAt(oi, j, n) } : null;
       book = deps.oiBaselines;
     } else {
       if (!fw.complete) {
@@ -158,10 +158,10 @@ function evaluateExchange(
       if (m === 'range') {
         const h = flowSeries('flowHigh');
         const l = flowSeries('flowLow');
-        series = h && l ? rollingRangePct(h, l, n) : null;
+        series = h && l ? { length: h.length, at: (j) => rollingRangePctAt(h, l, j, n) } : null;
       } else {
         const v = flowSeries(m === 'volume' ? 'flowVolume' : 'flowTrades');
-        series = v ? rollingSums(v, n) : null;
+        series = v ? { length: v.length, at: (j) => rollingSumAt(v, j, n) } : null;
       }
       book = fb;
     }
@@ -171,8 +171,7 @@ function evaluateExchange(
       continue;
     }
     const idx = indexOf(book.loadedTo, series.length, end - 1);
-    const sample = sameTimeOfDay(series, idx, PER_DAY, half, s.baselineDays);
-    const days = sameTimeOfDayDays(series, idx, PER_DAY, half, s.baselineDays);
+    const { sample, days } = sameTimeOfDayAt(series.length, idx, PER_DAY, half, s.baselineDays, series.at);
     const r = judge(value, sample, days, s, m !== 'openInterest');
     if (r.note?.startsWith('warming up')) warmingUp = true;
     if (m === 'volume') volumeNormal = r.normal;

@@ -80,17 +80,26 @@ export function evaluateLeadLag(
       const px = row ? val(dir > 0 ? row.fields.ask : row.fields.bid) : null;
       const sz = row ? val(dir > 0 ? row.fields.askSize : row.fields.bidSize) : null;
       const depthUsd = px !== null && sz !== null ? px * sz : null;
+      const notMovedAt = v.notMovedAt ?? null;
       return {
         exchange: v.exchange,
         symbol: v.symbol,
         url: row?.instrument?.url ?? null,
         movePct,
         firstMoveAt: v.crossAt,
+        notMovedAt,
         delayMs: v.delayMs,
         feedDelayMs: delayOk(v.exchange).p95,
         depthUsd,
+        // Lagging only when its own feed showed it unmoved after the leader moved: a feed that sends
+        // a snapshot every 500 ms is not behind the market just because its next snapshot is due.
         lagging:
-          v.exchange !== m.leader && movePct !== null && movePct * dir < s.maxLagShare * leaderNow * dir,
+          v.exchange !== m.leader &&
+          v.crossAt === null &&
+          notMovedAt !== null &&
+          notMovedAt >= m.leaderAt &&
+          movePct !== null &&
+          movePct * dir < s.maxLagShare * leaderNow * dir,
         row,
       };
     });
@@ -116,6 +125,7 @@ export function evaluateLeadLag(
         laggardMovePct: v.movePct,
         windowSec: m.windowMs / 1000,
         movedAt: m.leaderAt,
+        clearLead: m.clearLead ?? false,
         venues: venues.map(({ row: _row, ...x }) => x),
         stats,
       };
@@ -136,7 +146,7 @@ export function evaluateLeadLag(
 }
 
 const delayText = (ms: number | null) =>
-  ms === null ? 'not yet' : ms === 0 ? 'first' : `+${Math.round(ms)} ms`;
+  ms === null ? 'not yet' : ms === 0 ? 'first' : `seen +${Math.round(ms)} ms`;
 
 export function formatLeadLag(
   signal: { data: Record<string, unknown> },
@@ -150,16 +160,19 @@ export function formatLeadLag(
       (v) =>
         `${v.lagging ? '• ' : '  '}${link(exchangeName(v.exchange), v.url)}: ${pct(v.movePct)} · ${delayText(v.delayMs)} · feed delay ${v.feedDelayMs === null ? '—' : `${Math.round(v.feedDelayMs)} ms`} · depth ${usd(v.depthUsd)}`,
     ),
+    d.clearLead
+      ? ''
+      : `Which venue moved first is not provable: the first moves fall within the feeds' update intervals.`,
     d.stats
-      ? `Last ${d.stats.hours} h (${d.stats.moves} moves): ${d.stats.venues
+      ? `Last ${d.stats.hours} h (${d.stats.moves} moves, ${d.stats.clear} with a provable first venue): ${d.stats.venues
           .slice(0, 4)
           .map(
             (v) =>
-              `${exchangeName(v.exchange)} first ${v.led}/${v.moves}${v.medianDelayMs !== null ? `, median +${Math.round(v.medianDelayMs)} ms` : ''}`,
+              `${exchangeName(v.exchange)} first ${v.led}/${v.moves}${v.medianDelayMs !== null ? `, later by ≥ ${Math.round(v.medianDelayMs)} ms (median of ${v.behind})` : ''}`,
           )
           .join(' · ')}`
       : '',
-    '<i>Times are exchange event times (or receive time minus the measured feed delay). Usually too fast to act on by hand.</i>',
+    '<i>Times are exchange event times (or receive time minus the measured feed delay). A venue whose feed updates less often shows a move later than it happened, so only a venue seen unmoved after the leader moved counts as lagging. Usually too fast to act on by hand.</i>',
     footer(status),
   ];
   return lines.filter(Boolean).join('\n');

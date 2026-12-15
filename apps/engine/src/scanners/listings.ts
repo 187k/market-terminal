@@ -145,11 +145,28 @@ export function evaluateListings(
       turnover24h: row ? val(row.fields.turnover24h) : null,
       others,
       premiumPct: mid !== null && otherMid !== null ? pctDiff(mid, otherMid) : null,
+      match: null,
     };
+    data.match =
+      others.length === 0
+        ? null
+        : own
+          ? 'universe'
+          : data.premiumPct === null
+            ? 'unverified'
+            : Math.abs(data.premiumPct) <= s.maxPriceMatchPct
+              ? 'price'
+              : 'mismatch';
+    const sameCoin = data.match === 'universe' || data.match === 'price';
+    const names = others.map((o) => exchangeName(o.exchange)).join(', ');
     const where =
-      others.length > 0
-        ? `also on ${others.map((o) => exchangeName(o.exchange)).join(', ')}`
-        : 'not on any other monitored exchange';
+      data.match === null
+        ? 'not on any other monitored exchange'
+        : data.match === 'mismatch'
+          ? `same ticker on ${names}, but the price is far from theirs: probably a different coin`
+          : data.match === 'unverified'
+            ? `same ticker on ${names} (no price yet to confirm it is the same coin)`
+            : `also on ${names}`;
     candidates.push({
       key: `${data.kind}:${l.exchange}:${l.symbol}`,
       exchange: l.exchange,
@@ -159,11 +176,11 @@ export function evaluateListings(
       value: data.premiumPct ?? 0,
       title: delisting
         ? `${data.asset}: ${l.symbol} left ${exchangeName(l.exchange)}'s tradable list (delisted, settling or close-only)`
-        : `${data.asset}: new perpetual ${l.symbol} on ${exchangeName(l.exchange)} · ${where}${data.premiumPct !== null ? ` · ${pct(data.premiumPct)} vs the others` : ''}`,
+        : `${data.asset}: new perpetual ${l.symbol} on ${exchangeName(l.exchange)} · ${where}${data.premiumPct !== null && sameCoin ? ` · ${pct(data.premiumPct)} vs the others` : ''}`,
       data,
       strength: 1,
       forceHigh:
-        !delisting && s.highWhenTradedElsewhere && others.length > 0
+        !delisting && s.highWhenTradedElsewhere && sameCoin
           ? `already trades on ${others.length} other monitored exchange${others.length > 1 ? 's' : ''}`
           : null,
     });
@@ -177,6 +194,7 @@ export function listingsSignificantChange(previous: Candidate, next: Candidate):
   // New information (first live values, funding, OI, another venue) or a premium change of 0.5 pp.
   if ((a.mid === null) !== (b.mid === null) || (a.funding === null) !== (b.funding === null)) return true;
   if ((a.oi === null) !== (b.oi === null) || a.others.length !== b.others.length) return true;
+  if (a.match !== b.match) return true;
   return Math.abs(next.value - previous.value) >= 0.5;
 }
 
@@ -203,9 +221,13 @@ export function formatListings(
     d.oi
       ? `OI ${compact(d.oi.value)} (${usd(d.oi.usd)})${d.oi.changeSinceFirstPct !== null ? ` · ${pct(d.oi.changeSinceFirstPct)} since ${utcTime(d.oi.firstAt!)}` : ''} · turnover 24h ${usd(d.turnover24h)}`
       : `OI — · turnover 24h ${usd(d.turnover24h)}`,
-    d.others.length > 0
-      ? `<b>Also trades on</b>${d.premiumPct !== null ? ` (new venue ${pct(d.premiumPct)} vs their median mid)` : ''}:`
-      : 'Not on any other monitored exchange.',
+    d.others.length === 0
+      ? 'Not on any other monitored exchange.'
+      : d.match === 'mismatch'
+        ? `<b>Same ticker on</b> (new venue ${pct(d.premiumPct)} vs their median mid: probably a different coin):`
+        : d.match === 'unverified'
+          ? '<b>Same ticker on</b> (no price yet to confirm it is the same coin):'
+          : `<b>Also trades on</b>${d.premiumPct !== null ? ` (new venue ${pct(d.premiumPct)} vs their median mid)` : ''}:`,
     ...d.others.map(
       (o) =>
         `• ${link(exchangeName(o.exchange), o.url)}: mid ${price(o.mid)} · funding ${pct(o.funding24hPct, 3)}/24h · turnover ${usd(o.turnover24h)}`,

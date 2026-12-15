@@ -1,12 +1,14 @@
 import type { ExchangeId, Logger } from '@mip/core';
 import { sharedRateLimiter, type WindowLimit } from './base/rate-limiter.js';
-import { RestClient } from './base/rest-client.js';
+import { RestClient, type UsedWeightHeader } from './base/rest-client.js';
 
 interface PublicRestConfig {
   baseUrl: string;
   /** IP limit of the public market-data endpoints; the limiter keeps 20 % headroom. */
   limit: WindowLimit;
   headers?: Record<string, string>;
+  /** The exchange reports the IP's usage across all our processes (see UsedWeightHeader). */
+  usedWeight?: UsedWeightHeader;
 }
 
 /**
@@ -16,7 +18,11 @@ interface PublicRestConfig {
  */
 export const PUBLIC_REST: Readonly<Record<ExchangeId, PublicRestConfig>> = {
   bybit: { baseUrl: 'https://api.bybit.com', limit: { limit: 600, windowMs: 5_000 } },
-  binance: { baseUrl: 'https://fapi.binance.com', limit: { limit: 2_400, windowMs: 60_000 } },
+  binance: {
+    baseUrl: 'https://fapi.binance.com',
+    limit: { limit: 2_400, windowMs: 60_000 },
+    usedWeight: { header: 'x-mbx-used-weight-1m', limit: 2_400, windowMs: 60_000 },
+  },
   mexc: { baseUrl: 'https://api.mexc.com', limit: { limit: 10, windowMs: 2_000 } },
   hyperliquid: { baseUrl: 'https://api.hyperliquid.xyz', limit: { limit: 1_200, windowMs: 60_000 } },
   bitget: { baseUrl: 'https://api.bitget.com', limit: { limit: 20, windowMs: 1_000 } },
@@ -40,6 +46,7 @@ export function createPublicRestClient(exchange: ExchangeId, logger: Logger, bas
     limiter: sharedRateLimiter({ name: `${exchange}/rest`, windows: [cfg.limit] }),
     logger,
     ...(cfg.headers ? { headers: cfg.headers } : {}),
+    ...(cfg.usedWeight ? { usedWeight: cfg.usedWeight } : {}),
     timeoutMs: 5_000,
     maxRetries: 1,
     // Bybit answers an IP ban with 403 (10 minutes).

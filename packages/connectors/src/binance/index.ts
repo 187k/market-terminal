@@ -4,6 +4,7 @@ import { sharedRateLimiter } from '../base/rate-limiter.js';
 import { RestClient } from '../base/rest-client.js';
 import { batchMessages, SubscriptionManager, type SubscriptionProtocol } from '../base/subscriptions.js';
 import type { WsMessage } from '../base/ws-client.js';
+import { PUBLIC_REST } from '../public-rest.js';
 import {
   DEFAULT_FUNDING_INTERVAL_HOURS,
   fundingIntervals,
@@ -107,6 +108,8 @@ export class BinanceConnector extends BaseConnector {
         baseUrl: this.#urls.restUrl,
         limiter: sharedRateLimiter({ name: 'binance/rest', windows: [{ limit: 2_400, windowMs: 60_000 }] }),
         logger: this.log,
+        // The collector, engine and API share the IP's 2,400 weight per minute.
+        usedWeight: PUBLIC_REST.binance.usedWeight!,
       }),
     );
   }

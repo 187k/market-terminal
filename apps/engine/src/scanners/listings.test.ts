@@ -62,6 +62,7 @@ describe('New Listings bot (Stage 7, Phase 4.2)', () => {
     expect(d.premiumPct).toBeCloseTo(2, 6);
     expect(d.funding?.rate24hPct).toBeCloseTo(0.3, 9);
     expect(d.oi?.changeSinceFirstPct).toBeCloseTo(50, 9);
+    expect(d.match).toBe('universe');
     expect(c.forceHigh).toMatch(/2 other monitored exchanges/);
     expect(listingsScopeGroup(c)).toBe('listing:bybit');
     const text = formatListings(c, status);
@@ -90,8 +91,35 @@ describe('New Listings bot (Stage 7, Phase 4.2)', () => {
     expect(d.mid).toBeNull();
     expect(d.funding).toBeNull();
     expect(d.notMonitoredReason).toMatch(/not in the monitored universe/);
-    // The coin is still found on the venues that are monitored.
+    // The ticker is still found on the venues that are monitored, but not confirmed as the same coin.
     expect(d.others).toHaveLength(3);
+    expect(d.match).toBe('unverified');
+    expect(unknown.candidates[0]!.forceHigh).toBeNull();
+  });
+
+  it('does not take a ticker collision for the same coin', () => {
+    // Gate lists "NEW" at 50 while the monitored NEW trades near 1: a different coin.
+    const v = makeView(
+      [
+        { exchange: 'binance', symbol: 'NEWUSDT', asset: 'NEW', values: { bid: 0.99, ask: 1.01 } },
+        { exchange: 'gate', symbol: 'NEW_USDT', asset: 'NEW', values: { bid: 49.9, ask: 50.1 } },
+      ],
+      now,
+    );
+    const a = v.universe!.assets[0]!;
+    (a as { instruments: typeof a.instruments }).instruments = a.instruments.filter(
+      (i) => i.exchange !== 'gate',
+    );
+    const r = evaluateListings(
+      v,
+      s,
+      { book: book([listing({ exchange: 'gate', symbol: 'NEW_USDT' })]), history: historyOf({}) },
+      now,
+    );
+    const c = r.candidates[0]!;
+    expect((c.data as ListingsData).match).toBe('mismatch');
+    expect(c.forceHigh).toBeNull();
+    expect(c.title).toMatch(/probably a different coin/);
   });
 
   it('reports delistings of monitored instruments only, within delistingHours', () => {

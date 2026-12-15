@@ -522,6 +522,11 @@ export const listingsSettingsSchema = z.object({
   delistingHours: z.number().min(0.1).max(72).default(1),
   /** A listing of a coin already traded on another monitored exchange is high importance. */
   highWhenTradedElsewhere: z.boolean().default(true),
+  /**
+   * A listing outside the universe is tied to other venues by its ticker; it counts as the same coin
+   * only when its mid is within this distance of their median mid (tickers collide), percent.
+   */
+  maxPriceMatchPct: z.number().min(1).max(100).default(15),
 });
 
 /** Stage 7, Phase 4.3, Bot 10: large Hyperliquid positions of public wallets. */

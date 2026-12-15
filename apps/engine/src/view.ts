@@ -39,6 +39,12 @@ export interface MarketView {
   universe: UniverseInfo | null;
   /** Exchanges whose snapshot is missing or older than the freshness limit. */
   staleExchanges: ExchangeId[];
+  /**
+   * Why scanners must not run on this view: without the universe, rows are not grouped by coin
+   * (signals would be keyed by exchange symbols and announced again); without the instrument list,
+   * contract multipliers are unknown. Absent or null = usable.
+   */
+  unusable?: string | null;
 }
 
 /** Value of an available field, else null. */
@@ -73,7 +79,12 @@ export function buildView(
       if (asset) byAsset.set(asset.id, [...(byAsset.get(asset.id) ?? []), row]);
     }
   }
-  return { ts: now, rows, byAsset, universe, staleExchanges };
+  const unusable = !universe
+    ? 'the collector has not published the instrument universe (Redis restarted, or the collector is starting)'
+    : !instruments
+      ? 'the collector has not published the instrument list (contract multipliers unknown)'
+      : null;
+  return { ts: now, rows, byAsset, universe, staleExchanges, unusable };
 }
 
 /**

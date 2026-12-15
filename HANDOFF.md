@@ -311,12 +311,21 @@ tools/verify-live.ts, tools/soak.ts   read-only live verification and soak monit
   - **New bots**: `liquidations` (cascade + exhausting), `carry` (funding over 1/3/9 settlements of the slower leg, persistence-weighted, VWAP round trip, four fees), `activity` (same time of day, 2+ exchanges; silent for its first 3 days of flow history), `crowd` (crowded side, top traders vs everyone). Telegram for these four needs new tokens and topics (`TELEGRAM_LIQUIDATIONS_*`, `_CARRY_*`, `_ACTIVITY_*`, `_CROWD_*`); until then they are dashboard only.
   - The Funding bot's arbitrage block was removed (Carry replaces it); its four settings are dropped on load.
   - Phase 3 was committed by the owner (`8f441df`, built on another device).
-- Phase 4 (2026-12-11, uncommitted, **not deployed or verified live**; details in [docs/stage-7-improvements.md](docs/stage-7-improvements.md#phase-4--expansion)):
+- Phase 4 (2026-12-11, committed by the owner as `6115d63`, **deployed and checked live on the dev PC**; details in [docs/stage-7-improvements.md](docs/stage-7-improvements.md#phase-4--expansion)):
   - Phase 3 review fixes: `scopeGroup` keeps cascade / exhausting and long / short findings of the cross-exchange bots as separate signals (they had merged into one `asset:X:pair` signal); Activity needs a trade-flow metric (`requireFlowMetric`); Liquidations wording and `priceBefore`.
   - **Tier 2**: 100 more coins by summed perp turnover on ≥ 2 exchanges, price-checked against the cross-exchange median; common setting `tiers`; long/short and the home overview stay tier 1.
   - **New bots**: `listings` (collector diffs instrument lists into `instrument_listings`; new listings join tier 2 at once; delistings of monitored instruments), `whales` (Hyperliquid wallets from large trades and TWAP slices, `clearinghouseState` one wallet every 1.5 s, first poll = baseline), `lead-lag` (collector times every book update by exchange event time, stores moves in `lead_lag_moves`; signal = a venue that has not followed the leader; statistics tab and `GET /api/lead-lag`; Spread names a leg that usually trails).
   - 4.5 combined signals not built (owner). OKX `instruments` push not built (needs a recorded payload).
-  - Migration `20261212090000_phase4` is **not applied** yet.
+  - Migration `20261212090000_phase4` applied; no schema drift.
+- Whole-project live check (2026-12-11, uncommitted; [docs/stage-7-improvements.md](docs/stage-7-improvements.md#fixes-from-the-live-check-2026-12-11)). The dev PC is now the only machine (owner: "Now I work only with this device"). `npm run verify` passes. Fixed:
+  - I/O-bound scanners (Spread, Carry, OI) run in the background, so the 1 s scanners run every second.
+  - Activity no longer blocks the event loop for 0.6–0.85 s.
+  - After a Redis restart the collector re-publishes the universe and instrument list within 5 s, and the engine evaluates nothing until they are back. A rebuild that recreated Redis had produced symbol-keyed OI signals and **5 repeated Telegram messages** (TRX, ADA, ETH, UNI).
+  - Binance's IP-wide `X-MBX-USED-WEIGHT-1M` pauses requests at 85 %.
+  - Lead-lag judges the first venue by each feed's update interval (provable vs not; "at least" delays). The first version made the fastest feed (Gate) look first.
+  - Lead-lag follow-ups stay inside the detection window.
+  - Listings: ticker collisions are no longer treated as the same coin.
+  - Verify checks the Phase 4 bots.
 - Bitget `holdingAmount` counts both sides (live evidence) and is now halved; stored Bitget snapshots were halved by a migration. BingX OI is USDT notional (confirmed), sides unknown: left out of cross-exchange OI sums.
 
 ## 9. Known bugs, issues and limitations
@@ -380,11 +389,14 @@ General dev-machine quirks (WARP, Binance 418, sleep, clock offset) are in CLAUD
   - MEXC per-connection subscription limit (50 topics used)
   - whether Gate's WS honours `X-Gate-Size-Decimal`
   - absolute OI is not comparable across exchanges until the Bitget and BingX conventions are confirmed
-- **Redis has no persistence.** Restarting Redis logs everyone out and empties the trade stream, so an engine started afterwards has no trades to replay.
+- **Redis has no persistence.** Restarting Redis logs everyone out and empties the trade stream, so an engine started afterwards has no trades to replay. The universe and instrument list come back within 5 s (collector check); the engine's bots show "not running: …" until then.
 
 ## 10. Pending user actions and requests
 
-0. **Stage 7, Phase 3 and 4:** create Telegram bots (or topics) for Liquidation Cascades, Carry, Activity and Crowd (Phase 3) and New Listings, Hyperliquid Whales and Lead-Lag (Phase 4), put their tokens and topic ids in `.env` (`TELEGRAM_LIQUIDATIONS_*`, `_CARRY_*`, `_ACTIVITY_*`, `_CROWD_*`, `_LISTINGS_*`, `_WHALES_*`, `_LEAD_LAG_*`), then recreate the engine. Check the new windows, detail views and settings in the dashboard (logged in). Phase 4 is uncommitted on `stage-7/main`; deploy it on whichever machine runs the live system (only one, so Telegram is not sent twice): `npm run db:deploy`, then rebuild collector, engine, api and web.
+0. **Stage 7 Telegram:**
+   - Add the Liquidations and Carry bots (`liquidations_infini_bot`, `carry_infini_bot`) to the group: Telegram answers "chat not found" for both. Then recreate the engine (a bot disabled by that error stays disabled until a restart).
+   - Create bots or topics for New Listings, Hyperliquid Whales and Lead-Lag (`TELEGRAM_LISTINGS_*`, `_WHALES_*`, `_LEAD_LAG_*` in `.env`). Recreate the engine.
+   - Check the new windows, detail views and settings in the dashboard (logged in).
 1. **Server:** the user's target is a home Proxmox server. Follow docs/deployment-proxmox.md (VM, Docker, git, `.env`, SSH tunnel / LAN / Tailscale / public HTTPS); stop the PC stack first so Telegram messages are not sent twice. Then run `npm run verify` and the 24 h soak there.
 2. **Commit:** the user committed the terminal and the home page themselves; the Liquidations page is uncommitted. If asked to commit, create a feature branch first (Claude works on a branch when on `main`).
 3. Optional: read-only exchange keys (Binance max leverage; account fee tiers would make spreads non-preliminary); a CoinGecko key (faster universe builds).
@@ -409,7 +421,7 @@ General dev-machine quirks (WARP, Binance 418, sleep, clock offset) are in CLAUD
 
 ## 12. Next steps (suggested order)
 
-0. Stage 7: deploy Phase 4 and check it live (the checklist in [docs/stage-7-improvements.md](docs/stage-7-improvements.md#phase-4-deployment-status)): universe size and connection counts with tier 2, the listings seed (no announcements), whale polling without Hyperliquid 429s, lead-lag moves and statistics, and Telegram volume inside the daily budget (the Phase 4 accept). Then let outcome data collect for two weeks and calibrate thresholds per bot from the Performance tab.
+0. Stage 7: after a day of running, check the Phase 4 accept (Telegram volume inside the daily budget) and the lead-lag statistics with the provable / unprovable split. Then let outcome data collect for two weeks and calibrate thresholds per bot from the Performance tab.
 1. Open the Liquidations page on `localhost:8080` (logged in) and check it; ask whether to commit it (on a feature branch; `main` is the default branch). After 24 h of recording, check that the Recorded column reads near 100 % and the 24 h totals look plausible against another source.
 2. Deploy on the home Proxmox server (docs/deployment-proxmox.md), then `npm run verify` and a 24 h soak there; record the results in docs/stage-6-testing.md.
 3. Confirm the fair-price Telegram topic once that scanner opens a signal.

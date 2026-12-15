@@ -120,10 +120,9 @@ beforeEach(async () => {
             {
               assetId: 'btc',
               asset: 'BTC',
-              leader: 'binance',
               venues: [
-                { exchange: 'binance', delayMs: 0 },
-                { exchange: 'gate', delayMs: 400 },
+                { exchange: 'binance', crossAt: 1_000, notMovedAt: 900 },
+                { exchange: 'gate', crossAt: 1_400, notMovedAt: 1_300 },
               ],
             },
           ],
@@ -181,7 +180,9 @@ describe('API', () => {
     const get = (url: string) => app.inject({ method: 'GET', url, headers: { cookie } });
     const res = (await get('/api/lead-lag')).json();
     expect(res).toMatchObject({ hours: 24, moves: 1, assets: [{ asset: 'BTC', moves: 1 }] });
+    expect(res.assets[0]).toMatchObject({ clear: 1, unclear: 0, solo: 0 });
     expect(res.assets[0].venues[0]).toMatchObject({ exchange: 'binance', led: 1 });
+    expect(res.assets[0].venues[1]).toMatchObject({ exchange: 'gate', behind: 1, medianDelayMs: 300 });
     expect((await get('/api/lead-lag?hours=99999')).json().hours).toBe(720);
     expect((await get('/api/lead-lag?hours=abc')).statusCode).toBe(400);
   });
