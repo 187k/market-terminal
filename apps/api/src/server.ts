@@ -1,6 +1,11 @@
 import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
-import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
+import Fastify, {
+  LogController,
+  type FastifyBaseLogger,
+  type FastifyInstance,
+  type FastifyReply,
+} from 'fastify';
 import {
   isCandleInterval,
   isExchangeId,
@@ -30,6 +35,7 @@ import { registerAuth, requireAuth, type AuthConfig } from './auth.js';
 import type { LeadLagSource } from './lead-lag.js';
 import type { LiquidationSource } from './liquidations.js';
 import type { MarketSource } from './markets.js';
+import type { MediaResult, MediaSource } from './media.js';
 import type { OverviewSource } from './overview.js';
 import type { PerformanceSource } from './performance.js';
 import { RealtimeHub, registerRealtime, type TopicResolver } from './realtime.js';
@@ -53,13 +59,15 @@ export interface ServerDeps {
   performance: PerformanceSource;
   /** Stage 7, 4.4: lead-lag statistics; absent in tests that do not need it. */
   leadLag?: LeadLagSource;
+  /** Media page (public Telegram channels); absent in tests that do not need it. */
+  media?: MediaSource;
 }
 
 /** Realtime topics and how often each is re-read (the collector publishes once per second). */
 export function topicResolver(
   deps: Pick<
     ServerDeps,
-    'status' | 'markets' | 'scanners' | 'assets' | 'terminal' | 'overview' | 'liquidations'
+    'status' | 'markets' | 'scanners' | 'assets' | 'terminal' | 'overview' | 'liquidations' | 'media'
   >,
 ): TopicResolver {
   return (topic) => {
@@ -84,6 +92,19 @@ export function topicResolver(
       return { load: () => deps.markets.markets(arg), intervalMs: 1_000 };
     if (kind === 'asset' && arg && isAssetCode(arg))
       return { load: () => deps.assets.asset(arg), intervalMs: 2_000 };
+    // Posts are cached per channel (MEDIA_REFRESH_SECONDS); this only picks up a finished refresh.
+    const media = deps.media;
+    if (kind === 'media' && media && arg && /^\d{1,9}$/.test(arg)) {
+      const id = Number(arg);
+      return {
+        load: async () => {
+          const feed = await media.feed(id);
+          if (!feed) throw new Error(`No Media channel with id ${id}`);
+          return feed;
+        },
+        intervalMs: 5_000,
+      };
+    }
     return null;
   };
 }
@@ -223,6 +244,8 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
       return res;
     },
   );
+
+  registerMediaRoutes(app, deps.media);
 
   app.get('/api/scanners', { preHandler: requireAuth }, async () => deps.scanners.scanners());
 
@@ -383,6 +406,106 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
   );
 
   return app;
+}
+
+/** Media page: sections, subcategories and channels (edited on the page) and each channel's posts. */
+function registerMediaRoutes(app: FastifyInstance, media: MediaSource | undefined): void {
+  type Body = Record<string, unknown>;
+  type Reply = FastifyReply;
+  const isId = (id: string) => /^\d{1,9}$/.test(id);
+  const ERROR_CODES = { 400: 'bad_request', 404: 'not_found', 409: 'conflict', 502: 'upstream_error' };
+  const send = <T>(reply: Reply, r: MediaResult<T>, okStatus = 200) =>
+    r.ok
+      ? reply.code(okStatus).send(r.value)
+      : reply.code(r.status).send({ error: ERROR_CODES[r.status], message: r.message });
+  /** Runs `fn` with the source and a validated numeric `:id` (when the route has one). */
+  const handle =
+    (fn: (m: MediaSource, id: number, body: Body, reply: Reply) => Promise<unknown>) =>
+    async (request: { params: unknown; body: unknown }, reply: Reply) => {
+      if (!media)
+        return reply.code(503).send({ error: 'unavailable', message: 'Media source not configured' });
+      const raw = (request.params as { id?: string }).id;
+      if (raw !== undefined && !isId(raw))
+        return reply.code(400).send({ error: 'bad_request', message: `Invalid id: ${raw}` });
+      const body = request.body && typeof request.body === 'object' ? (request.body as Body) : {};
+      return fn(media, Number(raw ?? 0), body, reply);
+    };
+  const opts = { preHandler: requireAuth };
+
+  app.get(
+    '/api/media/channels',
+    opts,
+    handle((m) => m.layout()),
+  );
+  app.post(
+    '/api/media/channels',
+    opts,
+    handle(async (m, _id, b, reply) =>
+      send(reply, await m.addChannels({ usernames: b.usernames, categoryId: b.categoryId })),
+    ),
+  );
+  app.patch(
+    '/api/media/channels/:id',
+    opts,
+    handle(async (m, id, b, reply) =>
+      send(reply, await m.moveChannel(id, { categoryId: b.categoryId, position: b.position })),
+    ),
+  );
+  app.delete(
+    '/api/media/channels/:id',
+    opts,
+    handle(async (m, id, _b, reply) => send(reply, await m.removeChannel(id))),
+  );
+  app.get(
+    '/api/media/channels/:id/posts',
+    opts,
+    handle(async (m, id, _b, reply) => {
+      const feed = await m.feed(id);
+      if (!feed) return reply.code(404).send({ error: 'not_found', message: `No channel with id ${id}` });
+      return feed;
+    }),
+  );
+
+  app.post(
+    '/api/media/sections',
+    opts,
+    handle(async (m, _id, b, reply) => send(reply, await m.addSection({ title: b.title }), 201)),
+  );
+  app.patch(
+    '/api/media/sections/:id',
+    opts,
+    handle(async (m, id, b, reply) =>
+      send(reply, await m.updateSection(id, { title: b.title, position: b.position })),
+    ),
+  );
+  app.delete(
+    '/api/media/sections/:id',
+    opts,
+    handle(async (m, id, _b, reply) => send(reply, await m.removeSection(id))),
+  );
+
+  app.post(
+    '/api/media/categories',
+    opts,
+    handle(async (m, _id, b, reply) =>
+      send(reply, await m.addCategory({ sectionId: b.sectionId, title: b.title }), 201),
+    ),
+  );
+  app.patch(
+    '/api/media/categories/:id',
+    opts,
+    handle(async (m, id, b, reply) =>
+      send(
+        reply,
+        await m.updateCategory(id, { title: b.title, sectionId: b.sectionId, position: b.position }),
+      ),
+    ),
+  );
+  app.delete(
+    '/api/media/categories/:id',
+    opts,
+    handle(async (m, id, _b, reply) => send(reply, await m.removeCategory(id))),
+  );
 }
 
 /** Validates terminal route parameters; returns a message for a 400, or null. */

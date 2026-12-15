@@ -8,7 +8,7 @@ import {
   tradeThreshold,
   type StoredTradeFilter,
 } from '@mip/bus';
-import { DepthFetcher, KlineFetcher } from '@mip/connectors';
+import { DepthFetcher, KlineFetcher, TelegramPreviewClient } from '@mip/connectors';
 import {
   apiEnvSchema,
   apiSecurityWarnings,
@@ -23,6 +23,7 @@ import { createAssetSource } from './assets.js';
 import { createLeadLagSource } from './lead-lag.js';
 import { createLiquidationSource } from './liquidations.js';
 import { createMarketSource } from './markets.js';
+import { createMediaSource, prismaMediaStore } from './media.js';
 import { createOverviewSource } from './overview.js';
 import { createPerformanceSource } from './performance.js';
 import { createScannerSource } from './scanners.js';
@@ -70,6 +71,8 @@ async function main(): Promise<void> {
   const tradesSince = Date.now() - TRADE_REPLAY_MS;
   await tradeFeed.start(tradesSince);
   const trimTimer = setInterval(() => tradeBuffer.trim(Date.now()), 10 * 60_000);
+  // Media page: public Telegram channel previews, read only while the page is open.
+  const telegram = new TelegramPreviewClient({ logger });
 
   const app = await buildServer({
     logger,
@@ -89,6 +92,11 @@ async function main(): Promise<void> {
     liquidations: createLiquidationSource(redis, prisma),
     leadLag: createLeadLagSource(prisma),
     performance: createPerformanceSource(prisma),
+    media: createMediaSource({
+      store: prismaMediaStore(prisma),
+      read: (username) => telegram.channel(username),
+      refreshMs: env.MEDIA_REFRESH_SECONDS * 1_000,
+    }),
     terminal: createTerminalSource({
       ...redisTerminalReaders(redis),
       klines,

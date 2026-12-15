@@ -23,6 +23,7 @@ import { EventsPanel } from './EventsPanel';
 import { ExchangePanel } from './ExchangePanel';
 import { HomePage } from './HomePage';
 import { LiquidationsPage } from './LiquidationsPage';
+import { MediaPage } from './MediaPage';
 import { PerformancePage } from './PerformancePage';
 import { MarketPanel } from './MarketPanel';
 import { ScannerDrawer, type ScannerTab } from './ScannerDrawer';
@@ -142,6 +143,13 @@ function Dashboard({ user, onLoggedOut }: { user: SessionUser; onLoggedOut: () =
           >
             Terminal
           </a>
+          <a
+            href={routeHash({ page: 'media' })}
+            className={`tab ${route.page === 'media' ? 'tab-active' : ''}`}
+            aria-current={route.page === 'media' ? 'page' : undefined}
+          >
+            Media
+          </a>
         </nav>
         <div className="procs" aria-label="Process status">
           {processes.map((p) => (
@@ -178,6 +186,8 @@ function Dashboard({ user, onLoggedOut }: { user: SessionUser; onLoggedOut: () =
         <LiquidationsPage route={route} onUnauthorized={onLoggedOut} onAsset={openAsset} />
       ) : route.page === 'performance' ? (
         <PerformancePage route={route} onUnauthorized={onLoggedOut} />
+      ) : route.page === 'media' ? (
+        <MediaPage onUnauthorized={onLoggedOut} />
       ) : route.page === 'home' ? (
         <HomePage
           status={status.data}

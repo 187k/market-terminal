@@ -19,10 +19,12 @@ import {
  *   #/liquidations                              liquidations overview (reported by exchanges)
  *   #/liquidations/<heatmap|map>/<asset>/<range>  estimated heatmap / level map
  *   #/performance/<scanner>                     signal outcomes per scanner
+ *   #/media                                     Telegram channels (crypto and news)
  */
 export type Route =
   | { page: 'home' }
   | { page: 'dashboard' }
+  | { page: 'media' }
   | { page: 'performance'; scanner?: ScannerId }
   | { page: 'terminal'; exchange?: ExchangeId; symbol?: string; interval?: CandleInterval }
   | { page: 'liquidations'; tab: LiquidationTab; asset?: string; range?: LiquidationModelRange };
@@ -32,6 +34,7 @@ export type LiquidationTab = 'overview' | 'heatmap' | 'map';
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   if (parts[0] === 'dashboard') return { page: 'dashboard' };
+  if (parts[0] === 'media') return { page: 'media' };
   if (parts[0] === 'performance') {
     const id = parts[1];
     return {
@@ -62,6 +65,7 @@ export function parseRoute(hash: string): Route {
 export function routeHash(route: Route): string {
   if (route.page === 'home') return '#/';
   if (route.page === 'dashboard') return '#/dashboard';
+  if (route.page === 'media') return '#/media';
   if (route.page === 'performance')
     return route.scanner ? `#/performance/${encodeURIComponent(route.scanner)}` : '#/performance';
   if (route.page === 'liquidations') {

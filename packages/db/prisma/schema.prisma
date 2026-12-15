@@ -448,3 +448,44 @@ model LeadLagMove {
   @@index([assetId, ts])
   @@map("lead_lag_moves")
 }
+
+/// Media page sections ("Cryptocurrency", "Russia news"…), shown as tabs in `position` order.
+model MediaSection {
+  id         Int             @id @default(autoincrement())
+  title      String          @unique
+  position   Int
+  categories MediaCategory[]
+
+  @@map("media_sections")
+}
+
+/// Subcategories of a Media section ("Global News", "Influencers"…), in `position` order.
+/// A subcategory that still holds channels cannot be deleted.
+model MediaCategory {
+  id        Int            @id @default(autoincrement())
+  sectionId Int
+  section   MediaSection   @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  title     String
+  position  Int
+  channels  MediaChannel[]
+
+  @@unique([sectionId, title])
+  @@index([sectionId, position])
+  @@map("media_categories")
+}
+
+/// Public Telegram channels shown on the dashboard's Media page, edited on that page. The posts
+/// themselves are not stored: the API reads them from Telegram's public web preview while the page
+/// is open. `username` is spelled as Telegram shows it; duplicates are refused case-insensitively.
+model MediaChannel {
+  id         Int           @id @default(autoincrement())
+  username   String        @unique
+  categoryId Int
+  category   MediaCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  /// Order inside the subcategory, 0 first.
+  position   Int
+  createdAt  DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([categoryId, position])
+  @@map("media_channels")
+}

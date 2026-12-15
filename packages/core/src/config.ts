@@ -278,6 +278,11 @@ export const apiEnvSchema = baseEnvSchema.extend({
   TERMINAL_BOOK_REFRESH_MS: z.coerce.number().int().min(1_000).max(60_000).default(2_000),
   /** How often the terminal re-syncs the newest candles from the exchange (REST). */
   TERMINAL_CANDLE_SYNC_MS: z.coerce.number().int().min(2_000).max(300_000).default(10_000),
+  /**
+   * Media page: how often the API re-reads a Telegram channel's public web preview (t.me/s/<name>)
+   * while someone has the page open. Every viewer shares one read per channel per interval.
+   */
+  MEDIA_REFRESH_SECONDS: z.coerce.number().int().min(30).max(3_600).default(60),
 });
 
 /** Example values from `.env.example` that must not survive into production. */

@@ -30,3 +30,4 @@ export * from './rates/index.js';
 export * from './fees/index.js';
 export * from './clock/index.js';
 export * from './long-short/index.js';
+export * from './telegram/index.js';

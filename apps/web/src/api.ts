@@ -12,6 +12,9 @@ import type {
   LiquidationModelRange,
   LiquidationOverviewResponse,
   LiveSignalsResponse,
+  MediaAddResponse,
+  MediaChannelsResponse,
+  MediaFeedResponse,
   MarketOverviewResponse,
   MarketsResponse,
   PerpOverviewResponse,
@@ -134,6 +137,46 @@ export const api = {
     if (q.asset) params.set('asset', q.asset);
     return request<PerformanceDto>(`/api/performance?${params}`);
   },
+  /** Media page: sections, subcategories, channels and their latest posts. */
+  mediaLayout: () => request<MediaChannelsResponse>('/api/media/channels'),
+  /** One or more names, @names or t.me links in one string. */
+  addMediaChannels: (usernames: string, categoryId: number) =>
+    request<MediaAddResponse>('/api/media/channels', {
+      method: 'POST',
+      body: JSON.stringify({ usernames, categoryId }),
+    }),
+  moveMediaChannel: (id: number, to: { categoryId?: number; position?: number }) =>
+    request<MediaChannelsResponse>(`/api/media/channels/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(to),
+    }),
+  removeMediaChannel: (id: number) =>
+    request<MediaChannelsResponse>(`/api/media/channels/${id}`, { method: 'DELETE' }),
+  mediaPosts: (id: number) => request<MediaFeedResponse>(`/api/media/channels/${id}/posts`),
+  addMediaSection: (title: string) =>
+    request<MediaChannelsResponse>('/api/media/sections', {
+      method: 'POST',
+      body: JSON.stringify({ title }),
+    }),
+  updateMediaSection: (id: number, change: { title?: string; position?: number }) =>
+    request<MediaChannelsResponse>(`/api/media/sections/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(change),
+    }),
+  removeMediaSection: (id: number) =>
+    request<MediaChannelsResponse>(`/api/media/sections/${id}`, { method: 'DELETE' }),
+  addMediaCategory: (sectionId: number, title: string) =>
+    request<MediaChannelsResponse>('/api/media/categories', {
+      method: 'POST',
+      body: JSON.stringify({ sectionId, title }),
+    }),
+  updateMediaCategory: (id: number, change: { title?: string; sectionId?: number; position?: number }) =>
+    request<MediaChannelsResponse>(`/api/media/categories/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(change),
+    }),
+  removeMediaCategory: (id: number) =>
+    request<MediaChannelsResponse>(`/api/media/categories/${id}`, { method: 'DELETE' }),
   settings: (id: ScannerId) => request<ScannerSettingsDto>(`/api/scanners/${id}/settings`),
   saveSettings: (id: ScannerId, body: { enabled?: boolean; settings?: Record<string, unknown> }) =>
     request<ScannerSettingsDto>(`/api/scanners/${id}/settings`, {

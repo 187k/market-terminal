@@ -137,7 +137,8 @@ export interface AssetDetailResponse {
  * events → ConnectionEventDto[], markets:<exchange> → MarketsResponse,
  * asset:<code> → AssetDetailResponse,
  * terminal:<exchange>:<symbol>:<interval> → TerminalLiveResponse,
- * overview → MarketOverviewResponse, perps → PerpOverviewResponse.
+ * overview → MarketOverviewResponse, perps → PerpOverviewResponse,
+ * media:<channel id> → MediaFeedResponse.
  */
 export type RealtimeTopic =
   | 'status'
@@ -149,7 +150,8 @@ export type RealtimeTopic =
   | 'liquidations'
   | `markets:${ExchangeId}`
   | `asset:${string}`
-  | `terminal:${ExchangeId}:${string}:${string}`;
+  | `terminal:${ExchangeId}:${string}:${string}`
+  | `media:${number}`;
 
 export type RealtimeClientMessage =
   { type: 'subscribe'; topics: string[] } | { type: 'unsubscribe'; topics: string[] };
