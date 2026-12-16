@@ -1,8 +1,8 @@
 # Terminal: view-only chart, order book and trades
 
-The dashboard's **Terminal** page (`#/terminal/<exchange>/<symbol>/<interval>`) shows one instrument the way an exchange's trading screen does: candlestick chart with volume, order book, recent trades, and the instrument's live values. **It is view only.** There is no order entry, and the platform has no code that could place, change or cancel an order.
+The dashboard's **Terminal** page (`#/terminal/<exchange>/<symbol>/<interval>[/<time>[/<signalId>]]`) shows one instrument the way an exchange's trading screen does: candlestick chart with volume, order book, recent trades, and the instrument's live values. **It is view only.** There is no order entry, and the platform has no code that could place, change or cancel an order.
 
-Open it from the **Terminal** tab in the top bar, the candle icon next to each symbol in the market table, or **Chart** in a coin view. The URL is shareable; the last viewed instrument and interval are remembered in the browser.
+Open it from the **Terminal** tab in the top bar, the candle icon next to each symbol in the market table, or **Chart** in a coin view. The URL is shareable; the last viewed instrument and interval are remembered in the browser. A URL with a time (Unix ms) scrolls the chart to that candle, loading older pages if needed; with a signal id it also enlarges that signal's marker. The notification centre opens signals and fired alerts this way (docs/notifications.md), so a signal seen in Telegram can be looked up in context.
 
 ## 1. What is on the page
 
@@ -12,6 +12,10 @@ Open it from the **Terminal** tab in the top bar, the candle icon next to each s
 | Exchange tabs | The same asset on every exchange that lists it, with each one's last price; `×1000` marks instruments quoted per 1000 coins | The coin-view topic `asset:<code>` |
 | Chart | Candles and volume, intervals 1m 5m 15m 30m 1h 4h 1D 1W, mark and index lines (toggle), log scale, crosshair legend (O H L C Vol), local-time axis, scroll left to load older candles | Exchange public kline endpoint through the API |
 | Order book | 12 levels per side with cumulative size bars, last price and spread between the sides | Exchange public REST order book through the API (`DepthFetcher`, 50 levels requested) |
+| Markers | Bot signals of this coin (scanner and direction, grouped per candle as `WHALE ×3`) and reported liquidations per candle (longs below the bar, shorts above, size by value); hover for details | `signals` and `liquidations` tables through `GET …/context` (§8) |
+| Indicators | EMA ×3, anchored VWAP (day, week or month, UTC), RSI pane, volume and its moving average | Computed in the browser from the chart's candles with `@mip/analytics` (§8) |
+| Data panels | Open interest, ΔOI per candle, CVD, funding, long / short share; one exchange or all of them | Stored history through `GET …/context` (§8) |
+| Alert | Price alerts on this instrument, drawn as dashed purple lines | `price_alerts` table (docs/notifications.md) |
 | Trades | The 50 newest trades with side, size and time; Hyperliquid TWAP slices marked | The collector's trade stream in Redis |
 
 The chart is drawn with [TradingView Lightweight Charts™](https://www.tradingview.com/lightweight-charts/) 5.2 (Apache-2.0); the TradingView logo on the chart is the attribution the licence asks for.
@@ -62,6 +66,7 @@ Candles are validated before they are shown (positive prices, high ≥ low, non-
 | --- | --- |
 | `GET /api/terminal/:exchange/:symbol?interval=5m` | `TerminalLiveResponse`: instrument, live fields, newest candles, 24 h figures, book, trades, per-part errors. Realtime topic `terminal:<exchange>:<symbol>:<interval>` (read every 1 s while followed) |
 | `GET /api/terminal/:exchange/:symbol/candles?interval=&limit=&before=` | `CandlesResponse`: up to 300 candles opening before `before` (ms), oldest first; 404 for an instrument outside the monitored universe, 502 with the exchange's error (for example a ban) |
+| `GET /api/terminal/:exchange/:symbol/context?interval=&from=&to=&origin=&scope=exchange\|all` | `TerminalContextResponse`: data panels, liquidation buckets and signal markers for candles opening in `[from, to)`, aligned to `origin` (the open time of a loaded candle); at most 1,500 candles per request; cached 15 s per request. Reads only the database and Redis, never an exchange |
 
 Symbols are validated (`[A-Za-z0-9._-]{1,40}`), and only tracked instruments (the monitored universe) are served. Types: `packages/core/src/types/terminal.ts`.
 
@@ -74,12 +79,56 @@ Symbols are validated (`[A-Za-z0-9._-]{1,40}`), and only tracked instruments (th
 | `packages/analytics/src/candles.ts` | `applyLastPrice`, `summarizeCandles`, `spreadPct` |
 | `packages/bus/src/trade-feed.ts` | `TradeBuffer` / `TradeFeed` (moved from the engine; the API uses them too) |
 | `apps/api/src/terminal.ts` | `TerminalSource`: caching and throttling per instrument, ban sharing |
+| `packages/analytics/src/indicators.ts` | `ema`, `sma`, `rma`, `rsi`, `anchoredVwap`, `cumulativeSum` |
+| `packages/analytics/src/terminal-panels.ts` | `buildPanels`: per-candle OI, ΔOI, CVD, funding and long / short for one exchange or all of them |
+| `packages/analytics/src/flow.ts` | `cvdOf`, the CVD formula shared with the Activity Anomalies scanner |
+| `apps/api/src/terminal-context.ts` | `TerminalContextSource`: SQL per source table, merging, caching, notes |
 | `apps/web/src/components/TerminalPage.tsx`, `CandleChart.tsx`, `OrderBook.tsx`, `route.ts` | The page, the chart, book and trades, hash routing |
+| `apps/web/src/chartContext.ts`, `chartMarkers.ts`, `chartSettings.ts`, `components/ChartMenus.tsx` | Loading the context for the loaded candles, marker text, stored chart settings, the Indicators and Panels menus |
 
 ## 7. Limitations
 
-- No drawing tools or indicators; the page is for looking at the market, not for analysis tooling.
+- No drawing tools, and only the indicators listed in §8.
+- Data panels show only what the collector stored: nothing for the time the system was off, and the CVD and funding history is shorter than the OI history (§8).
 - The trade list shows only trades above the collector's filter (§2).
 - Only instruments of the monitored universe can be opened (live values, trades and the price-checked mapping exist only for them).
 - Bitget's weekly history is short per request, and Bybit's weekly history for some contracts ends earlier than other exchanges'.
 - The web app has no automated tests; the terminal was checked in the browser (HANDOFF.md).
+
+## 8. Markers, indicators and data panels
+
+All three are drawn for the candles that are loaded; scrolling back loads their context too. **Indicators** and **Panels** above the chart switch them on and off; the choices are stored in the browser (`mip.chart.v1`).
+
+### Signal and liquidation markers
+
+- **Signals**: every signal of the instrument's coin from the `signals` table, on the candle in which it was first seen, whichever exchange it came from (cross-exchange scanners such as Spread and Carry included). The label is the scanner's short name with an arrow for LONG / SHORT; several signals of one scanner and side in one candle become one marker (`WHALE ×5`). High-importance signals are larger. *Panels → Signals* shows all of them, only those posted to Telegram (own message or digest), or none. Hover a marker for the signal's title, exchange and Telegram outcome. Directions are analytical, not trading advice.
+- **Liquidations**: the reported liquidations of the instrument (or of the coin on all exchanges, with *All exchanges*) summed per candle and side, from the `liquidations` table. Long liquidations are drawn below the bar in red, short ones above in green; the size grows with the logarithm of the value. Candles below *Panels → Min liquidation* (default $50,000) are hidden. Coverage differs per exchange (docs/liquidations.md); the footnote lists which exchanges report them.
+
+### Indicators
+
+All are computed in the browser from the chart's candles with the functions in `packages/analytics/src/indicators.ts`, which are unit-tested and are the ones any scanner must use for the same figure.
+
+| Indicator | Formula | Notes |
+| --- | --- | --- |
+| EMA (three lines, default 20 and 50 on, 200 off) | α = 2 / (n + 1), seeded with the SMA of the first n closes | Nothing is drawn before n candles exist |
+| VWAP | Σ(hlc3 × volume) / Σ volume, reset at the start of each UTC day, week (Monday) or month | Hidden when the candle interval is as long as the anchor period, where it would be one point per period |
+| RSI (default 14) | Wilder's smoothing of gains and losses | A flat stretch has no RSI (not 50) |
+| Volume | The exchange's candle volume in base units; optional SMA | |
+
+No scanner uses EMA, RSI or candle VWAP today. CVD, ΔOI and funding normalisation in the panels use the same functions as the bots (`cvdOf`, `funding24h`).
+
+### Data panels
+
+One pane each below the chart, aligned to the candles. *Panels → Data* chooses **this exchange** or **All exchanges** (every exchange that lists the coin).
+
+| Panel | One exchange | All exchanges | Source |
+| --- | --- | --- | --- |
+| Open interest | The exchange's figure, one side, base units, at the end of the candle | The sum in coin units (base × multiplier) over exchanges whose OI is confirmed one side; BingX and OKX are left out (`OI_SIDES_UNCONFIRMED`). A candle where some exchanges have no value shows the partial sum, faded, and the legend says how many exchanges it holds | `market_snapshots` (per minute, kept `MARKET_SNAPSHOT_RETENTION_DAYS`), OI backfill, `market_bars` for older 5m / 1h candles |
+| ΔOI | Last minus first OI of the candle | Sum of the per-exchange changes, only over exchanges that have both values | same |
+| CVD | Running total of taker buys minus sells over the loaded candles (`cvdOf`); the legend also gives this candle's delta and the share of its minutes that were recorded | Summed over exchanges | `trade_flow_1m` and `market_bars` flow columns |
+| Funding | % per funding interval, as the exchange quotes it | Median of the exchanges' 24 h-normalised rates (`funding24h`) | `market_snapshots` |
+| Long / short | Share of accounts long, and of top traders' positions long, where the exchange publishes them | Median over exchanges | `long_short_ratios` (5 min) |
+
+Missing data stays missing: a candle without stored values has no point, and the line breaks there instead of joining across the gap. The footnotes under the chart list which exchanges each panel holds and which were left out. History is as deep as the collector has stored it: OI goes back further where the backfill reached (Bybit, Binance, Gate), while CVD and funding start when the collector began recording them and have holes while the system was off.
+
+The newest 60 candles' context is re-read every 30 s while the tab is visible.

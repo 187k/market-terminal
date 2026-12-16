@@ -12,6 +12,7 @@ import {
   isLeveragePreset,
   isLiquidationHistoryRange,
   isLiquidationModelRange,
+  isTerminalScope,
   PERFORMANCE_GROUPS,
   type AssetDetailResponse,
   type CandleInterval,
@@ -25,6 +26,8 @@ import {
   type PerformanceDto,
   type PerformanceGroupBy,
   type SignalsResponse,
+  type NotificationsResponse,
+  type TerminalContextResponse,
   type TerminalLiveResponse,
   type UniverseResponse,
 } from '@mip/core';
@@ -43,6 +46,8 @@ import { isScannerId, type ScannerSource } from './scanners.js';
 import type { SessionStore } from './sessions.js';
 import type { StatusSource } from './status.js';
 import { HISTORY_PAGE, isInstrumentSymbol, type TerminalSource } from './terminal.js';
+import { contextRangeProblem, type TerminalContextSource } from './terminal-context.js';
+import type { AlertSource } from './alerts.js';
 
 export interface ServerDeps {
   logger: Logger;
@@ -61,13 +66,27 @@ export interface ServerDeps {
   leadLag?: LeadLagSource;
   /** Media page (public Telegram channels); absent in tests that do not need it. */
   media?: MediaSource;
+  /** Terminal chart markers and data panels; absent in tests that do not need it. */
+  terminalContext?: TerminalContextSource;
+  /** Price alerts and the notification feed; absent in tests that do not need them. */
+  alerts?: AlertSource;
+  notifications?: { notifications(): Promise<NotificationsResponse> };
 }
 
 /** Realtime topics and how often each is re-read (the collector publishes once per second). */
 export function topicResolver(
   deps: Pick<
     ServerDeps,
-    'status' | 'markets' | 'scanners' | 'assets' | 'terminal' | 'overview' | 'liquidations' | 'media'
+    | 'status'
+    | 'markets'
+    | 'scanners'
+    | 'assets'
+    | 'terminal'
+    | 'overview'
+    | 'liquidations'
+    | 'media'
+    | 'alerts'
+    | 'notifications'
   >,
 ): TopicResolver {
   return (topic) => {
@@ -87,6 +106,12 @@ export function topicResolver(
     if (topic === 'perps') return { load: () => deps.overview.perps(), intervalMs: 5_000 };
     // Reported liquidations arrive in batches every ~2 s from the collector.
     if (topic === 'liquidations') return { load: () => deps.liquidations.overview(), intervalMs: 2_000 };
+    // Signals open and alerts fire at most a few times a minute; every 2 s keeps toasts prompt.
+    const notifications = deps.notifications;
+    if (topic === 'notifications' && notifications)
+      return { load: () => notifications.notifications(), intervalMs: 2_000 };
+    const alerts = deps.alerts;
+    if (topic === 'alerts' && alerts) return { load: () => alerts.list(), intervalMs: 2_000 };
     const [kind, arg] = topic.split(':', 2) as [string, string | undefined];
     if (kind === 'markets' && arg && isExchangeId(arg))
       return { load: () => deps.markets.markets(arg), intervalMs: 1_000 };
@@ -373,6 +398,79 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
         request.log.warn({ err: (err as Error).message, exchange, symbol }, 'candle request failed');
         return reply.code(502).send({ error: 'upstream_error', message: (err as Error).message });
       }
+    },
+  );
+
+  app.get<{
+    Params: { exchange: string; symbol: string };
+    Querystring: { interval?: string; from?: string; to?: string; origin?: string; scope?: string };
+  }>(
+    '/api/terminal/:exchange/:symbol/context',
+    { preHandler: requireAuth },
+    async (request, reply): Promise<TerminalContextResponse | void> => {
+      const { exchange, symbol } = request.params;
+      const { interval = '5m', scope = 'exchange' } = request.query;
+      const problem = terminalParamProblem(exchange, symbol, interval);
+      if (problem) return reply.code(400).send({ error: 'bad_request', message: problem });
+      if (!isTerminalScope(scope))
+        return reply.code(400).send({ error: 'bad_request', message: `Unknown scope: ${scope}` });
+      const [from, to, origin] = [request.query.from, request.query.to, request.query.origin].map(Number) as [
+        number,
+        number,
+        number,
+      ];
+      const rangeProblem = contextRangeProblem(interval as CandleInterval, from, to, origin);
+      if (rangeProblem) return reply.code(400).send({ error: 'bad_request', message: rangeProblem });
+      if (!deps.terminalContext)
+        return reply.code(503).send({ error: 'unavailable', message: 'Chart context not configured' });
+      const res = await deps.terminalContext.context({
+        exchange: exchange as ExchangeId,
+        symbol,
+        interval: interval as CandleInterval,
+        scope,
+        from,
+        to,
+        origin,
+      });
+      if (!res)
+        return reply
+          .code(404)
+          .send({ error: 'not_found', message: `${symbol} is not tracked on ${exchange}` });
+      return res;
+    },
+  );
+
+  app.get('/api/notifications', { preHandler: requireAuth }, async (_request, reply) => {
+    if (!deps.notifications)
+      return reply.code(503).send({ error: 'unavailable', message: 'Notifications not configured' });
+    return deps.notifications.notifications();
+  });
+
+  app.get('/api/alerts', { preHandler: requireAuth }, async (_request, reply) => {
+    if (!deps.alerts) return reply.code(503).send({ error: 'unavailable', message: 'Alerts not configured' });
+    return deps.alerts.list();
+  });
+
+  app.post('/api/alerts', { preHandler: requireAuth }, async (request, reply) => {
+    if (!deps.alerts) return reply.code(503).send({ error: 'unavailable', message: 'Alerts not configured' });
+    const r = await deps.alerts.create(request.body);
+    if (!r.ok)
+      return reply.code(r.status).send({
+        error: r.status === 404 ? 'not_found' : r.status === 409 ? 'conflict' : 'bad_request',
+        message: r.message,
+      });
+    return reply.code(201).send(r.value);
+  });
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/alerts/:id',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      if (!deps.alerts)
+        return reply.code(503).send({ error: 'unavailable', message: 'Alerts not configured' });
+      if (!(await deps.alerts.remove(request.params.id)))
+        return reply.code(404).send({ error: 'not_found', message: `No alert with id ${request.params.id}` });
+      return reply.code(204).send();
     },
   );
 

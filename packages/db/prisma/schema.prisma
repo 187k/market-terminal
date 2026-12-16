@@ -107,6 +107,8 @@ model Signal {
 
   @@index([scanner, firstSeenAt(sort: Desc)])
   @@index([status, scanner])
+  /// Terminal chart markers: one asset's signals in a time range.
+  @@index([asset, firstSeenAt])
   @@map("signals")
 }
 
@@ -488,4 +490,31 @@ model MediaChannel {
 
   @@index([categoryId, position])
   @@map("media_channels")
+}
+
+/// Price alerts the dashboard user set on one instrument (terminal). The API checks the active ones
+/// every second against the collector's fresh last price and marks them triggered once; fired alerts
+/// appear in the notification centre. Triggered alerts are purged after ALERT_RETENTION_DAYS.
+model PriceAlert {
+  id           BigInt    @id @default(autoincrement())
+  exchange     String
+  symbol       String
+  /// Universe asset code.
+  asset        String
+  /// "above" | "below": fires once the last price is at or beyond `price`.
+  condition    String
+  /// Price per contract base unit, as the exchange quotes the instrument.
+  price        Float
+  note         String?
+  /// "active" | "triggered"
+  status       String
+  createdAt    DateTime  @db.Timestamptz(3)
+  /// Fresh last price when the alert was set (null if none).
+  createdLast  Float?
+  triggeredAt  DateTime? @db.Timestamptz(3)
+  triggerPrice Float?
+
+  @@index([status])
+  @@index([triggeredAt])
+  @@map("price_alerts")
 }

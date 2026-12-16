@@ -10,6 +10,8 @@ export default defineConfig({
     alias: {
       // Shared browser-safe types and constants, compiled from source.
       '@mip/core/types': fileURLToPath(new URL('../../packages/core/src/types/index.ts', import.meta.url)),
+      // Pure math without I/O or dependencies: the chart's indicators use the bots' own formulas.
+      '@mip/analytics': fileURLToPath(new URL('../../packages/analytics/src/index.ts', import.meta.url)),
     },
   },
   server: {

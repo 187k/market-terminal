@@ -234,7 +234,8 @@ input[type='number'] {
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 1;
+  /* Above the chart legends (z-index 2–3) so the notification panel opens over them; below drawers (10). */
+  z-index: 4;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2012,4 +2013,414 @@ input[type='number'] {
 .media-category-head select {
   padding: 2px 4px;
   max-width: 150px;
+}
+
+/* ---- terminal chart: menus, pane legends ---- */
+.chart-menu {
+  position: relative;
+}
+.chart-menu > .chip {
+  cursor: pointer;
+  color: var(--muted);
+}
+.chart-menu-pop {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 4px);
+  right: 0;
+  width: min(300px, calc(100vw - 32px));
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 8px 10px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+.menu-head {
+  margin: 8px 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.menu-head:first-child {
+  margin-top: 0;
+}
+.menu-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 2px 0;
+  font-size: 12px;
+}
+.menu-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.menu-check select {
+  margin-left: 4px;
+}
+.menu-num {
+  width: 72px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+.menu-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  border-radius: 2px;
+}
+.pane-legend {
+  position: absolute;
+  z-index: 2;
+  left: 10px;
+  right: 70px;
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.chart-hover-note {
+  flex-basis: 100%;
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+  white-space: normal;
+}
+
+/* ---- notification centre (top bar) ---- */
+.notify {
+  position: relative;
+}
+.notify-bell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.notify-bell:hover,
+.notify-bell-open {
+  color: var(--text);
+  border-color: var(--muted);
+}
+.notify-count {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  min-width: 16px;
+  padding: 0 4px;
+  color: #0b0e11;
+  background: var(--warn);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+.notify-pop {
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 8px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(440px, calc(100vw - 24px));
+  max-height: min(75vh, 640px);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+.notify-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.notify-head .tab {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.notify-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+}
+.notify-item {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  width: 100%;
+  padding: 6px 8px;
+  color: var(--text);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.notify-item:hover,
+.notify-item:focus-visible {
+  background: var(--panel-2);
+}
+.notify-unread {
+  background: rgb(240 185 11 / 0.06);
+}
+.notify-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--info);
+}
+.dot-pos {
+  background: var(--pos);
+}
+.dot-neg {
+  background: var(--neg);
+}
+.dot-warn {
+  background: var(--warn);
+}
+.notify-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.notify-title {
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.notify-age {
+  white-space: nowrap;
+}
+.notify-foot {
+  margin: 0;
+  padding: 6px 10px 8px;
+  border-top: 1px solid var(--border);
+}
+.notify-alerts {
+  padding: 8px 12px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.notify-alerts p {
+  margin: 0 0 4px;
+}
+.notify-alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+}
+.notify-settings {
+  padding: 8px 12px 12px;
+  overflow-y: auto;
+}
+.notify-check {
+  display: flex;
+  align-items: flex-start;
+  padding: 3px 0;
+}
+.notify-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0;
+}
+.notify-scanners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+.notify-scanners .chip {
+  position: relative;
+  cursor: pointer;
+}
+
+/* pop-ups under the top bar */
+.toasts {
+  position: fixed;
+  z-index: 9;
+  top: 60px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(380px, calc(100vw - 32px));
+}
+/* Modelled on desktop messenger notifications: dark card, round icon, bold source, message. */
+.toast {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  background: #17212b;
+  border: 1px solid rgb(255 255 255 / 0.06);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
+  animation: toast-in 0.22s ease-out;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+.toast:hover {
+  background: #1c2733;
+}
+.toast-body {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px 30px 14px 16px;
+  color: var(--text);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.toast-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: #fff;
+  border-radius: 50%;
+  background: linear-gradient(160deg, #3b82f6, #1d4ed8);
+}
+.toast-icon.toast-pos {
+  background: linear-gradient(160deg, #22d39a, #0e9f6e);
+}
+.toast-icon.toast-neg {
+  background: linear-gradient(160deg, #f25c64, #c81e2b);
+}
+.toast-icon.toast-warn {
+  background: linear-gradient(160deg, #f5c842, #c99400);
+}
+.toast-icon-telegram {
+  background: linear-gradient(160deg, #37bbfe, #007dbb);
+}
+.toast-icon-telegram.toast-pos,
+.toast-icon-telegram.toast-neg {
+  background: linear-gradient(160deg, #37bbfe, #007dbb);
+}
+.toast-icon-alert {
+  background: linear-gradient(160deg, #a78bfa, #7c3aed);
+}
+.toast-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.toast-head {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.toast-msg {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: #e6ebf0;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.toast-meta {
+  overflow: hidden;
+  font-size: 11.5px;
+  color: #7f91a4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.toast-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 2px 8px;
+  color: #7f91a4;
+  font-size: 16px;
+  line-height: 1;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  opacity: 0;
+}
+.toast:hover .toast-close,
+.toast-close:focus-visible {
+  opacity: 1;
+}
+.toast-close:hover {
+  color: var(--text);
+  background: rgb(255 255 255 / 0.08);
+}
+.notify-test {
+  align-self: flex-start;
+  margin: 2px 0 6px 22px;
+}
+
+/* price alert form (terminal header) */
+.alert-pop {
+  right: auto;
+  left: 0;
+}
+.alert-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.alert-form label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.alert-form p {
+  margin: 0;
 }

@@ -113,6 +113,19 @@ beforeEach(async () => {
     overview,
     liquidations,
     performance: { performance: async (q) => ({ query: q }) as never },
+    terminalContext: {
+      context: async (req) => (req.symbol === 'UNTRACKED' ? null : ({ request: req } as never)),
+    },
+    alerts: {
+      list: async () => ({ alerts: [], limit: 200, ts: 1 }),
+      create: async (body) =>
+        (body as { price?: unknown }).price === 1
+          ? { ok: true, value: { id: '7' } as never }
+          : { ok: false, status: 400, message: 'price must be a positive number' },
+      remove: async (id) => id === '7',
+      check: async () => [],
+    },
+    notifications: { notifications: async () => ({ items: [], windowHours: 24, limit: 100, ts: 1 }) },
     leadLag: {
       stats: async (hours) =>
         leadLagResponse(
@@ -429,6 +442,66 @@ describe('API', () => {
 });
 
 /** Opens `/ws` in-process and records every message and the close code. */
+describe('chart context, alerts and notifications', () => {
+  const ctx = '/api/terminal/bybit/BTCUSDT/context?interval=1h&from=0&to=3600000&origin=0';
+
+  it('requires a session', async () => {
+    for (const [method, url] of [
+      ['GET', ctx],
+      ['GET', '/api/notifications'],
+      ['GET', '/api/alerts'],
+      ['POST', '/api/alerts'],
+      ['DELETE', '/api/alerts/7'],
+    ] as const)
+      expect((await app.inject({ method, url })).statusCode).toBe(401);
+  });
+
+  it('validates the chart-context request', async () => {
+    const cookie = sessionCookie(await login());
+    const get = (url: string) => app.inject({ method: 'GET', url, headers: { cookie } });
+    expect((await get(`${ctx}&scope=all`)).json()).toEqual({
+      request: {
+        exchange: 'bybit',
+        symbol: 'BTCUSDT',
+        interval: '1h',
+        scope: 'all',
+        from: 0,
+        to: 3_600_000,
+        origin: 0,
+      },
+    });
+    expect((await get(`${ctx}&scope=world`)).statusCode).toBe(400);
+    expect(
+      (await get('/api/terminal/bybit/BTCUSDT/context?interval=1h&from=5&to=1&origin=0')).statusCode,
+    ).toBe(400);
+    // 1 m candles over 30 days is far more than one request may cover.
+    expect(
+      (await get(`/api/terminal/bybit/BTCUSDT/context?interval=1m&from=0&to=${30 * 86_400_000}&origin=0`))
+        .statusCode,
+    ).toBe(400);
+    expect((await get('/api/terminal/bybit/BTCUSDT/context?interval=1h')).statusCode).toBe(400);
+    expect(
+      (await get('/api/terminal/bybit/UNTRACKED/context?interval=1h&from=0&to=3600000&origin=0')).statusCode,
+    ).toBe(404);
+  });
+
+  it('creates, lists and deletes alerts', async () => {
+    const cookie = sessionCookie(await login());
+    const send = (method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) =>
+      app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
+    expect((await send('GET', '/api/alerts')).json()).toMatchObject({ alerts: [], limit: 200 });
+    const created = await send('POST', '/api/alerts', { price: 1 });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toEqual({ id: '7' });
+    const bad = await send('POST', '/api/alerts', { price: -1 });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json()).toEqual({ error: 'bad_request', message: 'price must be a positive number' });
+    expect((await send('DELETE', '/api/alerts/7')).statusCode).toBe(204);
+    expect((await send('DELETE', '/api/alerts/8')).statusCode).toBe(404);
+    expect((await send('GET', '/api/notifications')).json()).toMatchObject({ items: [], windowHours: 24 });
+  });
+});
+
 async function openWs(headers: Record<string, string>) {
   await app.ready();
   const messages: RealtimeServerMessage[] = [];

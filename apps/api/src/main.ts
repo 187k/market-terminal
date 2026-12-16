@@ -19,6 +19,14 @@ import {
   parseEnv,
 } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
+import {
+  createAlertSource,
+  createNotificationSource,
+  prismaAlertStore,
+  prismaSignalNotifications,
+  redisAlertReaders,
+  startAlertWatcher,
+} from './alerts.js';
 import { createAssetSource } from './assets.js';
 import { createLeadLagSource } from './lead-lag.js';
 import { createLiquidationSource } from './liquidations.js';
@@ -31,6 +39,7 @@ import { buildServer } from './server.js';
 import { RedisSessionStore } from './sessions.js';
 import { createStatusSource } from './status.js';
 import { createTerminalSource, redisTerminalReaders, startBanSync } from './terminal.js';
+import { createTerminalContextSource, prismaContextStore, redisContextReaders } from './terminal-context.js';
 
 /** Trades kept per instrument for the terminal, and how far back the trade stream is read. */
 const TERMINAL_TRADES_PER_INSTRUMENT = 100;
@@ -74,6 +83,11 @@ async function main(): Promise<void> {
   // Media page: public Telegram channel previews, read only while the page is open.
   const telegram = new TelegramPreviewClient({ logger });
 
+  // Price alerts: checked every second against the live last price; fired ones are notifications.
+  const alertStore = prismaAlertStore(prisma);
+  const alerts = createAlertSource({ store: alertStore, ...redisAlertReaders(redis) });
+  const stopAlerts = startAlertWatcher(alerts, alertStore, env.ALERT_RETENTION_DAYS, logger);
+
   const app = await buildServer({
     logger,
     auth: {
@@ -97,6 +111,15 @@ async function main(): Promise<void> {
       read: (username) => telegram.channel(username),
       refreshMs: env.MEDIA_REFRESH_SECONDS * 1_000,
     }),
+    alerts,
+    notifications: createNotificationSource({
+      signals: prismaSignalNotifications(prisma),
+      alerts: alertStore,
+    }),
+    terminalContext: createTerminalContextSource({
+      store: prismaContextStore(prisma),
+      ...redisContextReaders(redis),
+    }),
     terminal: createTerminalSource({
       ...redisTerminalReaders(redis),
       klines,
@@ -114,6 +137,7 @@ async function main(): Promise<void> {
   const tradeFilterTimer = setInterval(() => void refreshTradeFilter(), 60_000);
   handleShutdown(logger, async () => {
     clearInterval(tradeFilterTimer);
+    stopAlerts();
     await app.close();
     stopBanSync();
     clearInterval(trimTimer);

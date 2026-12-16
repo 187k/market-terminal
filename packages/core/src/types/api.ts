@@ -138,7 +138,8 @@ export interface AssetDetailResponse {
  * asset:<code> → AssetDetailResponse,
  * terminal:<exchange>:<symbol>:<interval> → TerminalLiveResponse,
  * overview → MarketOverviewResponse, perps → PerpOverviewResponse,
- * media:<channel id> → MediaFeedResponse.
+ * media:<channel id> → MediaFeedResponse, notifications → NotificationsResponse,
+ * alerts → AlertsResponse.
  */
 export type RealtimeTopic =
   | 'status'
@@ -148,6 +149,8 @@ export type RealtimeTopic =
   | 'overview'
   | 'perps'
   | 'liquidations'
+  | 'notifications'
+  | 'alerts'
   | `markets:${ExchangeId}`
   | `asset:${string}`
   | `terminal:${ExchangeId}:${string}:${string}`

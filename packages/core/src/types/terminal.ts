@@ -1,6 +1,8 @@
 import type { Field } from './availability.js';
 import type { ExchangeId } from './exchanges.js';
 import type { InstrumentInfo, MarketField } from './market.js';
+import type { ScannerId } from './scanners.js';
+import type { SignalImportance, SignalStatus, TelegramState } from './signals.js';
 
 /**
  * Types for the dashboard's view-only terminal (chart, order book, trades of one instrument).
@@ -124,6 +126,99 @@ export interface TerminalLiveResponse {
   /** Since when the API has been reading the trade stream; null before it started. */
   tradesSince: number | null;
   /** Caveats about this exchange's data shown under the chart (units, sources). */
+  notes: string[];
+  ts: number;
+}
+
+// --- Chart context: markers and data panels (terminal) -------------------------------------------
+
+/** Panels and markers for one exchange's instrument, or for the asset on every exchange. */
+export const TERMINAL_SCOPES = ['exchange', 'all'] as const;
+export type TerminalScope = (typeof TERMINAL_SCOPES)[number];
+
+export const isTerminalScope = (v: string): v is TerminalScope =>
+  (TERMINAL_SCOPES as readonly string[]).includes(v);
+
+/** Most buckets one context request may cover (a candle page is 300). */
+export const TERMINAL_CONTEXT_MAX_BUCKETS = 1_500;
+
+/** A bot signal drawn on the chart at the candle in which it opened. */
+export interface TerminalSignalMarker {
+  id: string;
+  scanner: ScannerId;
+  /** Null for cross-exchange signals. */
+  exchange: ExchangeId | null;
+  symbol: string | null;
+  direction: string | null;
+  title: string;
+  importance: SignalImportance;
+  status: SignalStatus;
+  telegram: TelegramState;
+  firstSeenAt: number;
+  resolvedAt: number | null;
+}
+
+/** Liquidations reported by the exchanges in one candle, value in the quote currency. */
+export interface TerminalLiquidationBucket {
+  t: number;
+  /** Liquidated long positions (forced sells) and short positions (forced buys). */
+  longUsd: number;
+  shortUsd: number;
+  longCount: number;
+  shortCount: number;
+}
+
+/**
+ * Stored data bucketed to the chart's candles (`times`), one value per time, null where
+ * nothing was stored. Built by `buildPanels` in `@mip/analytics`.
+ */
+export interface TerminalPanels {
+  times: number[];
+  /** One exchange: base units of its contract. All exchanges: asset units, summed over those with a value. */
+  openInterest: (number | null)[];
+  /** Exchanges behind each open-interest value; fewer than `oiKeys.length` = a partial sum. */
+  oiCount: number[];
+  oiChange: (number | null)[];
+  /** Taker buys − sells per candle, same units as open interest. */
+  cvdDelta: (number | null)[];
+  /** Recorded share of the candle's trade-flow minutes, 0–1. */
+  flowCoverage: number[];
+  /** One exchange: percent per funding interval. All exchanges: median percent per 24 h. */
+  funding: (number | null)[];
+  fundingIntervalHours: (number | null)[];
+  /** Long share of all accounts and of top traders by position, percent. */
+  longShare: (number | null)[];
+  topLongShare: (number | null)[];
+  oiKeys: string[];
+  oiExcludedKeys: string[];
+  flowKeys: string[];
+  fundingKeys: string[];
+  longShortKeys: string[];
+}
+
+/** `GET /api/terminal/:exchange/:symbol/context?interval=&from=&to=&origin=&scope=`. */
+export interface TerminalContextResponse {
+  exchange: ExchangeId;
+  symbol: string;
+  interval: CandleInterval;
+  scope: TerminalScope;
+  /** Universe asset code. */
+  asset: string;
+  /** Requested range [from, to) and the candle open time the buckets are aligned to. */
+  from: number;
+  to: number;
+  origin: number;
+  /** Exchanges included (the instrument's own one, or every exchange listing the asset). */
+  exchanges: ExchangeId[];
+  /** Unit of open interest and CVD: the contract's base unit, or the asset for all exchanges. */
+  sizeUnit: string;
+  panels: TerminalPanels;
+  liquidations: TerminalLiquidationBucket[];
+  /** Included exchanges that publish liquidations (others publish none). */
+  liquidationExchanges: ExchangeId[];
+  /** Signals of this asset that opened in the range, oldest first (at most 500). */
+  signals: TerminalSignalMarker[];
+  /** Caveats shown under the panels (sources, exclusions). */
   notes: string[];
   ts: number;
 }

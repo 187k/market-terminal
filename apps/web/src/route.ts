@@ -15,7 +15,9 @@ import {
  * back button works without a router or server-side routes:
  *   #/                                          home (market overview)
  *   #/dashboard                                 scanner dashboard
- *   #/terminal/<exchange>/<symbol>/<interval>   terminal (each part optional)
+ *   #/terminal/<exchange>/<symbol>/<interval>[/<time>[/<signal id>]]   terminal (each part optional;
+ *                                               a time in Unix ms scrolls the chart there, a signal id
+ *                                               enlarges that signal's marker)
  *   #/liquidations                              liquidations overview (reported by exchanges)
  *   #/liquidations/<heatmap|map>/<asset>/<range>  estimated heatmap / level map
  *   #/performance/<scanner>                     signal outcomes per scanner
@@ -26,7 +28,15 @@ export type Route =
   | { page: 'dashboard' }
   | { page: 'media' }
   | { page: 'performance'; scanner?: ScannerId }
-  | { page: 'terminal'; exchange?: ExchangeId; symbol?: string; interval?: CandleInterval }
+  | {
+      page: 'terminal';
+      exchange?: ExchangeId;
+      symbol?: string;
+      interval?: CandleInterval;
+      /** Unix ms to scroll to, and a signal to highlight there. */
+      focus?: number;
+      signal?: string;
+    }
   | { page: 'liquidations'; tab: LiquidationTab; asset?: string; range?: LiquidationModelRange };
 
 export type LiquidationTab = 'overview' | 'heatmap' | 'map';
@@ -53,12 +63,15 @@ export function parseRoute(hash: string): Route {
     };
   }
   if (parts[0] !== 'terminal') return { page: 'home' };
-  const [, exchange, symbol, interval] = parts;
+  const [, exchange, symbol, interval, focus, signal] = parts;
+  const at = Number(focus);
   return {
     page: 'terminal',
     ...(exchange && isExchangeId(exchange) ? { exchange } : {}),
     ...(symbol ? { symbol } : {}),
     ...(interval && isCandleInterval(interval) ? { interval } : {}),
+    ...(focus && Number.isSafeInteger(at) && at > 0 ? { focus: at } : {}),
+    ...(signal && /^\d{1,19}$/.test(signal) ? { signal } : {}),
   };
 }
 
@@ -75,9 +88,15 @@ export function routeHash(route: Route): string {
     );
     return `#/${parts.map(encodeURIComponent).join('/')}`;
   }
-  const parts = ['terminal', route.exchange, route.symbol, route.interval].filter(
-    (p): p is string => p !== undefined,
-  );
+  const focus = route.interval && route.focus ? String(route.focus) : undefined;
+  const parts = [
+    'terminal',
+    route.exchange,
+    route.symbol,
+    route.interval,
+    focus,
+    focus ? route.signal : undefined,
+  ].filter((p): p is string => p !== undefined);
   return `#/${parts.map(encodeURIComponent).join('/')}`;
 }
 

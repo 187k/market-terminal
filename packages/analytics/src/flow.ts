@@ -39,6 +39,11 @@ export interface FlowWindow {
 
 const MINUTE = 60_000;
 
+/** CVD of a period: taker buys minus taker sells, from the traded and the taker-bought size. */
+export function cvdOf(buyVolume: number, volume: number): number {
+  return buyVolume - (volume - buyVolume);
+}
+
 /** Sums the minutes with openTime in [from, to). Missing minutes are counted, never filled. */
 export function flowWindow(minutes: readonly FlowMinute[], from: number, to: number): FlowWindow {
   let n = 0;
@@ -64,7 +69,7 @@ export function flowWindow(minutes: readonly FlowMinute[], from: number, to: num
     volume,
     buyVolume: buy,
     sellVolume: volume - buy,
-    cvd: buy - (volume - buy),
+    cvd: cvdOf(buy, volume),
     trades,
     high,
     low,

@@ -1,5 +1,9 @@
 import type {
+  AlertsResponse,
   AssetDetailResponse,
+  CreateAlertRequest,
+  NotificationsResponse,
+  PriceAlertDto,
   CandleInterval,
   CandlesResponse,
   ConnectionEventDto,
@@ -24,7 +28,9 @@ import type {
   SessionUser,
   SignalsResponse,
   SystemStatus,
+  TerminalContextResponse,
   TerminalLiveResponse,
+  TerminalScope,
   UniverseResponse,
   PerformanceDto,
   PerformanceGroupBy,
@@ -192,5 +198,22 @@ export const api = {
   candles: (exchange: ExchangeId, symbol: string, interval: CandleInterval, before?: number) =>
     request<CandlesResponse>(
       `/api/terminal/${exchange}/${encodeURIComponent(symbol)}/candles?interval=${interval}${before ? `&before=${before}` : ''}`,
+    ),
+  notifications: () => request<NotificationsResponse>('/api/notifications'),
+  alerts: () => request<AlertsResponse>('/api/alerts'),
+  createAlert: (body: CreateAlertRequest) =>
+    request<PriceAlertDto>('/api/alerts', { method: 'POST', body: JSON.stringify(body) }),
+  deleteAlert: (id: string) => request<void>(`/api/alerts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  terminalContext: (
+    exchange: ExchangeId,
+    symbol: string,
+    interval: CandleInterval,
+    scope: TerminalScope,
+    from: number,
+    to: number,
+    origin: number,
+  ) =>
+    request<TerminalContextResponse>(
+      `/api/terminal/${exchange}/${encodeURIComponent(symbol)}/context?interval=${interval}&scope=${scope}&from=${from}&to=${to}&origin=${origin}`,
     ),
 };

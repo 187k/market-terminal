@@ -86,7 +86,7 @@ Packages:
 
 - Connectors know nothing about scanners.
 - Scanners depend only on `MarketView` (`apps/engine/src/view.ts`), `@mip/analytics` and `@mip/core`.
-- The web app imports only `@mip/core/types`.
+- The web app imports only `@mip/core/types` and `@mip/analytics` (pure, browser-safe; the chart's indicators and panels use the bots' formulas through it). Keep `@mip/analytics` free of Node imports.
 - Business logic stays out of UI components and API routes.
 
 **Adding an exchange:**

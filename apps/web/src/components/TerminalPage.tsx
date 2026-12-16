@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   EXCHANGE_IDS,
   EXCHANGE_NAMES,
+  type AlertsResponse,
   type AssetDetailResponse,
   type CandleInterval,
   type ExchangeId,
@@ -19,8 +20,10 @@ import {
   formatSignedPct,
   priceDecimals,
 } from '../format';
+import { DEFAULT_CHART_SETTINGS, normalizeChartSettings, type ChartSettings } from '../chartSettings';
 import { useNow, usePersistentState, usePolling, useTopic } from '../hooks';
 import { navigate, type Route } from '../route';
+import { AlertMenu } from './AlertMenu';
 import { CandleChart, type PriceLineSpec } from './CandleChart';
 import { OrderBook, TradesTape } from './OrderBook';
 
@@ -33,6 +36,7 @@ interface Saved {
 }
 
 const SAVED_DEFAULT: Saved = { exchange: null, symbol: null, interval: '5m' };
+const fetchAlerts = () => api.alerts();
 
 /** A value from the live stream, or why there is none (stale values are marked, never shown as current). */
 function FieldText({ f, format }: { f: Field<number> | undefined; format: (v: number) => string }) {
@@ -176,10 +180,29 @@ export function TerminalPage({
   const exchange = resolved?.exchange ?? null;
   const symbol = resolved?.symbol ?? null;
   const interval = route.interval ?? saved.interval;
+  const [storedChart, setStoredChart] = usePersistentState<ChartSettings>(
+    'mip.chart.v1',
+    DEFAULT_CHART_SETTINGS,
+  );
+  const chartSettings = useMemo(() => normalizeChartSettings(storedChart), [storedChart]);
+  const focus = useMemo(
+    () => (route.focus ? { time: route.focus, signalId: route.signal ?? null } : null),
+    [route.focus, route.signal],
+  );
   useEffect(() => {
     if (!exchange || !symbol) return;
     if (route.exchange !== exchange || route.symbol !== symbol || route.interval !== interval)
-      navigate({ page: 'terminal', exchange, symbol, interval }, true);
+      navigate(
+        {
+          page: 'terminal',
+          exchange,
+          symbol,
+          interval,
+          ...(route.focus ? { focus: route.focus } : {}),
+          ...(route.signal ? { signal: route.signal } : {}),
+        },
+        true,
+      );
     if (saved.exchange !== exchange || saved.symbol !== symbol || saved.interval !== interval)
       setSaved({ exchange, symbol, interval });
   });
@@ -247,6 +270,23 @@ export function TerminalPage({
     [fields, indexLabel],
   );
   const stats = d?.stats24h ?? null;
+  const alertsRes = useTopic<AlertsResponse>('alerts', fetchAlerts, 10_000, onUnauthorized);
+  const myAlerts = useMemo(
+    () =>
+      (alertsRes.data?.alerts ?? []).filter(
+        (a) => a.status === 'active' && a.exchange === exchange && a.symbol === symbol,
+      ),
+    [alertsRes.data, exchange, symbol],
+  );
+  const alertLines: PriceLineSpec[] = useMemo(
+    () =>
+      myAlerts.map((a) => ({
+        key: a.id,
+        label: `Alert ${a.condition === 'above' ? '≥' : '≤'}`,
+        price: a.price,
+      })),
+    [myAlerts],
+  );
 
   const pickAsset = (a: UniverseAsset) => {
     const same = a.instruments.find((i) => i.exchange === exchange) ?? a.instruments[0];
@@ -294,6 +334,13 @@ export function TerminalPage({
                 Coin view
               </button>
             )}
+            <AlertMenu
+              exchange={exchange}
+              symbol={symbol}
+              last={last}
+              decimals={decimals}
+              alerts={myAlerts}
+            />
             {inst && (
               <a href={inst.url} target="_blank" rel="noreferrer">
                 {EXCHANGE_NAMES[exchange]} page ↗
@@ -398,7 +445,11 @@ export function TerminalPage({
           minMove={minMove}
           live={d?.candles ?? EMPTY}
           lines={lines}
+          alertLines={alertLines}
           volumeUnit={base}
+          settings={chartSettings}
+          onSettings={setStoredChart}
+          focus={focus}
           onInterval={(iv) => go(exchange, symbol, iv)}
           onUnauthorized={onUnauthorized}
         />

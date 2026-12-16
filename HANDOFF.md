@@ -95,8 +95,9 @@ Shared packages (npm workspaces, in build order):
 | `market_snapshots`   | 1 row per instrument per minute, fresh values only; retention 7 days |
 | `liquidations`       | Liquidations reported by Bybit, Binance, Bitget and Gate (universe instruments); retention 30 days |
 | `liquidation_feed_minutes` | Minutes in which each liquidation feed was connected throughout (coverage); retention 30 days |
+| `price_alerts`       | Price alerts set in the terminal; fired ones kept `ALERT_RETENTION_DAYS` (30) |
 
-Migrations: `init`, `universe_and_instruments`, `signals_and_settings`, `market_snapshots`, `liquidations`.
+Migrations: `init`, `universe_and_instruments`, `signals_and_settings`, `market_snapshots`, `liquidations`, … (Stage 7), `price_alerts` (2026-12-16, applied to the local database; also adds `signals(asset, firstSeenAt)`).
 
 ## 4. Technology stack (versions in use)
 
@@ -157,9 +158,10 @@ Migrations: `init`, `universe_and_instruments`, `signals_and_settings`, `market_
 - `GET /api/signals?scanner=&status=active|resolved&asset=&exchange=&limit=&before=`, `GET /api/signals/live`
 - `GET /api/assets/:asset` (coin details)
 - `GET /api/scanners/:id/settings` (with defaults and JSON Schema), `PUT /api/scanners/:id/settings` (nested objects merged)
-- `GET /api/terminal/:exchange/:symbol?interval=`, `GET /api/terminal/:exchange/:symbol/candles?interval=&limit=&before=`
+- `GET /api/terminal/:exchange/:symbol?interval=`, `GET /api/terminal/:exchange/:symbol/candles?interval=&limit=&before=`, `GET /api/terminal/:exchange/:symbol/context?interval=&from=&to=&origin=&scope=exchange|all`
+- `GET /api/notifications`, `GET /api/alerts`, `POST /api/alerts`, `DELETE /api/alerts/:id`
 - `GET /api/liquidations`, `GET /api/liquidations/history?range=&asset=`, `GET /api/liquidations/levels?asset=&range=&preset=&exchanges=`
-- `GET /ws` (realtime topics: `status`, `scanners`, `signals`, `events`, `markets:<ex>`, `asset:<code>`, `terminal:<ex>:<symbol>:<interval>`, `overview`, `perps`, `liquidations`)
+- `GET /ws` (realtime topics: `status`, `scanners`, `signals`, `events`, `markets:<ex>`, `asset:<code>`, `terminal:<ex>:<symbol>:<interval>`, `overview`, `perps`, `liquidations`, `notifications`, `alerts`)
 
 **Dashboard (Stage 5).** Details in `docs/stage-5-dashboard.md`.
 
@@ -177,6 +179,15 @@ Migrations: `init`, `universe_and_instruments`, `signals_and_settings`, `market_
 - TradingView Lightweight Charts 5.2.1 (Apache-2.0, attribution logo kept): candles and volume, 8 intervals, mark and index / oracle lines, log scale, crosshair legend, local-time axis, older pages on scroll.
 - Header with live values and 24 h figures (last 24 hourly candles), exchange tabs with each exchange's last price, order book (12 levels, cumulative bars, spread), trades of at least `TRADES_MIN_NOTIONAL_USD` with Hyperliquid TWAP slices marked.
 - View only: no order entry; a disclaimer on the page.
+
+**Chart context and notification centre (2026-12-16, user request).** Details in `docs/terminal.md` §8 and `docs/notifications.md`. Uncommitted.
+
+- Terminal chart: bot-signal markers (grouped per candle and scanner, Telegram-only filter) and reported-liquidation markers per candle; EMA ×3, anchored VWAP, RSI pane, volume SMA, computed in the browser with `@mip/analytics/indicators.ts`; panes for OI, ΔOI, CVD, funding and long / short, for one exchange or all exchanges (`buildPanels` in `@mip/analytics/terminal-panels.ts`; OI sum leaves out BingX and OKX; partial sums faded with a count). The route takes a time and a signal id (`#/terminal/<ex>/<sym>/<iv>/<time>/<signalId>`) and scrolls there.
+- API `terminal-context.ts`: reads `market_snapshots`, `trade_flow_1m`, `market_bars`, `long_short_ratios`, `liquidations` and `signals` with `date_bin` aligned to the chart's candles; never an exchange. 7–180 ms per request against the local database.
+- Notification centre (bell in the top bar): signals of the last 24 h, fired price alerts, exchange / process state changes seen while the page is open; settings per browser (signal filters by Telegram, importance, coin and scanner; pop-ups, sound, desktop notifications). Clicking an item opens the terminal at that candle.
+- Price alerts: set in the terminal (**Alert**), stored in `price_alerts`, checked by the API every second against the fresh last price (`startAlertWatcher`), drawn as dashed lines; dashboard only, not Telegram. `ALERT_RETENTION_DAYS` (default 30) for fired alerts.
+- The web app now imports `@mip/analytics` (Vite alias to its source) so the chart uses the bots' formulas.
+- Checked on 2026-12-16 in the browser (local dev API and web against the Docker database, throwaway login): markers, indicators, all panes for one exchange and all exchanges, marker hover, the bell, tabs and settings, an alert created in the terminal (line on the chart), an alert firing within a second and opening the terminal at its time, a signal opening the terminal with its marker enlarged. The two test alerts were deleted. Docker api and web rebuilt on 2026-12-16 08:24 UTC (migrations up to date); the new routes answer 401 without a session through nginx. **Not done:** logging in to `localhost:8080` itself (the real password was not used).
 
 **Liquidations page (2026-11-22).** Details in `docs/liquidations.md`. User choices: the Liquidation Level and Heatmap views as a labelled estimate; the 100 monitored coins; 7 days for the estimate and 30 days of reported liquidations; no Telegram alerts for now.
 
@@ -242,6 +253,9 @@ tools/verify-live.ts, tools/soak.ts   read-only live verification and soak monit
 
 | Decision                                                                                                                                             | Reason                                                                                                                                                        |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chart indicators are computed in the browser from the chart's candles with `@mip/analytics`, and the web app imports that package (2026-12-16) | The user asked that the chart's formulas match the bots'. The package is pure and browser-safe, so sharing it is safer than a copy. |
+| All-exchange OI on the chart is a partial sum with a count when some exchanges have no value; BingX and OKX are left out | Only Bybit, Binance and Gate are backfilled, so a strict sum would be empty most of the time; the count and fading make the partial sum visible instead of passing for a total. BingX and OKX OI sides are not confirmed. |
+| Price alerts are checked by the API (every second, live Redis prices) and shown only in the dashboard | The API already reads live prices and holds the session; no new process. A Telegram alert bot is a possible follow-up. |
 | Media page (2026-12-15): public Telegram channels as tiles in sections (tabs) and subcategories; the API reads `t.me/s/<channel>` (undocumented page [O]) and the dashboard draws the posts; layout in Postgres, edited on the page; a bulk "Add channels" bar ([docs/media.md](docs/media.md)). Groups (`@hunter_ovrtk` topics, `@forum_indonesia`) and `@maxshitpostit` (preview off) cannot be read | Telegram refuses framing (`X-Frame-Options: SAMEORIGIN` [L]) and has no web preview for groups; reading those would need a logged-in Telegram account. User choices 2026-12-15 |
 | Liquidation Level / Heatmap are built as a **model estimate** from stored per-minute open interest and mark price, labelled "Estimate" everywhere, with the assumptions listed | No exchange publishes where open positions would be liquidated (Coinglass's maps are models too); user choice 2026-11-22 |
 | Every OI rise counts as the same amount of new longs **and** shorts; leverage tiers split evenly; tiers above the instrument maximum dropped | OI is one side and every contract has both a buyer and a seller, so no long/short split has to be assumed. Maximum leverage is real data where published |

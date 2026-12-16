@@ -101,6 +101,7 @@ Restarts are safe for signals: open signals are restored from PostgreSQL and nev
 | Per-minute market snapshots | 7 days                             | `MARKET_SNAPSHOT_RETENTION_DAYS`  |
 | Connection events          | 30 days                             | `CONNECTION_EVENT_RETENTION_DAYS` |
 | Resolved signals           | 90 days (minimum 8)                 | `SIGNAL_RETENTION_DAYS`           |
+| Price alerts that fired | 30 days | `ALERT_RETENTION_DAYS` |
 | Universe snapshots         | latest builds only                  | (fixed)                           |
 | Backups                    | 14 days                             | `BACKUP_KEEP_DAYS`                |
 | Container logs             | 50 MB per container                 | `docker-compose.prod.yml`         |

@@ -283,6 +283,8 @@ export const apiEnvSchema = baseEnvSchema.extend({
    * while someone has the page open. Every viewer shares one read per channel per interval.
    */
   MEDIA_REFRESH_SECONDS: z.coerce.number().int().min(30).max(3_600).default(60),
+  /** Price alerts that fired are deleted after this many days (purged hourly by the API). */
+  ALERT_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
 });
 
 /** Example values from `.env.example` that must not survive into production. */

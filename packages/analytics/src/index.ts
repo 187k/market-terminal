@@ -19,3 +19,6 @@ export * from './activity.js';
 export * from './crowd.js';
 export * from './whales.js';
 export * from './lead-lag.js';
+export * from './indicators.js';
+export * from './terminal-panels.js';
+export * from './alerts.js';

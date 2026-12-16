@@ -24,6 +24,7 @@ import { ExchangePanel } from './ExchangePanel';
 import { HomePage } from './HomePage';
 import { LiquidationsPage } from './LiquidationsPage';
 import { MediaPage } from './MediaPage';
+import { NotificationCenter } from './NotificationCenter';
 import { PerformancePage } from './PerformancePage';
 import { MarketPanel } from './MarketPanel';
 import { ScannerDrawer, type ScannerTab } from './ScannerDrawer';
@@ -172,6 +173,7 @@ function Dashboard({ user, onLoggedOut }: { user: SessionUser; onLoggedOut: () =
             <span className="muted">Updated {formatClock(status.updatedAt)}</span>
           )}
         </div>
+        <NotificationCenter status={status.data} onUnauthorized={onLoggedOut} />
         <div className="user small">
           <span className="muted">{user.username}</span>
           <button type="button" className="btn btn-ghost" onClick={logout}>
