@@ -18,7 +18,7 @@ Design documents:
 - [docs/liquidations.md](docs/liquidations.md): the Liquidations page: liquidations reported by Bybit, Binance, Bitget, Gate and OKX, and the estimated liquidation heatmap and level map (model and assumptions).
 - [docs/stage-6-testing.md](docs/stage-6-testing.md): final testing: what was verified, measured performance, open items.
 - [docs/deployment.md](docs/deployment.md): **production deployment**: HTTPS, backups, restore, updates, retention.
-- [docs/deployment-proxmox.md](docs/deployment-proxmox.md): step by step onto a home Proxmox server (VM, Docker, git remote, LAN or HTTPS access).
+- [docs/deployment-proxmox.md](docs/deployment-proxmox.md): step by step onto a home Proxmox server (VM, Docker, git remote, LAN or HTTPS access; §2a covers a RAID 0 HDD pool).
 
 ## Requirements
 
