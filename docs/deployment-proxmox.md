@@ -61,7 +61,7 @@ A, B and C use the base `docker-compose.yml`. D uses the production override `do
    timedatectl            # "System clock synchronized: yes"
    ```
 
-Docker inside an LXC container also works on Proxmox (with `nesting=1`), but a VM avoids the storage-driver and AppArmor quirks and is what this guide assumes.
+Docker inside an LXC container also works on Proxmox (with `nesting=1`), but a VM avoids the storage-driver and AppArmor quirks and is what this guide assumes. For the container variant see §2b.
 
 If the SSD is too small for the database, put the VM (or just its database disk) on a ZFS mirror of two hard disks. Read §2a before creating the VM; it changes the *Disks* row.
 
@@ -182,6 +182,83 @@ If the disks sit near 100 % busy, or the dashboard's connection and signal delay
    ```
 
 4. If both disks are lost, the pool is gone: recreate it as above, restore the VM from the Proxmox backup (*Backup → Restore*, choosing storage `hdd1`), or, with only database dumps, create a new VM (§2 to §5) and restore the newest dump as in deployment.md §5. Make sure the old VM is not running anywhere (§1, step 1), or Telegram messages are sent twice.
+
+## 2b. Alternative: an LXC container instead of a VM
+
+An LXC container shares the host's kernel, so it needs less RAM and CPU and starts in seconds. Docker runs inside it. The price is weaker isolation and more Docker quirks (AppArmor, storage driver). This guide recommends the VM; use a container if the host is short of memory. Everything after §2 works the same unless this section says otherwise. This section has not been tested on the target server: check each result as written.
+
+### Create the container
+
+1. **Template:** *local (pve) → CT Templates → Templates*, download `debian-13-standard`.
+2. **Create CT** (top right). Values that matter:
+
+   | Tab | Setting |
+   | --- | --- |
+   | General | Hostname `mip`; **Unprivileged container** ticked; set a root password (needed once); tick **Start at boot** |
+   | Template | The Debian 13 template |
+   | Disks | Root disk 40 GB, or 60 to 100 GB on `hdd1` when the database does not fit on the SSD (§2a). The database lives inside this disk |
+   | CPU | 2 cores |
+   | Memory | 4096 MB, swap 512 MB |
+   | Network | Bridge `vmbr0`, static IP or DHCP with a router reservation (as in §2, step 4) |
+
+3. **Features:** after creating, open *CT → Options → Features*, tick **Nesting** and **keyctl**. Docker will not start without them. Equivalent on the host: `pct set <id> --features nesting=1,keyctl=1`.
+4. Start the container and open its console. As root:
+
+   ```bash
+   apt update && apt install -y sudo git curl ca-certificates openssh-server unattended-upgrades
+   adduser mip && usermod -aG sudo mip
+   systemctl enable --now ssh
+   ```
+
+   Then continue with §3, with these changes.
+
+### Changes to §3 and later
+
+| In the VM guide | In the container |
+| --- | --- |
+| `qemu-guest-agent` | Skip. There is no guest agent |
+| chrony ("Time sync") | Skip. The container uses the **host's** clock and cannot set its own. Run chrony on the Proxmox host (`chronyc tracking` there) and check the dashboard's clock line as before |
+| `ufw` | May fail inside an unprivileged container. Use the container's own firewall (*CT → Firewall*) instead, or rely on the fact that every port in the compose files is bound to `127.0.0.1` (option A) |
+| Proxmox backup (§8) | Works the same (*Datacenter → Backup*, snapshot mode on ZFS storage) |
+| Everything else (§4 to §7, §9) | Unchanged. In option B use the container's IP |
+
+### Check Docker's storage driver (ZFS)
+
+On a ZFS pool the container's disk is a ZFS dataset. Docker's default `overlay2` does not always work on it inside an unprivileged container; Docker may then fall back to the very slow `vfs` driver, which copies every layer in full. After installing Docker (§3) run:
+
+```bash
+docker info | grep -i 'storage driver'
+```
+
+`overlay2` is what you want. If it says `vfs` (or Docker will not start), use one of the two fixes below; do this before the first start of the stack, because changing the driver hides existing images and volumes.
+
+**Fix 1: `fuse-overlayfs`** (keeps all data in the container's disk, so Proxmox backups still cover it). On the host: `pct set <id> --features nesting=1,keyctl=1,fuse=1`, then restart the container. Inside it:
+
+```bash
+sudo apt install -y fuse-overlayfs
+echo '{ "storage-driver": "fuse-overlayfs" }' | sudo tee /etc/docker/daemon.json
+sudo systemctl restart docker
+docker info | grep -i 'storage driver'     # fuse-overlayfs
+```
+
+**Fix 2: an ext4 volume for `/var/lib/docker`.** On the Proxmox host, create a ZFS volume, format it and mount it into the container (the container's root user is `100000` on the host):
+
+```bash
+zfs create -s -V 60G hdd1/docker-mip
+mkfs.ext4 /dev/zvol/hdd1/docker-mip
+mkdir -p /mnt/docker-mip
+echo '/dev/zvol/hdd1/docker-mip /mnt/docker-mip ext4 defaults,noatime,nofail 0 2' >> /etc/fstab
+mount /mnt/docker-mip && chown 100000:100000 /mnt/docker-mip
+pct set <id> -mp0 /mnt/docker-mip,mp=/var/lib/docker,backup=0
+```
+
+**This volume is not part of the Proxmox backup of the container**, so the database would not be backed up that way. With Fix 2 the daily `pg_dump` cron job in §8 is mandatory, and the dumps must be copied off the pool.
+
+### Known limits
+
+- Redis may log a warning that `vm.overcommit_memory` is not set. The container cannot change it; set `vm.overcommit_memory=1` on the Proxmox host if you want the warning gone. It does not affect the platform, because Redis holds no persistent data here.
+- A container cannot run a different kernel or its own kernel modules. Nothing in this project needs either.
+- If Docker or Proxmox updates break the container (it starts, but containers fail with permission or AppArmor errors), restoring the container from the Proxmox backup, or switching to the VM in §2, is the fastest fix.
 
 ## 3. Prepare the VM
 
