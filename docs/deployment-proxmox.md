@@ -44,7 +44,7 @@ A, B and C use the base `docker-compose.yml`. D uses the production override `do
    | General | Name `mip`; tick **Start at boot** |
    | OS | The Debian ISO; type Linux 6.x |
    | System | Machine q35; tick **QEMU Agent** |
-   | Disks | 40 GB, bus VirtIO SCSI single, tick **Discard** (and SSD emulation on SSD storage; for a RAID 0 HDD pool see §2a) |
+   | Disks | 40 GB, bus VirtIO SCSI single, tick **Discard** (and SSD emulation on SSD storage; for a ZFS mirror of HDDs see §2a) |
    | CPU | 2 cores, type **host** |
    | Memory | 4096 MB |
    | Network | Bridge `vmbr0`, model VirtIO |
@@ -63,55 +63,59 @@ A, B and C use the base `docker-compose.yml`. D uses the production override `do
 
 Docker inside an LXC container also works on Proxmox (with `nesting=1`), but a VM avoids the storage-driver and AppArmor quirks and is what this guide assumes.
 
-If the VM disk will live on a RAID 0 pool of hard disks, read §2a before creating the VM; it changes the *Disks* row and adds requirements for backups.
+If the SSD is too small for the database, put the VM (or just its database disk) on a ZFS mirror of two hard disks. Read §2a before creating the VM; it changes the *Disks* row.
 
-## 2a. Storage on a RAID 0 HDD pool
+## 2a. Storage on a ZFS mirror (RAID 1) of HDDs
 
-RAID 0 stripes data over all disks of the pool. It adds capacity and sequential speed, and it adds **no protection at all**: if any one disk fails, the whole pool, every VM on it, is lost. The chance of that grows with every disk added (two disks fail roughly twice as often as one). This is acceptable here only because of the rules below.
+A ZFS mirror writes every block to both disks. The pool keeps working, and no data is lost, when **one** disk fails. Usable space is that of the smaller disk. Writes run at the speed of one disk; reads can use both. A disk can be replaced while the VM keeps running.
 
-### What is at stake
+A mirror is not a backup. It does not help against deleting data, a bad update, a corrupted database, a failed controller, a fire, or both disks failing together (likely if they are the same age and batch). Keep the backups in §8 as well.
 
-| Data | Where | If the pool is lost |
+### What the database needs
+
+| Data | Where | Importance |
 | --- | --- | --- |
-| Scanner settings, signal history, outcomes, liquidations, funding and candle history | PostgreSQL in the VM | Gone, unless restored from a backup |
-| Per-minute market snapshots | PostgreSQL | Refill by themselves (the 4 h open-interest window works again after 4 h); they are excluded from dumps on purpose |
-| Live state, bans, sessions | Redis (no persistence anyway) | Nothing to lose |
-| `.env` (Telegram tokens, passwords) | VM disk | Gone, unless it is in the VM backup or stored elsewhere |
+| Scanner settings, signal history, outcomes, liquidations, funding and candle history | PostgreSQL in the VM | Must survive: back it up |
+| Per-minute market snapshots | PostgreSQL | The bulk of the size. They refill by themselves (the 4 h open-interest window works again after 4 h) and are excluded from dumps on purpose |
+| Live state, bans, sessions | Redis (no persistence anyway) | Nothing to keep |
+| `.env` (Telegram tokens, passwords) | VM disk | Must survive: it is in the VM backup |
 
-The platform is analytics only and holds no funds, so a lost pool costs history and a few hours of setup, not money. That is what makes RAID 0 tolerable, **provided a backup exists on a different physical disk**.
+The database stays near 1.1 GB with the default 7-day snapshot retention, and it grows with `MARKET_SNAPSHOT_RETENTION_DAYS` and the universe size. Size the disk from what `docker compose exec postgres psql -U mip -c "select pg_size_pretty(pg_database_size('mip'))"` shows on the PC, not from a guess.
 
 ### Rules
 
-1. **Backups go off the pool.** The daily Proxmox backup of the VM (§8) and the `pg_dump` files must be written to a different disk, a NAS or Proxmox Backup Server, never to the RAID 0 pool itself. Test a restore once before relying on it.
-2. **Proxmox itself on a separate disk** (a small SSD or a single HDD, not part of the stripe). If the host OS is installed on the RAID 0 pool, one failed disk also takes the Proxmox host down and the rebuild starts from the installer.
-3. **Same model and size for every disk in the stripe.** ZFS can mix sizes but then spreads load unevenly; `mdadm` RAID 0 uses only the smallest disk's size on every member.
-4. **Watch the disks.** Install `smartmontools` on the host (`apt install smartmontools`); check `smartctl -H /dev/sdX` and the reallocated and pending sector counts now and then. Configure a notification target in *Datacenter → Notifications* so Proxmox emails you about SMART and ZFS events. A disk with growing reallocated sectors should be replaced before it dies.
+1. **Backups still go off the pool** (§8): a different disk, a NAS or Proxmox Backup Server. Test a restore once.
+2. **Two disks of the same size.** The mirror is as large as the smaller one. Ideally buy them at different times or from different batches, so they do not wear out together.
+3. **Proxmox itself on a separate disk** (the SSD). Then a dead data disk never takes the host down.
+4. **Watch the disks.** Install `smartmontools` on the host (`apt install smartmontools`); check `smartctl -H /dev/sdX` and the reallocated and pending sector counts now and then. Configure a notification target in *Datacenter → Notifications* so Proxmox emails you about SMART and ZFS events. The mirror only protects you if you notice the first failure and replace the disk before the second one goes.
 5. **Keep the pool under about 80 % full.** ZFS slows down sharply when almost full.
 
-### Create the pool (ZFS stripe)
+### Create the pool
 
-ZFS is the usual choice on Proxmox: checksums catch silent corruption, compression is free, and the pool is managed from the same tools. On the Proxmox host shell, use stable disk names, not `/dev/sdX`:
+On the Proxmox host shell, use stable disk names, not `/dev/sdX`:
 
 ```bash
-ls -l /dev/disk/by-id/ | grep -v part      # pick the ata-* / wwn-* names of the data disks
+ls -l /dev/disk/by-id/ | grep -v part      # pick the ata-* / wwn-* names of the two data disks
 ```
 
 ```bash
-zpool create -f -o ashift=12 hdd0 \
+zpool create -f -o ashift=12 hdd1 mirror \
   /dev/disk/by-id/ata-DISK_A \
   /dev/disk/by-id/ata-DISK_B
-zfs set compression=lz4 hdd0
-zfs set atime=off hdd0
-zpool status hdd0       # the disks are listed side by side, with no "mirror" or "raidz" line
+zfs set compression=lz4 hdd1
+zfs set atime=off hdd1
+zpool status hdd1       # one "mirror-0" with both disks ONLINE
 ```
 
-Add more disk names to stripe over more disks. `ashift=12` (4 KiB sectors) is right for current HDDs and cannot be changed later. Then register it as Proxmox storage:
+`ashift=12` (4 KiB sectors) is right for current HDDs and cannot be changed later. The same can be done in the web UI (*node → Disks → ZFS → Create: ZFS*, RAID Level *Mirror*). Then register the pool as Proxmox storage (the UI does this for you if *Add Storage* is ticked):
 
 ```bash
-pvesm add zfspool hdd0 --pool hdd0 --content images,rootdir --sparse 1
+pvesm add zfspool hdd1 --pool hdd1 --content images,rootdir --sparse 1
 ```
 
-The pool now appears as storage `hdd0` under the node. (Debian's `zfsutils` already schedules a monthly scrub; on RAID 0 a scrub can only *report* damaged files, not repair them. Check `zpool status` after it.)
+Debian's `zfsutils` already schedules a monthly scrub; on a mirror it also repairs damaged blocks from the other disk. Check `zpool status` after it.
+
+If you start with one disk and buy the second later, create the pool with a single disk and add the second one with `zpool attach hdd1 /dev/disk/by-id/ata-DISK_A /dev/disk/by-id/ata-DISK_B`; it becomes a mirror after the resilver.
 
 Limit ZFS's RAM cache so the VM keeps its 4 GB, if the host has little memory (check with `arc_summary | head -30`; on a 16 GB host, 2 GiB is plenty for this load):
 
@@ -121,24 +125,38 @@ update-initramfs -u -k all
 echo 2147483648 > /sys/module/zfs/parameters/zfs_arc_max     # applies now, without a reboot
 ```
 
-### Create the VM on it
+### Create the VM
 
-Same as §2, with these differences on the *Disks* tab:
+Two ways; pick one.
+
+**Whole VM on the mirror (simplest).** As §2, with these differences on the *Disks* tab:
 
 | Setting | Value |
 | --- | --- |
-| Storage | `hdd0` |
-| Disk size | 40 GB is enough (the database stays near 1.1 GB with 7-day snapshot retention); a ZFS volume is thin-provisioned, so growing later is easy |
+| Storage | `hdd1` |
+| Disk size | Database size (see above) plus room for images, logs and backups; 60 to 100 GB is comfortable. A ZFS volume is thin-provisioned and can be grown later |
 | Bus / device | VirtIO SCSI single, as in §2 |
-| Discard | May stay on (ZFS frees the blocks); **SSD emulation off**, because the disks are not SSDs |
+| Discard | May stay on (ZFS frees the blocks); **SSD emulation off**, because these disks are not SSDs |
 | Cache | Default (no cache). Do not use *writeback*: it risks the database on a power cut |
 | IO thread | On |
+
+**System on the SSD, Docker data on the mirror.** Create the VM as in §2 (40 GB on the SSD storage), then in *VM → Hardware → Add → Hard Disk* add a second disk on `hdd1` (size as above; same settings as the table, no SSD emulation). In the VM, before installing Docker in §3, format it and mount it where Docker keeps images and volumes, including the PostgreSQL data:
+
+```bash
+lsblk                                    # the new disk, e.g. /dev/sdb, with no partitions
+sudo mkfs.ext4 -L dockerdata /dev/sdb
+sudo mkdir -p /var/lib/docker
+echo "LABEL=dockerdata /var/lib/docker ext4 defaults,noatime 0 2" | sudo tee -a /etc/fstab
+sudo mount -a && df -h /var/lib/docker
+```
+
+The Proxmox backup of the VM includes both disks.
 
 Leave ZFS `sync=standard` (the default). Do not set `sync=disabled` and do not turn off PostgreSQL `fsync` or `synchronous_commit` to "speed up" the HDD: the engine records a signal before it announces it, so a commit lost in a power cut could make a restarted engine announce the same signal twice.
 
 ### Is the HDD fast enough?
 
-The platform writes in batches (per-minute snapshots, signal changes, a 1-second Redis publish that never touches the disk), so a single HDD is normally enough. The limit on an HDD is the number of synchronous commits per second, not throughput. Measure it instead of guessing, after §6.1 (it prints how many synchronous writes per second the disk can do; a single HDD typically manages on the order of 100):
+The platform writes in batches (per-minute snapshots, signal changes; the 1-second Redis publish never touches the disk), so a pair of HDDs is normally enough. The limit on an HDD is the number of synchronous commits per second, not throughput, and a mirror does not raise it. Measure it instead of guessing, after §6.1 (it prints how many synchronous writes per second the disk can do; a single HDD typically manages on the order of 100):
 
 ```bash
 docker compose exec postgres pg_test_fsync -f /tmp/pgfsync.tmp
@@ -147,17 +165,23 @@ docker compose exec postgres pg_test_fsync -f /tmp/pgfsync.tmp
 and during the 24 h soak watch the pool's load on the Proxmox host:
 
 ```bash
-zpool iostat -v hdd0 5        # operations and bandwidth per disk, every 5 s
+zpool iostat -v hdd1 5        # operations and bandwidth per disk, every 5 s
 ```
 
-If the disks sit near 100 % busy, or the dashboard's connection and signal delays grow, first lower the load (a smaller universe, `MARKET_SNAPSHOT_RETENTION_DAYS` back toward 3), and only then consider an SSD for the VM disk. This platform has not been measured on spinning disks yet; record the result of the soak here once it is done.
+If the disks sit near 100 % busy, or the dashboard's connection and signal delays grow, first lower the load (a smaller universe, a lower `MARKET_SNAPSHOT_RETENTION_DAYS`, which also shrinks the database), and only then consider a larger SSD. This platform has not been measured on spinning disks yet; record the result of the soak here once it is done.
 
 ### When a disk fails
 
-1. The pool is lost. Do not try to resurrect it. Replace the failed disk and recreate the pool with the commands above.
-2. Restore the VM from the Proxmox backup (*Backup → Restore*, choosing storage `hdd0`). This brings back the database and `.env`.
-3. If only database dumps exist: create a new VM (§2 to §5), copy `.env` from the PC or your password manager, start the stack (§6.1) and restore the newest dump as in deployment.md §5.
-4. Before the new VM starts, make sure the old one is not running anywhere (§1, step 1), or Telegram messages are sent twice.
+1. `zpool status hdd1` shows `DEGRADED` and names the failed disk. The VM keeps running; there is no need to stop it.
+2. Order a disk of the same size or larger. Do not wait long: until it is replaced there is no redundancy.
+3. Physically swap the disk (power off the host if it has no hot-swap bays), then:
+
+   ```bash
+   zpool replace hdd1 /dev/disk/by-id/ata-OLD_DISK /dev/disk/by-id/ata-NEW_DISK
+   zpool status hdd1        # shows "resilver in progress"; the pool is healthy when it ends
+   ```
+
+4. If both disks are lost, the pool is gone: recreate it as above, restore the VM from the Proxmox backup (*Backup → Restore*, choosing storage `hdd1`), or, with only database dumps, create a new VM (§2 to §5) and restore the newest dump as in deployment.md §5. Make sure the old VM is not running anywhere (§1, step 1), or Telegram messages are sent twice.
 
 ## 3. Prepare the VM
 
@@ -411,7 +435,7 @@ cd ~/mip && git pull && docker compose --profile app up -d --build
 
 ## 8. Backups
 
-- **Proxmox:** *Datacenter → Backup → Add*: a daily backup of the VM to a different disk, NAS or Proxmox Backup Server. Snapshot mode works with the VM running. This covers everything, `.env` included. **With a RAID 0 pool (§2a) this is mandatory, and the target must not be on the pool.**
+- **Proxmox:** *Datacenter → Backup → Add*: a daily backup of the VM to a different disk, NAS or Proxmox Backup Server. Snapshot mode works with the VM running. This covers everything, `.env` included. **With an HDD mirror (§2a) it is still needed: a mirror does not protect against deletion or corruption, and the target must not be on the pool.**
 - **Database dumps:** option D runs the `backup` service automatically. For options A–C add a daily dump with `crontab -e`:
 
   ```cron
