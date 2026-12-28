@@ -11,6 +11,7 @@
 // 4. Every open and recent signal recomputed from its own stored inputs with @mip/analytics,
 //    so the engine fed the right fields, in the right units, to the right formula.
 // 5. History coverage: per-minute snapshots over the 4 h OI window, and funding settlements seen.
+// 6. Demo trading: every fee, result, funding amount and account balance recomputed from the fills.
 //
 // Exit code 1 when a hard check fails (price gap > 5 %, signal mismatch, stale exchange that
 // claims to be ok). Warnings are reported but do not fail.
@@ -59,6 +60,7 @@ import {
   type WhalesData,
 } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
+import { verifySimulator } from './verify-sim.js';
 
 loadDotEnv();
 const logger = createLogger({ service: 'verify', level: 'warn' });
@@ -455,6 +457,13 @@ try {
     console.log(
       `  e.g. ${settled[0].exchange} ${settled[0].symbol}: settled ${new Date(settled[0].lastSettled!.at).toISOString()} at ${(settled[0].lastSettled!.rate * 100).toFixed(4)} %`,
     );
+
+  // ---------------------------------------------------------------- 6. demo trading
+  section('6. Demo-trading ledger (virtual money)');
+  const sim = await verifySimulator(prisma);
+  for (const l of sim.lines) console.log(l);
+  for (const f of sim.failures) fail(f);
+  for (const w of sim.warnings) warn(w);
 
   // ---------------------------------------------------------------- result
   section('Result');

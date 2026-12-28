@@ -2,6 +2,8 @@
 
 Snapshot date: **2026-11-22** (Stage 6 done on the development PC; the server soak is pending. Added after Stage 6: the view-only terminal, the home Proxmox deployment guide, the home page with a market overview, and the Liquidations page). This file describes where the project stands now. Permanent working rules are in [CLAUDE.md](CLAUDE.md). The full specification is [prompt.md](prompt.md). Design detail is in [README.md](README.md) and [docs/](docs/). Update this file when the state changes.
 
+> **Stage 8 (2026-12-28): demo trading on virtual accounts.** Phases 0–3 are done and uncommitted: broker, first wave of 11 strategy variants (running since 15:50 UTC), statistics, Demo page, daily message (needs a token). Next is phase 3B (Live tab), after the owner's confirmation. Read [docs/stage-8-demo-trading.md](docs/stage-8-demo-trading.md) and [docs/Problem-Solution.md](docs/Problem-Solution.md) first. Dump from before the first start: `backups/mip-before-stage-8.dump`. The sections below describe Stages 1–7.
+
 ## 1. Purpose
 
 The project is the "Crypto Market Intelligence Platform" from `prompt.md`:

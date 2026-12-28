@@ -34,6 +34,10 @@ import type {
   UniverseResponse,
   PerformanceDto,
   PerformanceGroupBy,
+  SimOverviewDto,
+  SimTradeDetailDto,
+  SimTradesResponse,
+  SimVariantDetailDto,
 } from '@mip/core/types';
 
 export class ApiError extends Error {
@@ -105,6 +109,19 @@ export const api = {
     return request<LiquidationLevelsResponse>(`/api/liquidations/levels?${params}`);
   },
   scanners: () => request<ScannersResponse>('/api/scanners'),
+  simOverview: () => request<SimOverviewDto>('/api/sim/overview'),
+  simVariant: (id: string, delay: number) =>
+    request<SimVariantDetailDto>(`/api/sim/variants/${encodeURIComponent(id)}?delay=${delay}`),
+  simSetEnabled: (id: string, enabled: boolean) =>
+    request<{ id: string; enabled: boolean }>(`/api/sim/variants/${encodeURIComponent(id)}/enabled`, {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    }),
+  simTrades: (q: { variant: string; delay: number; limit: number }) =>
+    request<SimTradesResponse>(
+      `/api/sim/trades?variant=${encodeURIComponent(q.variant)}&delay=${q.delay}&limit=${q.limit}`,
+    ),
+  simTrade: (id: string) => request<SimTradeDetailDto>(`/api/sim/trades/${encodeURIComponent(id)}`),
   liveSignals: () => request<LiveSignalsResponse>('/api/signals/live'),
   /** Resolved signals from PostgreSQL, newest first; `before` = firstSeenAt cursor of the last row. */
   signalHistory: (q: {

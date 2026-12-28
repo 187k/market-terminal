@@ -441,6 +441,8 @@ export interface LiquidationsExchangeData {
 
 export interface LiquidationsData extends Record<string, unknown> {
   kind: 'cascade' | 'exhausting';
+  /** When the cascade began: start of the window that first reached the threshold (Stage 8; absent before). */
+  startedAt?: number;
   asset: string;
   /** The liquidated side. */
   side: 'long' | 'short';

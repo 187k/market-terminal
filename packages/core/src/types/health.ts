@@ -81,7 +81,7 @@ export interface ConnectionStateEvent {
   at: number;
 }
 
-export const PROCESS_NAMES = ['collector', 'engine', 'api'] as const;
+export const PROCESS_NAMES = ['collector', 'engine', 'api', 'simulator'] as const;
 export type ProcessName = (typeof PROCESS_NAMES)[number];
 
 export interface ProcessHeartbeat {

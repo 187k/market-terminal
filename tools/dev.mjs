@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Starts collector, engine, api and the web dev server together with prefixed output.
+// Starts collector, engine, simulator, api and the web dev server together with prefixed output.
 // Usage: npm run dev            (all)
 //        npm run dev -- api web (a subset)
 import { spawn, spawnSync } from 'node:child_process';
@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 const ALL = {
   collector: '\x1b[36m',
   engine: '\x1b[35m',
+  simulator: '\x1b[34m',
   api: '\x1b[32m',
   web: '\x1b[33m',
 };

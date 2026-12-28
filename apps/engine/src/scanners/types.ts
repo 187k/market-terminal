@@ -66,6 +66,16 @@ export interface ScannerDefinition<S extends CommonSettings = CommonSettings> {
    * finding (`exchange: null`) is one venue-pair signal per coin, as for Spread and Carry.
    */
   scopeGroup?(c: { data: Record<string, unknown> }): string | null;
+  /**
+   * Findings of one candidate the demo-trading triggers track separately (Stage 8), e.g. each Open
+   * Interest window past its threshold. Default: the candidate itself.
+   */
+  triggerParts?(
+    c: Candidate,
+    settings: S,
+  ): { key: string; strength: number; direction?: string | null; value?: number }[];
+  /** A change of this text while the finding is open is recorded as an "updated" trigger (Stage 8). */
+  triggerState?(c: Candidate): string | null;
 }
 
 export interface FormatStatus {

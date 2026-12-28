@@ -2424,3 +2424,118 @@ input[type='number'] {
 .alert-form p {
   margin: 0;
 }
+
+/* ---- demo trading (Stage 8) ---- */
+.demo-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 8px 24px;
+}
+.demo-columns h3,
+.demo-leg {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+.demo-leg {
+  padding-bottom: 0;
+}
+.demo-list {
+  margin: 0;
+  padding-left: 18px;
+}
+.demo-list li {
+  margin: 3px 0;
+}
+.demo-checks {
+  list-style: none;
+  padding-left: 0;
+}
+.demo-checks li > span {
+  display: inline-block;
+  min-width: 68px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.table td.demo-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.demo-signal {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 320px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.equity {
+  padding: 10px 12px 0;
+  min-width: 0;
+}
+.equity svg {
+  display: block;
+  max-width: 100%;
+  touch-action: pan-y;
+}
+.equity text {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.equity-grid {
+  stroke: var(--border);
+}
+.equity-zero {
+  stroke: var(--muted);
+  stroke-opacity: 0.6;
+}
+.equity-net,
+.equity-control {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.equity-net {
+  stroke: var(--info);
+}
+.equity-control {
+  stroke: #c98500;
+  stroke-dasharray: 5 4;
+}
+.equity-cross {
+  stroke: var(--muted);
+  stroke-opacity: 0.5;
+}
+.equity-dot,
+.equity-dot-control {
+  stroke: var(--panel);
+  stroke-width: 2;
+  fill: var(--info);
+}
+.equity-dot-control {
+  fill: #c98500;
+}
+.equity-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 4px 0 8px;
+}
+.equity-key {
+  display: inline-block;
+  width: 16px;
+  margin-right: 4px;
+  vertical-align: middle;
+  border-top: 2px solid var(--info);
+}
+.equity-key-control {
+  border-top: 2px dashed #c98500;
+}
+.demo-back {
+  color: var(--text);
+  text-decoration: none;
+  justify-self: start;
+}
+.demo-back:hover {
+  color: var(--warn);
+}

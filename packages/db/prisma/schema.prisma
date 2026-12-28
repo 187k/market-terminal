@@ -518,3 +518,317 @@ model PriceAlert {
   @@index([triggeredAt])
   @@map("price_alerts")
 }
+
+// --- Stage 8: demo trading on virtual accounts --------------------------------------------------
+// Money is DECIMAL(28,8) and is rounded once, when a posting is written, so an account's balance is
+// exactly its start balance plus its postings. Prices, quantities and rates stay Float: `npm run
+// verify` recomputes every posting from them. No foreign key points at `signals`, so the signal
+// retention never deletes trade history. Nothing here is ever sent to an exchange.
+
+/// One scanner finding at the moment it crossed its threshold, before the signal engine merges
+/// findings by coin or reopens an old signal inside its cooldown. Append-only, written by the engine
+/// in id order. Rows without an intent are purged after SIM_TRIGGER_RETENTION_DAYS.
+model SimTrigger {
+  id           BigInt   @id @default(autoincrement())
+  /// Evaluation time of the scanner.
+  at           DateTime @db.Timestamptz(3)
+  scanner      String
+  /// "fired" | "updated" (order details or status changed) | "ended"
+  kind         String
+  /// The scanner's own key of the finding; Open Interest adds the window.
+  findingKey   String
+  asset        String
+  exchange     String?
+  symbol       String?
+  direction    String?
+  value        Float
+  strength     Float
+  /// False when the finding already held at the first evaluations after an engine start: when it
+  /// began is unknown.
+  ageKnown     Boolean
+  /// Hash of the scanner's detection settings in force.
+  settingsHash String
+  data         Json
+
+  @@index([scanner, findingKey, id(sort: Desc)])
+  @@index([at])
+  @@map("sim_triggers")
+}
+
+/// A strategy variant with its frozen parameters. A changed parameter, rule or scanner setting is a
+/// new version with new accounts.
+model SimVariant {
+  id         String
+  version    Int
+  /// Hash of the rules version, the parameters and the scanner settings they depend on.
+  paramsHash String
+  params     Json
+  hypothesis String
+  wave       Int
+  /// Name, rules in plain words, source scanner, hedge, holding horizon: texts for the dashboard.
+  meta       Json         @default("{}")
+  /// "exploration" | "confirmation"; changed by the owner only.
+  stage      String       @default("exploration")
+  stageSince DateTime     @db.Timestamptz(3)
+  /// Off: no new entries; open trades run to their exit.
+  enabled    Boolean      @default(true)
+  createdAt  DateTime     @db.Timestamptz(3)
+  accounts   SimAccount[]
+
+  @@id([id, version])
+  @@unique([id, paramsHash])
+  @@map("sim_variants")
+}
+
+/// One virtual account per variant version and entry delay.
+model SimAccount {
+  id           Int         @id @default(autoincrement())
+  variantId    String
+  version      Int
+  variant      SimVariant  @relation(fields: [variantId, version], references: [id, version], onDelete: Restrict)
+  delaySec     Int
+  startBalance Decimal     @db.Decimal(28, 8)
+  /// Start balance plus every posting (price result, fees, funding).
+  balance      Decimal     @db.Decimal(28, 8)
+  createdAt    DateTime    @db.Timestamptz(3)
+  intents      SimIntent[]
+  trades       SimTrade[]
+  equity       SimEquity[]
+
+  @@unique([variantId, version, delaySec])
+  @@map("sim_accounts")
+}
+
+/// What a strategy wanted to do in one account, and what became of it: one row per account and
+/// opportunity, so a repeated trigger or a restart can never open a second trade.
+model SimIntent {
+  id         BigInt     @id @default(autoincrement())
+  accountId  Int
+  account    SimAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  /// The opportunity: trigger id, or e.g. coin and settlement time for scheduled strategies.
+  dedupeKey  String
+  triggerId  BigInt?
+  asset      String
+  decidedAt  DateTime   @db.Timestamptz(3)
+  /// decidedAt + the account's delay.
+  plannedAt  DateTime   @db.Timestamptz(3)
+  /// Higher first when more entries are due than the account may hold.
+  priority   Float      @default(0)
+  /// "pending" | "opened" | "skipped"
+  status     String
+  /// "limit" | "stale" | "no_book" | "too_thin" | "missed" | "rule"
+  skipReason String?
+  detail     String?
+  resolvedAt DateTime?  @db.Timestamptz(3)
+  plan       Json
+  /// The trigger's data; moved into the trade when it opens, dropped when it is skipped.
+  signal     Json?
+  trade      SimTrade?
+
+  @@unique([accountId, dedupeKey])
+  @@index([status, plannedAt])
+  @@index([triggerId])
+  @@map("sim_intents")
+}
+
+model SimTrade {
+  id           BigInt       @id @default(autoincrement())
+  intentId     BigInt       @unique
+  intent       SimIntent    @relation(fields: [intentId], references: [id], onDelete: Restrict)
+  accountId    Int
+  account      SimAccount   @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  variantId    String
+  version      Int
+  paramsHash   String
+  asset        String
+  /// "open" | "closed" | "failed" (no result could be established; always shown next to results)
+  status       String
+  /// Why the strategy entered, in words.
+  reason       String
+  /// Copy of the signal data at the decision.
+  signal       Json?
+  decidedAt    DateTime     @db.Timestamptz(3)
+  plannedAt    DateTime     @db.Timestamptz(3)
+  openedAt     DateTime     @db.Timestamptz(3)
+  closedAt     DateTime?    @db.Timestamptz(3)
+  /// Last-price levels of the first leg, per asset unit in its own quote currency.
+  stopPrice    Float?
+  targetPrice  Float?
+  expiresAt    DateTime?    @db.Timestamptz(3)
+  /// "stop" | "target" | "time" | "liquidation" | "strategy" | "manual_stop"
+  exitReason   String?
+  exitDetail   String?
+  /// Sum of the legs' opening notionals, USDT.
+  notionalUsd  Decimal      @db.Decimal(28, 8)
+  /// Price result between the fills. Slippage (fills against the mid price) is already inside it.
+  grossUsd     Decimal?     @db.Decimal(28, 8)
+  slippageUsd  Decimal      @default(0) @db.Decimal(28, 8)
+  feesUsd      Decimal      @default(0) @db.Decimal(28, 8)
+  /// Received positive, paid negative.
+  fundingUsd   Decimal      @default(0) @db.Decimal(28, 8)
+  /// gross − fees + funding.
+  netUsd       Decimal?     @db.Decimal(28, 8)
+  /// Best and worst price move of the position while observed, percent of the notional.
+  mfePct       Float        @default(0)
+  maePct       Float        @default(0)
+  /// "feesAssumed", "top_of_book", "gap", "fundingMissing", "fxAssumed", …
+  flags        Json         @default("[]")
+  /// True until every funding settlement of the holding period is booked.
+  provisional  Boolean      @default(true)
+  /// Last time every leg was checked against fresh prices; a longer silence is a gap to replay.
+  checkedAt    DateTime     @db.Timestamptz(3)
+  /// The variant's own exit state (e.g. the gap at entry).
+  state        Json         @default("{}")
+  legs         SimLeg[]
+  /// When the weekly controls of this trade were computed; `controlsNote` says why some are missing.
+  controlsAt   DateTime?    @db.Timestamptz(3)
+  controlsNote String?
+  controls     SimControl[]
+
+  @@index([accountId, openedAt(sort: Desc)])
+  @@index([status])
+  @@map("sim_trades")
+}
+
+model SimLeg {
+  id              BigInt       @id @default(autoincrement())
+  tradeId         BigInt
+  trade           SimTrade     @relation(fields: [tradeId], references: [id], onDelete: Restrict)
+  /// 0 = the leg the stop and target belong to.
+  legNo           Int
+  exchange        String
+  symbol          String
+  asset           String
+  quote           String
+  /// 1 = long, -1 = short.
+  side            Int
+  /// Asset units.
+  qty             Float
+  multiplier      Float
+  contractSize    Float
+  leverage        Float
+  /// Isolated margin, USDT.
+  marginUsd       Decimal      @db.Decimal(28, 8)
+  /// Assumed maintenance margin rate.
+  maintenanceRate Float
+  /// Mark price per asset unit at which the leg is liquidated.
+  liqPrice        Float
+  nextFundingAt   DateTime?    @db.Timestamptz(3)
+  fundingHours    Float?
+  /// Other venues considered (execution layer C4).
+  alternatives    Json         @default("[]")
+  fills           SimFill[]
+  funding         SimFunding[]
+
+  @@unique([tradeId, legNo])
+  @@map("sim_legs")
+}
+
+model SimFill {
+  id          BigInt    @id @default(autoincrement())
+  legId       BigInt
+  leg         SimLeg    @relation(fields: [legId], references: [id], onDelete: Restrict)
+  /// "open" | "close"
+  kind        String
+  at          DateTime  @db.Timestamptz(3)
+  /// Per asset unit, in the instrument's quote currency.
+  price       Float
+  qty         Float
+  /// Mid price at the fill (null when there was no book, e.g. a replayed exit).
+  mid         Float?
+  /// USDT per quote unit.
+  fx          Float
+  notionalUsd Decimal   @db.Decimal(28, 8)
+  feeRate     Float
+  /// "account" | "owner" | "default"
+  feeSource   String
+  feeUsd      Decimal   @db.Decimal(28, 8)
+  /// Against the mid price; positive = cost.
+  slippagePct Float?
+  slippageUsd Decimal   @db.Decimal(28, 8)
+  /// "book" | "top_of_book" | "candle" | "liquidation"
+  source      String
+  bookTs      DateTime? @db.Timestamptz(3)
+  /// Levels used: [price per base unit, base units].
+  levels      Json      @default("[]")
+
+  @@unique([legId, kind])
+  @@map("sim_fills")
+}
+
+/// One funding settlement of one leg.
+model SimFunding {
+  id         BigInt   @id @default(autoincrement())
+  legId      BigInt
+  leg        SimLeg   @relation(fields: [legId], references: [id], onDelete: Restrict)
+  settleAt   DateTime @db.Timestamptz(3)
+  /// "pending" (the settled rate is not stored yet) | "done" | "missing"
+  status     String
+  rate       Float?
+  /// Mark per contract base unit used.
+  mark       Float?
+  /// "exchange" | "snapshot" | "candle"
+  markSource String?
+  fx         Float?
+  /// Received positive, paid negative.
+  amountUsd  Decimal? @db.Decimal(28, 8)
+
+  @@unique([legId, settleAt])
+  @@index([status])
+  @@map("sim_funding")
+}
+
+/// Account value every five minutes. Retention: SIM_SERIES_RETENTION_DAYS.
+model SimEquity {
+  accountId  Int
+  account    SimAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  at         DateTime   @db.Timestamptz(3)
+  balance    Decimal    @db.Decimal(28, 8)
+  /// What closing every open trade now would add, exit fees included; null when a price is stale.
+  openPnl    Decimal?   @db.Decimal(28, 8)
+  openTrades Int
+
+  @@id([accountId, at])
+  @@index([at])
+  @@map("sim_equity")
+}
+
+/// Minutes in which the simulator ran, and how much of its data was fresh.
+/// Retention: SIM_SERIES_RETENTION_DAYS.
+model SimCoverage {
+  minute         DateTime @id @db.Timestamptz(3)
+  /// One-second checks done in the minute (60 = complete).
+  ticks          Int
+  /// Average number of exchanges with fresh data over those checks.
+  freshExchanges Float
+
+  @@map("sim_coverage")
+}
+
+/// Small persistent values of the simulator, e.g. how far it has read `sim_triggers`.
+model SimState {
+  key       String   @id
+  value     String
+  updatedAt DateTime @db.Timestamptz(3)
+
+  @@map("sim_state")
+}
+
+/// Comparison trades recomputed on one-minute candles after the calendar week of a trade has closed:
+/// `replay` (the trade itself, the same way), `random` (up to 20 random moments of that week), `late`
+/// (one hour later), `flipped` (other side), `carry` (BTC and ETH without selection, group A).
+model SimControl {
+  id      BigInt   @id @default(autoincrement())
+  tradeId BigInt
+  trade   SimTrade @relation(fields: [tradeId], references: [id], onDelete: Restrict)
+  kind    String
+  n       Int      @default(0)
+  entryAt DateTime @db.Timestamptz(3)
+  exitAt  DateTime @db.Timestamptz(3)
+  reason  String
+  /// Net result after fees, slippage and funding, percent of the first leg's notional.
+  netPct  Float
+
+  @@unique([tradeId, kind, n])
+  @@map("sim_controls")
+}

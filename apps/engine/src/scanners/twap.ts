@@ -428,5 +428,13 @@ export function createTwapScanner(
       return evaluateTwap(view, settings, buffer, watcher, now, fills);
     },
     format: formatTwap,
+    // Order details arrive after the first slices, and the order may end or be cancelled.
+    triggerState(c) {
+      const d = c.data as TwapData;
+      // Only 10 wallets can be followed at once, so details come and go: unknown is not a state.
+      return d.kind === 'confirmed' && d.twap && d.status !== 'unknown'
+        ? `${d.status}:${d.twap.startedAt}`
+        : null;
+    },
   };
 }

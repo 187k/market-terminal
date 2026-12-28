@@ -40,6 +40,11 @@ services:
       DATABASE_URL: *db-url
     logging: *logging
 
+  simulator:
+    environment:
+      DATABASE_URL: *db-url
+    logging: *logging
+
   api:
     environment:
       DATABASE_URL: *db-url

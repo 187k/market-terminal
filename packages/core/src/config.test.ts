@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { apiEnvSchema, apiSecurityWarnings, collectorEnvSchema, ConfigError, parseEnv } from './config.js';
+import {
+  apiEnvSchema,
+  apiSecurityWarnings,
+  collectorEnvSchema,
+  ConfigError,
+  parseEnv,
+  simulatorEnvSchema,
+} from './config.js';
 
 const base = { REDIS_URL: 'redis://localhost:6379', DATABASE_URL: 'postgresql://u:p@localhost:5433/db' };
 
@@ -91,5 +98,15 @@ describe('apiSecurityWarnings', () => {
       'the database password is the default (POSTGRES_PASSWORD)',
     ]);
     expect(w.join(' ')).not.toContain('sixteen-chars-ok');
+  });
+});
+
+describe('simulatorEnvSchema', () => {
+  it('parses own taker fees and refuses rates typed as percentages', () => {
+    const env = parseEnv(simulatorEnvSchema, { ...base, SIM_TAKER_FEES: 'bybit:0.00055, OKX:0.0005' });
+    expect(env.SIM_TAKER_FEES).toEqual({ bybit: 0.00055, okx: 0.0005 });
+    expect(parseEnv(simulatorEnvSchema, base).SIM_TAKER_FEES).toEqual({});
+    for (const bad of ['bybit:0.055', 'bybit', 'kraken:0.0005', 'bybit:x'])
+      expect(() => parseEnv(simulatorEnvSchema, { ...base, SIM_TAKER_FEES: bad })).toThrow(/SIM_TAKER_FEES/);
   });
 });

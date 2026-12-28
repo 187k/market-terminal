@@ -14,6 +14,7 @@ import {
   isLiquidationModelRange,
   isTerminalScope,
   PERFORMANCE_GROUPS,
+  SIM_MAIN_DELAY_SEC,
   type AssetDetailResponse,
   type CandleInterval,
   type CandlesResponse,
@@ -48,6 +49,7 @@ import type { StatusSource } from './status.js';
 import { HISTORY_PAGE, isInstrumentSymbol, type TerminalSource } from './terminal.js';
 import { contextRangeProblem, type TerminalContextSource } from './terminal-context.js';
 import type { AlertSource } from './alerts.js';
+import { isVariantId, parseDelay, type SimSource } from './sim.js';
 
 export interface ServerDeps {
   logger: Logger;
@@ -71,6 +73,8 @@ export interface ServerDeps {
   /** Price alerts and the notification feed; absent in tests that do not need them. */
   alerts?: AlertSource;
   notifications?: { notifications(): Promise<NotificationsResponse> };
+  /** Demo trading (Stage 8); absent in tests that do not need it. */
+  sim?: SimSource;
 }
 
 /** Realtime topics and how often each is re-read (the collector publishes once per second). */
@@ -503,7 +507,78 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     },
   );
 
+  registerSimRoutes(app, deps.sim);
+
   return app;
+}
+
+/** Demo page: virtual accounts, their trades and statistics, and start / stop of a variant. */
+function registerSimRoutes(app: FastifyInstance, sim: SimSource | undefined): void {
+  const opts = { preHandler: requireAuth };
+  const bad = (reply: FastifyReply, message: string) =>
+    reply.code(400).send({ error: 'bad_request', message });
+  const missing = (reply: FastifyReply, message: string) =>
+    reply.code(404).send({ error: 'not_found', message });
+  const none = (reply: FastifyReply) =>
+    reply.code(503).send({ error: 'unavailable', message: 'Demo trading is not configured' });
+
+  app.get('/api/sim/overview', opts, async (_request, reply) => (sim ? sim.overview() : none(reply)));
+
+  app.get<{ Params: { id: string }; Querystring: { delay?: string } }>(
+    '/api/sim/variants/:id',
+    opts,
+    async (request, reply) => {
+      if (!sim) return none(reply);
+      const delay = parseDelay(request.query.delay);
+      if (delay === null) return bad(reply, 'delay must be 0, 30 or 300');
+      const { id } = request.params;
+      return (
+        (isVariantId(id) ? await sim.variant(id, delay ?? SIM_MAIN_DELAY_SEC) : null) ??
+        missing(reply, `Unknown variant: ${id}`)
+      );
+    },
+  );
+
+  app.put<{ Params: { id: string }; Body: { enabled?: unknown } | null }>(
+    '/api/sim/variants/:id/enabled',
+    opts,
+    async (request, reply) => {
+      if (!sim) return none(reply);
+      const enabled = request.body?.enabled;
+      if (typeof enabled !== 'boolean') return bad(reply, 'enabled must be true or false');
+      const { id } = request.params;
+      if (!isVariantId(id) || !(await sim.setEnabled(id, enabled)))
+        return missing(reply, `Unknown variant: ${id}`);
+      return { id, enabled };
+    },
+  );
+
+  app.get<{
+    Querystring: { variant?: string; delay?: string; status?: string; limit?: string; before?: string };
+  }>('/api/sim/trades', opts, async (request, reply) => {
+    if (!sim) return none(reply);
+    const { variant, status, before } = request.query;
+    const delaySec = parseDelay(request.query.delay);
+    if (delaySec === null) return bad(reply, 'delay must be 0, 30 or 300');
+    if (variant !== undefined && !isVariantId(variant)) return bad(reply, `Unknown variant: ${variant}`);
+    if (status !== undefined && status !== 'open' && status !== 'closed' && status !== 'failed')
+      return bad(reply, 'status must be open, closed or failed');
+    if (before !== undefined && !/^\d{1,18}$/.test(before)) return bad(reply, 'before must be a trade id');
+    return sim.trades({
+      limit: Math.min(Math.max(Number(request.query.limit) || 50, 1), 200),
+      ...(variant ? { variant } : {}),
+      ...(delaySec !== undefined ? { delaySec } : {}),
+      ...(status ? { status } : {}),
+      ...(before ? { before } : {}),
+    });
+  });
+
+  app.get<{ Params: { id: string } }>('/api/sim/trades/:id', opts, async (request, reply) => {
+    if (!sim) return none(reply);
+    const { id } = request.params;
+    if (!/^\d{1,18}$/.test(id)) return bad(reply, `Invalid trade id: ${id}`);
+    return (await sim.trade(id)) ?? missing(reply, `Unknown trade: ${id}`);
+  });
 }
 
 /** Media page: sections, subcategories and channels (edited on the page) and each channel's posts. */

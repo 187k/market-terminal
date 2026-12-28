@@ -5,3 +5,5 @@ export * from './time.js';
 export * from './backoff.js';
 export * from './process.js';
 export * from './scanner-settings.js';
+export * from './hash.js';
+export * from './fees.js';

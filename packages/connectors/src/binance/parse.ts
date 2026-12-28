@@ -18,7 +18,13 @@ export interface BinanceSymbol {
   marginAsset: string;
   underlyingType: string;
   onboardDate?: number;
-  filters?: { filterType: string; tickSize?: string }[];
+  filters?: {
+    filterType: string;
+    tickSize?: string;
+    stepSize?: string;
+    minQty?: string;
+    notional?: string;
+  }[];
 }
 
 /**
@@ -41,7 +47,10 @@ export function toInstrument(
   haveKey: boolean,
 ): InstrumentInfo {
   const { asset, multiplier } = splitBase(s.baseAsset);
-  const tick = s.filters?.find((f) => f.filterType === 'PRICE_FILTER')?.tickSize;
+  const filter = (type: string) => s.filters?.find((f) => f.filterType === type);
+  const tick = filter('PRICE_FILTER')?.tickSize;
+  // Market orders have their own lot filter; the limit-order one is the fallback.
+  const lot = filter('MARKET_LOT_SIZE') ?? filter('LOT_SIZE');
   return {
     exchange: 'binance',
     symbol: s.symbol,
@@ -51,6 +60,9 @@ export function toInstrument(
     quote: s.quoteAsset,
     contractSize: 1,
     tickSize: num(tick) ?? null,
+    qtyStep: num(lot?.stepSize) ?? null,
+    minQty: num(lot?.minQty) ?? null,
+    minNotional: num(filter('MIN_NOTIONAL')?.notional) ?? null,
     maxLeverage:
       maxLeverage !== undefined
         ? available(maxLeverage, Date.now())

@@ -65,6 +65,7 @@ import { createLeadLagScanner } from './scanners/lead-lag.js';
 import { ListingBook, prismaListingSource } from './listing-book.js';
 import { LeadLagBook, prismaLeadLagSource } from './lead-lag-book.js';
 import { WhaleWatcher } from './hl-whales.js';
+import { prismaTriggerStore, TriggerRecorder } from './triggers.js';
 
 const TICK_MS = 1_000;
 const COUNTS_EVERY_MS = 60_000;
@@ -230,12 +231,21 @@ async function main(): Promise<void> {
   const paperOpen = await paper.restore();
   logger.info({ tracking, paperOpen }, 'outcome tracking restored');
 
+  // Stage 8: every separate finding for the demo-trading simulator, with a wake-up over Redis.
+  const triggers = new TriggerRecorder(prismaTriggerStore(prisma), logger, (id) => {
+    void redis.publish(CHANNELS.simTriggers, id).catch(() => undefined);
+  });
+  await triggers
+    .restore(Date.now())
+    .catch((err: Error) => logger.warn({ err: err.message }, 'open simulator triggers not restored'));
+
   const runner = new ScannerRunner({
     scanners,
     engine,
     settings,
     telegramStatus: (id) => notifier.status(id),
     logger,
+    onEvaluated: (def, s, candidates, now) => triggers.record(def, s, candidates, now),
   });
 
   // Settings edited in the dashboard take effect within a second; a periodic reload is the fallback.
@@ -543,6 +553,7 @@ async function main(): Promise<void> {
     tradeFeed.stop();
     await twapWatcher.stop();
     await runner.settle();
+    await triggers.settle();
     await engine.settle();
     await outcomes.settle();
     await paper.settle();

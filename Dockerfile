@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 #
 # One build, three images:
-#   runtime  - collector, engine and api (same image, different command)
+#   runtime  - collector, engine, simulator and api (same image, different command)
 #   migrate  - applies Prisma migrations, then exits
 #   web      - nginx serving the dashboard and proxying /api and /ws to the api service
 
@@ -24,6 +24,7 @@ COPY packages/connectors/package.json packages/connectors/
 COPY packages/db/package.json packages/db/
 COPY apps/collector/package.json apps/collector/
 COPY apps/engine/package.json apps/engine/
+COPY apps/simulator/package.json apps/simulator/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 RUN npm ci --ignore-scripts
@@ -51,6 +52,7 @@ COPY --from=build /app/packages/connectors/dist packages/connectors/dist
 COPY --from=build /app/packages/db/dist packages/db/dist
 COPY --from=build /app/apps/collector/dist apps/collector/dist
 COPY --from=build /app/apps/engine/dist apps/engine/dist
+COPY --from=build /app/apps/simulator/dist apps/simulator/dist
 COPY --from=build /app/apps/api/dist apps/api/dist
 USER node
 CMD ["node", "apps/api/dist/main.js"]

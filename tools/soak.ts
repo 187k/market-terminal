@@ -190,7 +190,7 @@ async function summary(samples: Sample[]): Promise<string> {
   }
 
   out.push('', '## Processes', '');
-  for (const name of ['collector', 'engine', 'api']) {
+  for (const name of ['collector', 'engine', 'simulator', 'api']) {
     const rows = samples.map((s) => s.processes.find((p) => p.name === name));
     const down = rows.filter((p) => !p?.alive).length;
     const starts = new Set(rows.map((p) => p?.startedAt).filter(Boolean)).size;

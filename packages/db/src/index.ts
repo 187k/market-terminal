@@ -4,6 +4,9 @@ import { Prisma, PrismaClient } from './generated/prisma/client.js';
 // Prisma is also a value: Prisma.sql / Prisma.raw build raw queries.
 export { Prisma, PrismaClient };
 export { signalRowToDto } from './signals.js';
+export * from './volatility.js';
+export * from './settlements.js';
+export * from './sim-report.js';
 export type {
   ConnectionEvent,
   Instrument,

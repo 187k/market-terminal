@@ -37,6 +37,7 @@ import { createPerformanceSource } from './performance.js';
 import { createScannerSource } from './scanners.js';
 import { buildServer } from './server.js';
 import { RedisSessionStore } from './sessions.js';
+import { createSimSource } from './sim.js';
 import { createStatusSource } from './status.js';
 import { createTerminalSource, redisTerminalReaders, startBanSync } from './terminal.js';
 import { createTerminalContextSource, prismaContextStore, redisContextReaders } from './terminal-context.js';
@@ -106,6 +107,7 @@ async function main(): Promise<void> {
     liquidations: createLiquidationSource(redis, prisma),
     leadLag: createLeadLagSource(prisma),
     performance: createPerformanceSource(prisma),
+    sim: createSimSource(prisma, redis),
     media: createMediaSource({
       store: prismaMediaStore(prisma),
       read: (username) => telegram.channel(username),

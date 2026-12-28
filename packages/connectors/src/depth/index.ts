@@ -2,7 +2,7 @@ import type { ExchangeId, Logger } from '@mip/core';
 import { ExchangeApiError } from '../base/errors.js';
 import type { RestClient } from '../base/rest-client.js';
 import { num } from '../base/symbols.js';
-import { createPublicRestClient } from '../public-rest.js';
+import { createPublicRestClient, type PublicRestOptions } from '../public-rest.js';
 
 /** [price, size in base units], best level first. */
 export type BookLevel = [number, number];
@@ -166,6 +166,8 @@ export class DepthFetcher {
     private readonly baseUrls: Partial<Record<ExchangeId, string>> = {},
     /** Longest one book may take, waiting for the rate limiter included. */
     private readonly maxWaitMs = 10_000,
+    /** Budget share and guarded fetch of the simulator (PublicRestOptions). */
+    private readonly rest: PublicRestOptions = {},
   ) {
     this.#log = logger.child({ component: 'depth' });
   }
@@ -212,7 +214,7 @@ export class DepthFetcher {
   #client(exchange: ExchangeId): RestClient {
     let c = this.#clients.get(exchange);
     if (!c) {
-      c = createPublicRestClient(exchange, this.#log, this.baseUrls[exchange]);
+      c = createPublicRestClient(exchange, this.#log, this.baseUrls[exchange], this.rest);
       this.#clients.set(exchange, c);
     }
     return c;

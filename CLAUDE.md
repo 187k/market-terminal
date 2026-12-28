@@ -16,6 +16,7 @@ Other documents:
 - The data is normalised into one model.
 - Twelve analytical scanners run on it: Fair Price, Open Interest, Funding Rate, Cross-Exchange Spread, TWAP/DCA; since Stage 7 Phase 3, Liquidation Cascades, Carry, Activity Anomalies and Crowd Positioning; since Phase 4, New Listings, Hyperliquid Whales and Lead-Lag.
 - Each scanner posts to its own Telegram bot and topic.
+- Stage 8 (in progress) trades strategies on **virtual accounts**: [docs/stage-8-demo-trading.md](docs/stage-8-demo-trading.md), specification in [docs/stage-8-prompt.md](docs/stage-8-prompt.md). Open problems: [docs/Problem-Solution.md](docs/Problem-Solution.md). Work stops after each phase for the owner's confirmation.
 - A dark React dashboard shows everything, including a view-only terminal (chart, order book, trades) per instrument.
 
 Work is done in stages (`prompt.md` §8). Run the tests and verify the result after each stage.
@@ -59,6 +60,8 @@ Work is done in stages (`prompt.md` §8). Run the tests and verify the result af
 
 **Staleness.** A stale, missing or invalid value must never produce a signal.
 
+**Demo trading (Stage 8).** Exactly 30 strategy variants, defined in code (`apps/simulator/src/registry.ts`); no more without the owner's consent, and parameters are never tuned on results. A changed parameter, rule or detection setting of a scanner is a new version with new accounts. A missing price, book or rate cancels an entry or marks the trade; `failed` trades are always shown.
+
 **Adaptive thresholds (Stage 7, Phase 2).** "Unusual for this coin" is a robust z-score (`robustZ` in `@mip/analytics/baseline.ts`) against the instrument's own stored history, held by the engine's `BaselineBook` (`apps/engine/src/baselines.ts`, 5-minute buckets from snapshots and bars). Too little history or MAD 0 makes the z-score unavailable (`warming_up` / `no_variation`), never a guess. Scanners combine it with their fixed thresholds through `adaptiveStrength` and the shared `adaptiveSettingsShape` (`thresholdMode`, `baselineDays`, `minBaselineHours`, `absoluteWhileWarmingUp`), and the signal states what it fired on (`thresholdBasis`).
 
 ## Architecture
@@ -69,6 +72,7 @@ Processes:
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/collector` | Connectors, universe, live state and freshness. Publishes to Redis every 1 s. Writes per-minute snapshots and connection events to Postgres. Forwards trades to a Redis Stream. Stores reported liquidations and feed coverage in Postgres (docs/liquidations.md). Polls CoinGecko for the home page (docs/home.md). History jobs (`history/`): OI backfill, funding settlements, 1-minute candles, daily partitions and roll-up (docs/stage-7-improvements.md, 1C). |
 | `apps/engine`    | Market view, then the scanners, then the `SignalEngine` (lifecycle, deduplication, cooldown), then Postgres, Redis and the `TelegramNotifier`. Also makes on-demand order-book calls and runs the Hyperliquid TWAP watcher. |
+| `apps/simulator` | Stage 8: demo trading on virtual accounts. Reads `sim_triggers` (written by the engine), the live market from Redis and public order books at the moment of a virtual fill; keeps the ledger in the `sim_` tables. Never holds an exchange key: its Compose service must not load `.env`, and `books.ts` refuses every address except the public order books (`safety.test.ts`). |
 | `apps/api`       | Fastify REST API and the single-user cookie session. Reads Redis and Postgres. For the view-only terminal it also requests candles and order books from the exchanges' public REST APIs, only while an instrument is open (`terminal.ts`, docs/terminal.md). For the Media page it reads public Telegram channel previews, only while the page is open (`media.ts`, docs/media.md). |
 | `apps/web`       | React + Vite dashboard (nginx in Docker).                                                                                                                                                                                   |
 
@@ -165,13 +169,15 @@ Packages:
 npm install                  # also generates the Prisma client
 npm run infra:up             # Postgres on 127.0.0.1:5433, Redis on 127.0.0.1:6379
 npm run db:deploy            # apply migrations
-npm run dev                  # collector + engine + api + web (http://localhost:5173); `npm run dev -- api web` for a subset
+npm run dev                  # collector + engine + simulator + api + web (http://localhost:5173); `npm run dev -- api web` for a subset
 npm test                     # Vitest, all workspaces (live tests skipped)
 npm run test:live            # opt-in, real exchanges, public endpoints; `-- bybit gate` for a subset
 npm run typecheck            # every workspace
 npm run build                # compile to dist/ in dependency order
 npm run format               # Prettier (format:check to verify)
 npm run verify               # read-only check of the running system: prices, fields, every signal recomputed
+npm run sim:stage            # Stage 8: list variants; moving one between stages is the owner's decision only
+npm run sim:smoke            # Stage 8: virtual trades at real order books in a throwaway database, ledger recomputed
 npm run soak -- --minutes 60 # sample health, resources, Telegram outcomes; summary in soak/
 docker compose --profile app up -d --build   # full stack on http://localhost:8080
 docker compose --profile app up -d --build engine   # rebuild one service after code changes
@@ -201,6 +207,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile app up
 | `apps/collector/src/market-state.ts`                                              | Freshness, validation and out-of-order rules. Subtle; each rule exists because of a live bug. Change only with a test.                                                                                        |
 | `packages/connectors/src/*/parse.ts`, `*/index.ts` (`*_CAPABILITIES`)             | Unit conversions per exchange (multipliers, contract sizes, one-side OI, notional ÷ mark). Capabilities drive staleness.                                                                                      |
 | `packages/connectors/src/base/rate-limiter.ts`, `rest-client.ts`, `supervisor.ts` | Ban and rate-limit behaviour. A mistake gets the IP banned for hours.                                                                                                                                         |
+| `apps/simulator/src/broker.ts`, `store.ts`, `packages/analytics/src/sim.ts` | Stage 8 ledger. Money is an integer of 1e-8 USD, rounded once per posting; every balance change is one transaction with its cause. `npm run verify` recomputes all of it and must show no mismatch. |
 | `apps/collector/src/universe/select.ts`                                           | Instrument mapping and the price check. Wrong mappings create false spreads.                                                                                                                                  |
 | `apps/engine/src/signals.ts`                                                      | Signal lifecycle; restarts must never re-announce.                                                                                                                                                            |
 | `apps/engine/src/notifier.ts`                                                     | Telegram pacing and limits.                                                                                                                                                                                   |

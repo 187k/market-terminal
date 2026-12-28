@@ -296,7 +296,7 @@ All of 1C runs in the collector (it owns the exchange connections, the rate limi
 | Data | Setting | Default |
 | --- | --- | --- |
 | Per-minute snapshots | `MARKET_SNAPSHOT_RETENTION_DAYS` | 7 days |
-| One-minute candles | `CANDLE_RETENTION_DAYS` | 7 days |
+| One-minute candles | `CANDLE_RETENTION_DAYS` | 7 days (35 since Stage 8) |
 | 5-minute bars | `BAR_5M_RETENTION_DAYS` | 180 days |
 | Hourly bars | `BAR_1H_RETENTION_DAYS` | 0 = forever |
 | Funding settlements | `FUNDING_SETTLEMENT_RETENTION_DAYS` | 0 = forever |

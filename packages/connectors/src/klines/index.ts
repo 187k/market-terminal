@@ -199,9 +199,16 @@ const ENDPOINTS: Readonly<Record<ExchangeId, KlineEndpoint>> = {
   },
   bingx: {
     intervals: SAME,
+    // BingX rounds `endTime` up to the next candle and counts that one in `limit` ([O], 2026-12-28:
+    // endTime 15:05:59.999 with limit 5 returned 15:02 … 15:06), so one more is requested. Without it
+    // every sync lost its oldest candle: one BingX minute in five was never stored.
     request: (symbol, interval, w) => ({
       path: '/openApi/swap/v3/quote/klines',
-      query: { symbol, interval, limit: w.limit, ...(w.end !== undefined ? { endTime: w.end } : {}) },
+      query: {
+        symbol,
+        interval,
+        ...(w.end !== undefined ? { limit: w.limit + 1, endTime: w.end } : { limit: w.limit }),
+      },
     }),
     // [{open, close, high, low, volume, time}], newest first; no turnover.
     parse: (b) =>

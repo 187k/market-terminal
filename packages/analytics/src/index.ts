@@ -22,3 +22,5 @@ export * from './lead-lag.js';
 export * from './indicators.js';
 export * from './terminal-panels.js';
 export * from './alerts.js';
+export * from './sim.js';
+export * from './sim-stats.js';

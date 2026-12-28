@@ -78,6 +78,35 @@ services:
     <<: *app
     command: ['node', 'apps/engine/dist/main.js']
 
+  # Demo trading on virtual accounts (Stage 8). It must never hold exchange keys, so it does not load
+  # .env like the services above: every variable it gets is listed here.
+  simulator:
+    image: mip-app:local
+    build:
+      context: .
+      target: runtime
+    command: ['node', 'apps/simulator/dist/main.js']
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_PRETTY: 'false'
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mip}:${POSTGRES_PASSWORD:-mip}@postgres:5432/${POSTGRES_DB:-mip}
+      REDIS_URL: redis://redis:6379
+      SIM_TAKER_FEES: ${SIM_TAKER_FEES:-}
+      SIM_TRIGGER_RETENTION_DAYS: ${SIM_TRIGGER_RETENTION_DAYS:-90}
+      SIM_SERIES_RETENTION_DAYS: ${SIM_SERIES_RETENTION_DAYS:-365}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      TELEGRAM_DEMO_BOT_TOKEN: ${TELEGRAM_DEMO_BOT_TOKEN:-}
+      TELEGRAM_DEMO_TOPIC_ID: ${TELEGRAM_DEMO_TOPIC_ID:-}
+      MEXC_REST_URL: ${MEXC_REST_URL:-}
+    restart: unless-stopped
+    profiles: [app]
+    depends_on:
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
   api:
     <<: *app
     command: ['node', 'apps/api/dist/main.js']

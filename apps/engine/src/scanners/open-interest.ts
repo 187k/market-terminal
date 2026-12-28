@@ -165,12 +165,9 @@ interface Choice {
   basis: ThresholdBasis;
 }
 
-/** The strongest window and direction past `resolveRatio`, under the threshold mode. */
-export function chooseWindow(
-  windows: Record<OiWindow, WindowResult>,
-  s: OpenInterestSettings,
-): Choice | null {
-  let best: Choice | null = null;
+/** Every window and direction past `resolveRatio`, under the threshold mode. */
+export function windowChoices(windows: Record<OiWindow, WindowResult>, s: OpenInterestSettings): Choice[] {
+  const out: Choice[] = [];
   const consider = (w: OiWindow, dir: 'UP' | 'DOWN', absRatio: number, r: Available) => {
     const z = r.z ?? null;
     const res = adaptiveStrength({
@@ -185,8 +182,7 @@ export function chooseWindow(
       absoluteWhileWarmingUp: s.absoluteWhileWarmingUp,
     });
     // ratio = how far past the open threshold; down to resolveRatio it keeps an open signal alive.
-    if (res && res.strength >= s.resolveRatio && (!best || res.strength > best.ratio))
-      best = { w, ratio: res.strength, dir, basis: res.basis };
+    if (res && res.strength >= s.resolveRatio) out.push({ w, ratio: res.strength, dir, basis: res.basis });
   };
   for (const w of OI_WINDOWS) {
     const r = windows[w];
@@ -198,7 +194,15 @@ export function chooseWindow(
     if (s.signalOnDecline && t.declinePct > 0 && r.changePct < 0)
       consider(w, 'DOWN', -r.changePct / t.declinePct, r);
   }
-  return best;
+  return out;
+}
+
+/** The strongest of them (the first one on a tie), or null. */
+export function chooseWindow(
+  windows: Record<OiWindow, WindowResult>,
+  s: OpenInterestSettings,
+): Choice | null {
+  return windowChoices(windows, s).reduce<Choice | null>((b, c) => (!b || c.ratio > b.ratio ? c : b), null);
 }
 
 export function evaluateOpenInterest(
@@ -569,6 +573,16 @@ export function createOpenInterestScanner(
       return result;
     },
     format: formatOpenInterest,
+    // The signal shows one window; the strategies need each one (B3: 30 m and 1 h).
+    triggerParts(c, settings) {
+      const d = c.data as OpenInterestData;
+      return windowChoices(d.windows, settings).map((x) => ({
+        key: `${d.exchange}:${d.symbol}:OI_${x.dir}:${x.w}`,
+        strength: x.ratio,
+        direction: x.dir === 'UP' ? 'OI_UP' : 'OI_DOWN',
+        value: (d.windows[x.w] as Available).changePct,
+      }));
+    },
     significantChange(prev, next, settings) {
       const a = prev.data as OpenInterestData;
       const b = next.data as OpenInterestData;

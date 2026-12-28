@@ -19,6 +19,13 @@ export interface RunnerOptions {
   settings: SettingsStore;
   telegramStatus: (id: ScannerId) => { state: 'ok' | 'disabled' | 'error'; detail: string | null };
   logger: Logger;
+  /** Every finished evaluation, before the signal engine merges the candidates (Stage 8 triggers). */
+  onEvaluated?: (
+    def: ScannerDefinition<any>,
+    settings: ReturnType<SettingsStore['get']>['settings'],
+    candidates: EvaluationResult['candidates'],
+    now: number,
+  ) => void;
 }
 
 /**
@@ -109,6 +116,12 @@ export class ScannerRunner {
     now: number,
     started: number,
   ): void {
+    try {
+      this.#opts.onEvaluated?.(def, cfg.settings, result.candidates, now);
+    } catch (err) {
+      // The demo-trading record must never hold up a signal.
+      this.#log.error({ scanner: def.id, err }, 'recording triggers failed');
+    }
     try {
       this.#opts.engine.process(def.id, cfg.settings, result.candidates, now);
       Object.assign(st, {

@@ -28,6 +28,9 @@ export function toInstrument(u: HlUniverseEntry): InstrumentInfo {
     // Perpetuals on the main dex are margined and settled in USDC.
     quote: 'USDC',
     contractSize: 1,
+    qtyStep: u.szDecimals === undefined ? null : 10 ** -u.szDecimals,
+    minQty: null,
+    minNotional: null, // not in the metadata
     tickSize: null, // price precision rule: 5 significant figures, at most 6 - szDecimals decimals
     maxLeverage: u.maxLeverage
       ? available(u.maxLeverage, Date.now())

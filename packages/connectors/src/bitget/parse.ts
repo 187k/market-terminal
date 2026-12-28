@@ -19,6 +19,9 @@ export interface BitgetContract {
   pricePlace?: string;
   priceEndStep?: string;
   maxLever?: string;
+  sizeMultiplier?: string;
+  minTradeNum?: string;
+  minTradeUSDT?: string;
   launchTime?: string;
   fundInterval?: string;
 }
@@ -45,6 +48,9 @@ export function toInstrument(c: BitgetContract): InstrumentInfo {
     quote: c.quoteCoin,
     contractSize: 1,
     tickSize: places === undefined ? null : step / 10 ** places,
+    qtyStep: num(c.sizeMultiplier) ?? null,
+    minQty: num(c.minTradeNum) ?? null,
+    minNotional: num(c.minTradeUSDT) ?? null,
     maxLeverage: lev === undefined ? unavailable('not_received') : available(lev, Date.now()),
     indexKind: 'index',
     launchTime: launch ?? null,

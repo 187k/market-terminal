@@ -37,15 +37,33 @@ export const PUBLIC_REST: Readonly<Record<ExchangeId, PublicRestConfig>> = {
   okx: { baseUrl: 'https://www.okx.com', limit: { limit: 10, windowMs: 2_000 } },
 };
 
+export interface PublicRestOptions {
+  /**
+   * Fraction of the exchange's IP limit this process may use (default 1). Limits count per IP while
+   * every process has its own limiter, so a process that must stay out of the way takes a small share.
+   */
+  share?: number | ((exchange: ExchangeId) => number);
+  /** Replaces the global fetch (the simulator checks every address against its allow-list). */
+  fetch?: typeof fetch;
+}
+
 /** A REST client for one exchange's public endpoints: short timeout, one retry. */
-export function createPublicRestClient(exchange: ExchangeId, logger: Logger, baseUrl?: string): RestClient {
+export function createPublicRestClient(
+  exchange: ExchangeId,
+  logger: Logger,
+  baseUrl?: string,
+  options: PublicRestOptions = {},
+): RestClient {
   const cfg = PUBLIC_REST[exchange];
+  const share = typeof options.share === 'function' ? options.share(exchange) : (options.share ?? 1);
+  const limit = { ...cfg.limit, limit: cfg.limit.limit * share };
   return new RestClient({
     exchange,
     baseUrl: baseUrl ?? cfg.baseUrl,
-    limiter: sharedRateLimiter({ name: `${exchange}/rest`, windows: [cfg.limit] }),
+    limiter: sharedRateLimiter({ name: `${exchange}/rest`, windows: [limit] }),
     logger,
     ...(cfg.headers ? { headers: cfg.headers } : {}),
+    ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(cfg.usedWeight ? { usedWeight: cfg.usedWeight } : {}),
     timeoutMs: 5_000,
     maxRetries: 1,

@@ -177,8 +177,11 @@ export const collectorEnvSchema = baseEnvSchema.extend({
   CANDLE_SYNC_MINUTES: z.coerce.number().int().min(1).max(60).default(5),
   /** Hours of candles loaded for an instrument that has none stored yet, and the longest gap refilled. */
   CANDLE_BACKFILL_HOURS: z.coerce.number().min(0).max(168).default(24),
-  /** Days of one-minute candles kept (daily partitions). */
-  CANDLE_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(7),
+  /**
+   * Days of one-minute candles kept (daily partitions). 35 since Stage 8 (7 before): the demo-trading
+   * controls are computed after each week closes and follow trades for days. About 0.36 GB a day.
+   */
+  CANDLE_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(35),
   /** Days of 5-minute bars (rolled up daily from snapshots and candles) kept. */
   BAR_5M_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(180),
   /** Days of hourly bars kept; 0 = keep forever. */
@@ -287,6 +290,50 @@ export const apiEnvSchema = baseEnvSchema.extend({
   ALERT_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
 });
 
+/** `exchange:rate` pairs, e.g. "bybit:0.00055,okx:0.0005" (fractions). */
+const feeList = z.string().transform((value, ctx): Partial<Record<ExchangeId, number>> => {
+  const out: Partial<Record<ExchangeId, number>> = {};
+  for (const part of value.split(',').map((s) => s.trim())) {
+    if (!part) continue;
+    const [ex, raw] = part.split(':').map((s) => s.trim());
+    const rate = Number(raw);
+    // A rate typed as a percentage (0.055) would be 100 times too high: 1 % is the limit.
+    if (!ex || !isExchangeId(ex.toLowerCase()) || !raw || !(rate >= 0 && rate < 0.01)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'expected exchange:rate pairs with fractions below 0.01, e.g. bybit:0.00055,okx:0.0005',
+      });
+      return z.NEVER;
+    }
+    out[ex.toLowerCase() as ExchangeId] = rate;
+  }
+  return out;
+});
+
+/**
+ * Stage 8: the demo-trading simulator. It has no exchange keys and must never get any: it only reads
+ * public order books. The Compose service therefore lists its variables instead of loading `.env`.
+ */
+export const simulatorEnvSchema = baseEnvSchema.extend({
+  ...databaseEnvSchema.shape,
+  /**
+   * Your own taker fees per exchange, read from each exchange's fee page (fractions). Used where the
+   * collector has no fetched account tier. An exchange without either uses the published base rate and
+   * its trades are marked `feesAssumed`.
+   */
+  SIM_TAKER_FEES: feeList.default({}),
+  /** Days simulator triggers that led to no trade decision are kept. */
+  SIM_TRIGGER_RETENTION_DAYS: z.coerce.number().int().min(7).max(3650).default(90),
+  /** Days of account values (every 5 minutes) and coverage minutes kept. Trades are kept forever. */
+  SIM_SERIES_RETENTION_DAYS: z.coerce.number().int().min(60).max(3650).default(365),
+  /** Daily message (one, silent): sent only when the chat, this bot's token and its topic are all set. */
+  TELEGRAM_CHAT_ID: z.string().min(1).optional(),
+  TELEGRAM_DEMO_BOT_TOKEN: optionalSecret,
+  TELEGRAM_DEMO_TOPIC_ID: z.coerce.number().int().optional(),
+  /** Same override as the collector's, for networks where MEXC's documented host is blocked. */
+  MEXC_REST_URL: z.url().optional(),
+});
+
 /** Example values from `.env.example` that must not survive into production. */
 const EXAMPLE_VALUES = new Set(['change-me', 'replace-with-a-long-random-string']);
 
@@ -320,3 +367,4 @@ export type BaseEnv = z.output<typeof baseEnvSchema>;
 export type CollectorEnv = z.output<typeof collectorEnvSchema>;
 export type EngineEnv = z.output<typeof engineEnvSchema>;
 export type ApiEnv = z.output<typeof apiEnvSchema>;
+export type SimulatorEnv = z.output<typeof simulatorEnvSchema>;

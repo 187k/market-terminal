@@ -11,6 +11,9 @@ export interface MexcContract {
   futureType: number;
   contractSize: number;
   priceUnit?: number;
+  /** Order step and minimum, contracts. */
+  volUnit?: number;
+  minVol?: number;
   maxLeverage?: number;
   /** 0 = enabled. */
   state: number;
@@ -40,6 +43,9 @@ export function toInstrument(c: MexcContract): InstrumentInfo {
     quote: c.quoteCoin,
     contractSize: c.contractSize,
     tickSize: c.priceUnit ?? null,
+    qtyStep: c.volUnit ? c.volUnit * c.contractSize : null,
+    minQty: c.minVol ? c.minVol * c.contractSize : null,
+    minNotional: null,
     maxLeverage: c.maxLeverage ? available(c.maxLeverage, Date.now()) : unavailable('not_received'),
     indexKind: 'index',
     launchTime: c.openingTime || null,

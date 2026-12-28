@@ -16,3 +16,4 @@ export * from './long-short.js';
 export * from './lead-lag.js';
 export * from './media.js';
 export * from './notifications.js';
+export * from './sim.js';

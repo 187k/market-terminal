@@ -19,6 +19,7 @@ export interface BybitInstrument {
   symbolType?: string;
   fundingInterval?: number;
   priceFilter?: { tickSize?: string };
+  lotSizeFilter?: { qtyStep?: string; minOrderQty?: string; minNotionalValue?: string };
   leverageFilter?: { maxLeverage?: string };
 }
 
@@ -51,6 +52,9 @@ export function toInstrument(i: BybitInstrument): InstrumentInfo {
     quote: i.quoteCoin,
     contractSize: 1,
     tickSize: num(i.priceFilter?.tickSize) ?? null,
+    qtyStep: num(i.lotSizeFilter?.qtyStep) ?? null,
+    minQty: num(i.lotSizeFilter?.minOrderQty) ?? null,
+    minNotional: num(i.lotSizeFilter?.minNotionalValue) ?? null,
     maxLeverage:
       maxLeverage === undefined
         ? { available: false, reason: 'not_received' }

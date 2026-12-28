@@ -19,6 +19,7 @@ import { RealtimeConnection } from '../realtime';
 import { navigate, routeHash, useRoute } from '../route';
 import { AssetDrawer } from './AssetDrawer';
 import { Badge } from './Badge';
+import { DemoPage } from './DemoPage';
 import { EventsPanel } from './EventsPanel';
 import { ExchangePanel } from './ExchangePanel';
 import { HomePage } from './HomePage';
@@ -138,6 +139,13 @@ function Dashboard({ user, onLoggedOut }: { user: SessionUser; onLoggedOut: () =
             Performance
           </a>
           <a
+            href={routeHash({ page: 'demo' })}
+            className={`tab ${route.page === 'demo' ? 'tab-active' : ''}`}
+            aria-current={route.page === 'demo' ? 'page' : undefined}
+          >
+            Demo
+          </a>
+          <a
             href={routeHash({ page: 'terminal' })}
             className={`tab ${route.page === 'terminal' ? 'tab-active' : ''}`}
             aria-current={route.page === 'terminal' ? 'page' : undefined}
@@ -188,6 +196,8 @@ function Dashboard({ user, onLoggedOut }: { user: SessionUser; onLoggedOut: () =
         <LiquidationsPage route={route} onUnauthorized={onLoggedOut} onAsset={openAsset} />
       ) : route.page === 'performance' ? (
         <PerformancePage route={route} onUnauthorized={onLoggedOut} />
+      ) : route.page === 'demo' ? (
+        <DemoPage route={route} onUnauthorized={onLoggedOut} />
       ) : route.page === 'media' ? (
         <MediaPage onUnauthorized={onLoggedOut} />
       ) : route.page === 'home' ? (

@@ -28,6 +28,7 @@ const STATUS: SystemStatus = {
 };
 
 let app: FastifyInstance;
+let simEnabled: boolean[] = [];
 let health = { db: true, redis: true };
 
 beforeEach(async () => {
@@ -113,6 +114,17 @@ beforeEach(async () => {
     overview,
     liquidations,
     performance: { performance: async (q) => ({ query: q }) as never },
+    sim: {
+      overview: async () => ({ variants: [] }) as never,
+      variant: async (id, delay) => (id === 'B1' ? ({ id, delay } as never) : null),
+      trades: async (q) => ({ query: q }) as never,
+      trade: async (id) => (id === '7' ? ({ id } as never) : null),
+      setEnabled: async (id, enabled) => {
+        if (id !== 'B1') return false;
+        simEnabled.push(enabled);
+        return true;
+      },
+    },
     terminalContext: {
       context: async (req) => (req.symbol === 'UNTRACKED' ? null : ({ request: req } as never)),
     },
@@ -597,5 +609,61 @@ describe('LoginThrottle', () => {
     t.fail('ip', 10);
     expect(t.blocked('ip', 20)).toBe(true);
     expect(t.blocked('ip', 1_011)).toBe(false);
+  });
+});
+
+describe('demo trading routes', () => {
+  const get = async (url: string) => app.inject({ url, cookies: await cookies() });
+  const cookies = async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { username: 'admin', password: 'correct horse' },
+    });
+    const c = res.cookies.find((x) => x.name === SESSION_COOKIE)!;
+    return { [SESSION_COOKIE]: c.value };
+  };
+
+  it('needs a session', async () => {
+    for (const url of ['/api/sim/overview', '/api/sim/variants/B1', '/api/sim/trades', '/api/sim/trades/7'])
+      expect((await app.inject({ url })).statusCode, url).toBe(401);
+    const put = await app.inject({
+      method: 'PUT',
+      url: '/api/sim/variants/B1/enabled',
+      payload: { enabled: false },
+    });
+    expect(put.statusCode).toBe(401);
+  });
+
+  it('serves variants and trades, main delay by default, with validated queries', async () => {
+    expect((await get('/api/sim/variants/B1')).json()).toEqual({ id: 'B1', delay: 30 });
+    expect((await get('/api/sim/variants/B1?delay=300')).json()).toEqual({ id: 'B1', delay: 300 });
+    expect((await get('/api/sim/variants/B1?delay=7')).statusCode).toBe(400);
+    expect((await get('/api/sim/variants/B9')).statusCode).toBe(404);
+    expect((await get('/api/sim/trades?variant=B1&delay=0&status=open&limit=999&before=12')).json()).toEqual({
+      query: { limit: 200, variant: 'B1', delaySec: 0, status: 'open', before: '12' },
+    });
+    expect((await get('/api/sim/trades?status=x')).statusCode).toBe(400);
+    expect((await get('/api/sim/trades?before=1;drop')).statusCode).toBe(400);
+    expect((await get('/api/sim/trades/7')).statusCode).toBe(200);
+    expect((await get('/api/sim/trades/8')).statusCode).toBe(404);
+  });
+
+  it('can start and stop a variant, and change nothing else', async () => {
+    simEnabled = [];
+    const put = async (id: string, payload: object) =>
+      app.inject({
+        method: 'PUT',
+        url: `/api/sim/variants/${id}/enabled`,
+        payload,
+        cookies: await cookies(),
+      });
+    expect((await put('B1', { enabled: false, params: { x: 1 } })).json()).toEqual({
+      id: 'B1',
+      enabled: false,
+    });
+    expect(simEnabled).toEqual([false]);
+    expect((await put('B1', { enabled: 'no' })).statusCode).toBe(400);
+    expect((await put('B9', { enabled: true })).statusCode).toBe(404);
   });
 });

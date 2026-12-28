@@ -32,6 +32,9 @@ export interface OkxInstrument {
   instCategory?: string;
   lever?: string;
   tickSz?: string;
+  /** Order step and minimum, contracts. */
+  lotSz?: string;
+  minSz?: string;
   listTime?: string;
 }
 
@@ -63,6 +66,8 @@ export function toInstrument(i: OkxInstrument): InstrumentInfo | null {
   const base = i.ctValCcy || i.instId.slice(0, -'-USDT-SWAP'.length);
   const { asset, multiplier } = splitBase(base);
   const lev = num(i.lever);
+  const lot = num(i.lotSz);
+  const min = num(i.minSz);
   const listed = num(i.listTime);
   return {
     exchange: 'okx',
@@ -72,6 +77,9 @@ export function toInstrument(i: OkxInstrument): InstrumentInfo | null {
     multiplier,
     quote: 'USDT',
     contractSize: size,
+    qtyStep: lot === undefined ? null : lot * size,
+    minQty: min === undefined ? null : min * size,
+    minNotional: null,
     tickSize: num(i.tickSz) ?? null,
     maxLeverage: lev === undefined ? unavailable('not_received') : available(lev, Date.now()),
     indexKind: 'index',

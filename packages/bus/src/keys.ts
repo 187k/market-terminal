@@ -42,4 +42,8 @@ export const CHANNELS = {
    * (OI backfill); the message is the exchange id. The engine reloads that exchange's history.
    */
   historyBackfilled: `${PREFIX}:events:history`,
+  /** Published by the engine after it stored simulator triggers; the message is the newest id (Stage 8). */
+  simTriggers: `${PREFIX}:events:sim-triggers`,
+  /** Published by the API when the owner starts or stops a strategy variant; the message is its id. */
+  simVariants: `${PREFIX}:events:sim-variants`,
 } as const;

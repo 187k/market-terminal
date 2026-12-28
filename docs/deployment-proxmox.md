@@ -49,7 +49,7 @@ A, B and C use the base `docker-compose.yml`. D uses the production override `do
    | Memory | 4096 MB |
    | Network | Bridge `vmbr0`, model VirtIO |
 
-   Measured use is about 1 GB of RAM and under one core for all containers; the database stays near 1.1 GB with the default 7-day snapshot retention. 2 vCPU / 4 GB / 40 GB leaves room for image builds and backups.
+   Measured use is about 1 GB of RAM and under one core for all containers; that was before candles, trade flow and Stage 8: with the current defaults (35 days of candles, 7 days of snapshots and flow) expect about 19 GB of database (estimate from measured row sizes). 2 vCPU / 4 GB / 40 GB leaves room for image builds and backups.
 3. **Install Debian:** start the VM, open its console, choose the plain installer. At *Software selection* untick the desktop and tick only **SSH server** and **standard system utilities**. Create a normal user (below: `mip`).
 4. **Fixed address:** give the VM a DHCP reservation on your router (simplest), so its IP never changes. Below it is `192.168.1.50`; use yours.
 5. In the VM console, as root:
@@ -80,7 +80,7 @@ A mirror is not a backup. It does not help against deleting data, a bad update, 
 | Live state, bans, sessions | Redis (no persistence anyway) | Nothing to keep |
 | `.env` (Telegram tokens, passwords) | VM disk | Must survive: it is in the VM backup |
 
-The database stays near 1.1 GB with the default 7-day snapshot retention, and it grows with `MARKET_SNAPSHOT_RETENTION_DAYS` and the universe size. Size the disk from what `docker compose exec postgres psql -U mip -c "select pg_size_pretty(pg_database_size('mip'))"` shows on the PC, not from a guess.
+Expect about 19 GB of database with the current defaults (an estimate, see [stage-8-demo-trading.md](stage-8-demo-trading.md) §6), and it grows with `MARKET_SNAPSHOT_RETENTION_DAYS` and the universe size. Size the disk from what `docker compose exec postgres psql -U mip -c "select pg_size_pretty(pg_database_size('mip'))"` shows on the PC, not from a guess.
 
 ### Rules
 

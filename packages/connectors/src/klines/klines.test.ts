@@ -182,3 +182,28 @@ describe('KlineFetcher', () => {
     expect(fetcher.pausedUntil('bingx')).toBeGreaterThan(Date.now());
   });
 });
+
+describe('BingX candle pages', () => {
+  it('asks for one more candle, because BingX rounds the end time up and counts that candle', () => {
+    const before = Date.UTC(2026, 11, 28, 15, 6);
+    const spec = klineRequest('bingx', 'ETH-USDT', '1m', { limit: 5, before }, before);
+    expect(spec.query).toMatchObject({ limit: 6, endTime: before - 1 });
+    // The newest page has no end time and needs none extra.
+    expect(klineRequest('bingx', 'ETH-USDT', '1m', { limit: 5 }, before).query).toMatchObject({ limit: 5 });
+    // What came back live for that request, plus the candle that used to be lost (15:01).
+    const row = (minute: number) => ({
+      time: Date.UTC(2026, 11, 28, 15, minute),
+      open: '1',
+      high: '1',
+      low: '1',
+      close: '1',
+      volume: '1',
+    });
+    const got = parseKlines(
+      'bingx',
+      { data: [6, 5, 4, 3, 2, 1].map(row) },
+      { limit: 5, before, contractSize: 1 },
+    );
+    expect(got.map((c) => new Date(c.openTime).getUTCMinutes())).toEqual([1, 2, 3, 4, 5]);
+  });
+});

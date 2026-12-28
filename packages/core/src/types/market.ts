@@ -116,6 +116,15 @@ export interface InstrumentInfo {
   /** Base units per contract as the exchange counts sizes (1 when sizes are already in base units). */
   contractSize: number;
   tickSize: number | null;
+  /**
+   * Order-size rules in base units, as published in the instrument list (Stage 8: virtual trades are
+   * sized like real ones). Null = the exchange does not publish it there; absent on instrument lists
+   * stored before Stage 8.
+   */
+  qtyStep?: number | null;
+  minQty?: number | null;
+  /** Smallest order value in the quote currency. */
+  minNotional?: number | null;
   maxLeverage: Field<number>;
   /** "index" or, on Hyperliquid, "oracle". */
   indexKind: 'index' | 'oracle';

@@ -8,6 +8,9 @@ export interface BingxContract {
   currency: string;
   status: number;
   pricePrecision?: number;
+  quantityPrecision?: number;
+  tradeMinQuantity?: number;
+  tradeMinUSDT?: number;
   launchTime?: number;
 }
 
@@ -36,6 +39,9 @@ export function toInstrument(c: BingxContract): InstrumentInfo {
     quote: c.currency,
     contractSize: 1,
     tickSize: c.pricePrecision === undefined ? null : 10 ** -c.pricePrecision,
+    qtyStep: c.quantityPrecision === undefined ? null : 10 ** -c.quantityPrecision,
+    minQty: c.tradeMinQuantity ?? null,
+    minNotional: c.tradeMinUSDT ?? null,
     maxLeverage: unavailable('not_provided', 'not in the public contract data'),
     indexKind: 'index',
     launchTime: c.launchTime || null,

@@ -24,6 +24,8 @@ export interface GateContract {
   funding_interval?: number;
   funding_next_apply?: number;
   enable_decimal?: boolean;
+  /** Smallest order, contracts. */
+  order_size_min?: number | string;
 }
 
 /**
@@ -46,6 +48,8 @@ export function toInstrument(c: GateContract): InstrumentInfo {
   const { asset, multiplier } = splitBase(base);
   const lev = num(c.leverage_max);
   const launch = c.launch_time ?? c.create_time;
+  const size = num(c.quanto_multiplier) ?? 1;
+  const min = num(c.order_size_min);
   return {
     exchange: 'gate',
     symbol: c.name,
@@ -53,7 +57,11 @@ export function toInstrument(c: GateContract): InstrumentInfo {
     asset,
     multiplier,
     quote: 'USDT',
-    contractSize: num(c.quanto_multiplier) ?? 1,
+    contractSize: size,
+    // Whole contracts, unless the contract allows decimal sizes (whose step is not published).
+    qtyStep: c.enable_decimal ? null : size,
+    minQty: min === undefined ? null : min * size,
+    minNotional: null,
     tickSize: num(c.order_price_round) ?? null,
     maxLeverage: lev === undefined ? unavailable('not_received') : available(lev, Date.now()),
     indexKind: 'index',

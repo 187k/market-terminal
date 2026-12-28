@@ -45,6 +45,8 @@ export interface LiquidationsDeps {
 /** A cascade seen recently, remembered for its exhaustion. */
 interface CascadeMemory {
   peakPerMinute: number;
+  /** Start of the window in which the cascade first reached its threshold (Stage 8). */
+  startedAt: number;
   lastAt: number;
 }
 
@@ -182,7 +184,11 @@ export function evaluateLiquidations(
       if (st && confirmed && st.strength >= s.resolveRatio) {
         if (st.strength >= 1) {
           const m = memory.get(memKey);
-          memory.set(memKey, { peakPerMinute: Math.max(m?.peakPerMinute ?? 0, ...perMin), lastAt: now });
+          memory.set(memKey, {
+            peakPerMinute: Math.max(m?.peakPerMinute ?? 0, ...perMin),
+            startedAt: m?.startedAt ?? from,
+            lastAt: now,
+          });
         }
         candidates.push({
           key: `cascade:${assetId}:${side}`,
@@ -195,6 +201,7 @@ export function evaluateLiquidations(
           data: {
             ...base0,
             kind: 'cascade',
+            startedAt: memory.get(memKey)?.startedAt ?? from,
             peakPerMinuteUsd: Math.max(0, ...perMin),
             recentPerMinuteUsd: null,
           } satisfies LiquidationsData,
@@ -232,6 +239,7 @@ export function evaluateLiquidations(
         data: {
           ...base0,
           kind: 'exhausting',
+          startedAt: mem.startedAt,
           peakPerMinuteUsd: mem.peakPerMinute,
           recentPerMinuteUsd: recent,
         } satisfies LiquidationsData,
