@@ -8,6 +8,7 @@ import {
   readView,
   startHeartbeat,
   writeRestPause,
+  writeSimLive,
 } from '@mip/bus';
 import { DepthFetcher } from '@mip/connectors';
 import {
@@ -20,6 +21,7 @@ import {
   SIM_MAIN_DELAY_SEC,
   simTakerFee,
   simulatorEnvSchema,
+  type ExchangeId,
   type QuoteRate,
   type StoredFeeTiers,
 } from '@mip/core';
@@ -32,6 +34,7 @@ import { Coverage } from './coverage.js';
 import { DailyReport, telegramSender } from './daily-report.js';
 import { Director, type ActiveVariant } from './director.js';
 import { FundingBooker } from './funding.js';
+import { LiveValues } from './live.js';
 import { quotesOf } from './quotes.js';
 import { VARIANTS } from './registry.js';
 import { PrismaSimStore } from './store.js';
@@ -186,6 +189,7 @@ async function main(): Promise<void> {
   const runDaily = guarded('daily report', async () => daily?.tick(Date.now()));
   void runControls();
   const coverage = new Coverage(store);
+  const live = new LiveValues();
   let busy = false;
   let failing = false;
   const tick = async () => {
@@ -194,8 +198,12 @@ async function main(): Promise<void> {
     try {
       const view = await readView(redis, Date.now());
       const now = Date.now();
-      ctx.setQuotes(quotesOf(view));
+      const quotes = quotesOf(view);
+      ctx.setQuotes(quotes);
       broker.tick(view, now);
+      // For the Live tab only: a failure here must not disturb the trading.
+      const taker = (ex: ExchangeId) => simTakerFee(ex, tiers, env.SIM_TAKER_FEES, now).rate;
+      writeSimLive(redis, live.update(broker.openTrades, quotes, rate, taker, now)).catch(() => undefined);
       await director.onClock(now);
       const fresh = view.unusable
         ? 0

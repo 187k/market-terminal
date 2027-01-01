@@ -22,8 +22,10 @@ import {
   readInstruments,
   readMarketSnapshots,
   readScannerStatus,
+  readSimLive,
   readSignals,
   readUniverse,
+  readView,
   withReaderFreshness,
 } from '@mip/bus';
 import {
@@ -60,7 +62,8 @@ import {
   type WhalesData,
 } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
-import { verifySimulator } from './verify-sim.js';
+import { quotesOf } from '../apps/simulator/src/quotes.js';
+import { verifySimLive, verifySimulator } from './verify-sim.js';
 
 loadDotEnv();
 const logger = createLogger({ service: 'verify', level: 'warn' });
@@ -464,6 +467,17 @@ try {
   for (const l of sim.lines) console.log(l);
   for (const f of sim.failures) fail(f);
   for (const w of sim.warnings) warn(w);
+  // Funding booked between the two reads changes a result once; a real mismatch stays.
+  const liveCheck = async () =>
+    verifySimLive(prisma, () => readSimLive(redis), quotesOf(await readView(redis)));
+  let simLive = await liveCheck();
+  if (simLive.failures.length > 0) {
+    await new Promise((r) => setTimeout(r, 2_000));
+    simLive = await liveCheck();
+  }
+  for (const l of simLive.lines) console.log(l);
+  for (const f of simLive.failures) fail(f);
+  for (const w of simLive.warnings) warn(w);
 
   // ---------------------------------------------------------------- result
   section('Result');

@@ -123,7 +123,7 @@ Packages:
 - Use hand-written parsers on the hot path (thousands of updates/s); zod is for config, settings, request bodies and REST payloads.
 - Logging: pino child loggers with `component` / `exchange` / `scanner`. Log once per outage, not once per retry. **Never log secrets** (the logger redacts known keys; don't defeat it).
 - Comments explain _why_ (exchange quirks, units, decisions). JSDoc on exported types and settings fields; settings JSDoc doubles as documentation.
-- Tests sit next to the code as `*.test.ts` (Vitest). Exchange fixtures are **recorded real payloads, never hand-made**; do not edit them by hand. Tests must not reach real exchanges, except `live.test.ts`, which is opt-in via `npm run test:live`.
+- Tests sit next to the code as `*.test.ts` (Vitest; `tools/` included). Exchange fixtures are **recorded real payloads, never hand-made**; do not edit them by hand. Tests must not reach real exchanges, except `live.test.ts`, which is opt-in via `npm run test:live`.
 - User-visible text (dashboard, Telegram, docs): plain, specific English.
 
 ## Database (PostgreSQL + Prisma 7)
@@ -178,6 +178,8 @@ npm run format               # Prettier (format:check to verify)
 npm run verify               # read-only check of the running system: prices, fields, every signal recomputed
 npm run sim:stage            # Stage 8: list variants; moving one between stages is the owner's decision only
 npm run sim:smoke            # Stage 8: virtual trades at real order books in a throwaway database, ledger recomputed
+npm run sim:backtest -- --data   # Stage 8: what history is stored; without --data it replays B1, B3, B4, B6, C2 (read-only, heavy)
+npm run record:live          # Stage 8: record the Live tab's preview (#/live-preview, development only) from a running stack; read-only
 npm run soak -- --minutes 60 # sample health, resources, Telegram outcomes; summary in soak/
 docker compose --profile app up -d --build   # full stack on http://localhost:8080
 docker compose --profile app up -d --build engine   # rebuild one service after code changes

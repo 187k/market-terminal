@@ -1,6 +1,6 @@
 # Problems and possible solutions
 
-State: 2026-12-28, after Stage 8 phases 1–3. Every problem below was seen in the code, the database or the running system unless it is marked *expected*. Details of the demo trading are in [stage-8-demo-trading.md](stage-8-demo-trading.md).
+State: 2027-01-01, after Stage 8 phase 4. Every problem below was seen in the code, the database or the running system unless it is marked *expected*. Details of the demo trading are in [stage-8-demo-trading.md](stage-8-demo-trading.md).
 
 **Who decides**: *owner* = needs your decision or action; *code* = can be built when you agree; *wait* = solves itself with time.
 
@@ -12,14 +12,13 @@ State: 2026-12-28, after Stage 8 phases 1–3. Every problem below was seen in t
 | 2 | [The PC sleeps](#11-the-pc-is-not-always-on) | Switch sleep off for the test period, or use a server | owner |
 | 3 | [A2 fills its five places in half an hour](#31-a2-fills-its-five-places-within-half-an-hour) | Decide how A2 should choose | owner |
 | 4 | [Backups contain the minute data](#41-backups-contain-the-minute-data) | Exclude the partitions | code |
-| 5 | [Nothing is committed](#51-the-whole-stage-is-uncommitted) | Commit phases 1–3 | owner |
-| 6 | [Open Interest signals come almost only from BingX](#32-open-interest-signals-come-almost-only-from-bingx) | Check BingX open interest | code |
+| 5 | [Open Interest signals come almost only from BingX](#32-open-interest-signals-come-almost-only-from-bingx) | Check BingX open interest | code |
 
 ## 1. Operation
 
 ### 1.1 The PC is not always on
 
-**Seen:** between 12-10 and 12-17 the PC recorded about 14.5 h of live books. The test needs 14 + 28 days in a row.
+**Seen:** the second PC, which runs the stack since 2027-01-01, went to sleep after 45 minutes without use. Sleep on mains power was switched off on 2027-01-01 (`powercfg /change standby-timeout-ac 0`; the old value was 45). Left on by the owner: hibernation after 3 hours without use, and sleep after 10 minutes on battery. Between 12-10 and 12-17 the PC recorded about 14.5 h of live books. The test needs 14 + 28 days in a row.
 
 **Effect:** missed entries, positions replayed from candles, or `failed` trades when candles are missing. More than 5 % failed trades exclude `passed`. Outages longer than 24 h always fail the open positions, because the collector refills at most 24 h of candles.
 
@@ -45,9 +44,32 @@ State: 2026-12-28, after Stage 8 phases 1–3. Every problem below was seen in t
 
 ### 1.4 The disk grows
 
-**Expected:** minute candles are now kept for 35 days, about 0.36 GB a day. With seven days of snapshots and trade flow the database ends near 19 GB (estimated from measured row sizes). The drive has 109 GB free and is 89 % full.
+**Expected:** minute candles are now kept for 35 days, about 0.36 GB a day. Snapshots and trade flow are kept for 21 days since 2027-01-01, about 0.68 GB a day. The database then ends near 28 GB (estimated from measured row sizes). The second PC has 49 GB free and is 90 % full.
 
-**Solutions:** check the size weekly; if space gets short, lower `CANDLE_RETENTION_DAYS` to 14. The weekly controls need at least that much.
+**Solutions:** check the size weekly; if space gets short, lower the 21 days to 14 first (about 5 GB), then `CANDLE_RETENTION_DAYS` to 14. The weekly controls need at least that much.
+
+### 1.5 The test moved to another PC
+
+**Seen:** since 2027-01-01 the stack runs on the second PC with an empty simulator ledger. The accounts that started on 2026-12-28 stayed on the first PC.
+
+**Effect:** the exploration period of 14 days starts again on 2027-01-01, unless the old ledger is brought over. Both cannot be merged: trades overlap in time and the accounts are the same.
+
+**Solutions**
+
+1. Leave it: the first PC had collected at most four days.
+2. Bring the old ledger over with a dump of the `sim_` tables and drop the new one. Worth it only soon, and only if the first PC had really been running.
+
+### 1.6 Heavy work on the PC makes holes in the trade flow
+
+**Seen:** on 2027-01-01 nine minutes without any trade flow in two hours. Most fell on container rebuilds, the others probably on other load. The collector stores a minute only when it made nearly all of its one-second checks.
+
+**Effect:** B1 needs five minutes without a hole and lost three of its first five opportunities to one missing minute. B3 and the volume ratios are affected as well.
+
+**Solutions**
+
+1. Rebuild containers rarely, and only the service that changed.
+2. Run heavy jobs at quiet times. The backtest runs with low priority: during its replays one exchange lost one minute.
+3. Move the stack to the server.
 
 ## 2. Trust in the results
 
@@ -184,11 +206,7 @@ Options 2 and 3 change the rule: new version, new account. **Recommended:** deci
 
 ### 5.1 The whole stage is uncommitted
 
-**Seen:** phases 1–3 exist only in the working folder: 56 changed and 30 new files or folders.
-
-**Effect:** a disk problem loses all of it.
-
-**Solution:** commit and push now, on a branch such as `stage-8/main`.
+**Solved:** phases 1–3 were committed on 2026-12-28 (`41cc31c`).
 
 ### 5.2 Known weaknesses in packages
 

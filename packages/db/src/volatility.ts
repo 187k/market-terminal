@@ -9,8 +9,8 @@ export interface Volatility {
 }
 
 export interface VolatilitySource {
-  /** 1-minute log-return moments (percent) per instrument since `from`, consecutive minutes only. */
-  moments(from: number): Promise<({ exchange: string; symbol: string } & Moments)[]>;
+  /** 1-minute log-return moments (percent) per instrument in [from, to), consecutive minutes only. */
+  moments(from: number, to: number): Promise<({ exchange: string; symbol: string } & Moments)[]>;
 }
 
 /** Below this many returns in the 24 h, σ is not reported (half a day of candles). */
@@ -32,7 +32,7 @@ export class VolatilityBook {
   }
 
   async refresh(now: number): Promise<number> {
-    const rows = await this.source.moments(now - VOL_WINDOW_MS);
+    const rows = await this.source.moments(now - VOL_WINDOW_MS, now);
     const next = new Map<string, Volatility>();
     for (const r of rows) {
       const sigma = stdevFromMoments(r);
@@ -51,7 +51,7 @@ export class VolatilityBook {
 
 export function prismaVolatilitySource(prisma: PrismaClient): VolatilitySource {
   return {
-    async moments(from) {
+    async moments(from, to) {
       const rows = await prisma.$queryRaw<
         { exchange: string; symbol: string; n: number; sum: number; sumSq: number }[]
       >(Prisma.sql`
@@ -59,7 +59,7 @@ export function prismaVolatilitySource(prisma: PrismaClient): VolatilitySource {
         FROM (
           SELECT "exchange", "symbol", ln("close" / lag("close") OVER w) * 100 AS r,
             "openTime" - lag("openTime") OVER w AS gap
-          FROM "candles_1m" WHERE "openTime" >= ${new Date(from)} AND "close" > 0
+          FROM "candles_1m" WHERE "openTime" >= ${new Date(from)} AND "openTime" < ${new Date(to)} AND "close" > 0
           WINDOW w AS (PARTITION BY "exchange", "symbol" ORDER BY "openTime")
         ) x
         WHERE gap = interval '1 minute'

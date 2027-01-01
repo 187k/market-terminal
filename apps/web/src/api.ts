@@ -34,6 +34,7 @@ import type {
   UniverseResponse,
   PerformanceDto,
   PerformanceGroupBy,
+  SimLiveDto,
   SimOverviewDto,
   SimTradeDetailDto,
   SimTradesResponse,
@@ -109,6 +110,8 @@ export const api = {
     return request<LiquidationLevelsResponse>(`/api/liquidations/levels?${params}`);
   },
   scanners: () => request<ScannersResponse>('/api/scanners'),
+  /** Live tab: what is going on right now, for one entry delay. */
+  simLive: (delay: number) => request<SimLiveDto>(`/api/sim/live?delay=${delay}`),
   simOverview: () => request<SimOverviewDto>('/api/sim/overview'),
   simVariant: (id: string, delay: number) =>
     request<SimVariantDetailDto>(`/api/sim/variants/${encodeURIComponent(id)}?delay=${delay}`),
@@ -117,9 +120,9 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ enabled }),
     }),
-  simTrades: (q: { variant: string; delay: number; limit: number }) =>
+  simTrades: (q: { variant?: string; delay: number; limit: number }) =>
     request<SimTradesResponse>(
-      `/api/sim/trades?variant=${encodeURIComponent(q.variant)}&delay=${q.delay}&limit=${q.limit}`,
+      `/api/sim/trades?delay=${q.delay}&limit=${q.limit}${q.variant ? `&variant=${encodeURIComponent(q.variant)}` : ''}`,
     ),
   simTrade: (id: string) => request<SimTradeDetailDto>(`/api/sim/trades/${encodeURIComponent(id)}`),
   liveSignals: () => request<LiveSignalsResponse>('/api/signals/live'),

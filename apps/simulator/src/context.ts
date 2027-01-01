@@ -72,6 +72,60 @@ const BETA_TTL_MS = 6 * 3_600_000;
 /** Same rule as the Spread bot's note: enough moves, mostly later, by a visible margin. */
 const LAG = { moves: 5, behind: 3, share: 0.5, delayMs: 300 };
 
+/** Trade flow of the whole minutes in [from, to), judged by what can be stored at `to`. */
+export function flowBetween(stored: readonly FlowMinute[], from: number, to: number): FlowWindow {
+  const start = Math.floor(from / MINUTE) * MINUTE;
+  const end = Math.floor(to / MINUTE) * MINUTE;
+  const minutes = stored.filter((m) => m.openTime >= start && m.openTime < end);
+  // The newest minute is stored up to a minute after it ends: judge what can be there by now.
+  const newest = minutes.reduce((m, x) => Math.max(m, x.openTime), start);
+  return flowWindow(minutes, start, Math.max(newest + MINUTE, end - 2 * MINUTE));
+}
+
+/** "asset id|exchange" of the exchanges that usually move later than the others. */
+export function laggingVenues(
+  moves: readonly { assetId: string; asset: string; venues: unknown }[],
+): Set<string> {
+  const lagging = new Set<string>();
+  for (const [assetId, s] of leadLagStatsByAsset(
+    moves.map((m) => ({ ...m, venues: (m.venues ?? []) as LeadLagMoveRecord['venues'] })),
+  ))
+    for (const v of s.venues)
+      if (
+        s.moves >= LAG.moves &&
+        v.behind >= LAG.behind &&
+        v.behind / v.moves >= LAG.share &&
+        (v.medianDelayMs ?? 0) >= LAG.delayMs
+      )
+        lagging.add(`${assetId}|${v.exchange}`);
+  return lagging;
+}
+
+/** Slope of a coin's one-minute returns on BTC's over the 7 days before `now`. */
+export async function queryBeta(
+  prisma: PrismaClient,
+  coin: Pick<Quote, 'exchange' | 'symbol'>,
+  btc: Pick<Quote, 'exchange' | 'symbol'>,
+  now: number,
+): Promise<Beta | null> {
+  const since = new Date(now - 7 * DAY);
+  const until = new Date(now);
+  const [r] = await prisma.$queryRaw<{ beta: number | null; n: bigint }[]>`
+    WITH a AS (
+      SELECT "openTime" AS t, ln("close" / lag("close") OVER w) AS r, "openTime" - lag("openTime") OVER w AS gap
+      FROM "candles_1m" WHERE "exchange" = ${coin.exchange} AND "symbol" = ${coin.symbol}
+        AND "openTime" >= ${since} AND "openTime" < ${until} AND "close" > 0 WINDOW w AS (ORDER BY "openTime")
+    ), b AS (
+      SELECT "openTime" AS t, ln("close" / lag("close") OVER w) AS r, "openTime" - lag("openTime") OVER w AS gap
+      FROM "candles_1m" WHERE "exchange" = ${btc.exchange} AND "symbol" = ${btc.symbol}
+        AND "openTime" >= ${since} AND "openTime" < ${until} AND "close" > 0 WINDOW w AS (ORDER BY "openTime")
+    )
+    SELECT regr_slope(a.r, b.r) AS beta, count(*) AS n FROM a JOIN b USING (t)
+    WHERE a.gap = interval '1 minute' AND b.gap = interval '1 minute'`;
+  if (!r || r.beta === null || !Number.isFinite(r.beta)) return null;
+  return { beta: Math.min(3, Math.max(0, r.beta)), minutes: Number(r.n) };
+}
+
 export class LiveContext implements StrategyContext {
   #quotes: Quotes = new Map();
   #byAsset = new Map<string, Quote[]>();
@@ -146,19 +200,7 @@ export class LiveContext implements StrategyContext {
       where: { ts: { gte: new Date(now - DAY) } },
       select: { assetId: true, asset: true, venues: true },
     });
-    const lagging = new Set<string>();
-    for (const [assetId, s] of leadLagStatsByAsset(
-      moves.map((m) => ({ ...m, venues: (m.venues ?? []) as unknown as LeadLagMoveRecord['venues'] })),
-    ))
-      for (const v of s.venues)
-        if (
-          s.moves >= LAG.moves &&
-          v.behind >= LAG.behind &&
-          v.behind / v.moves >= LAG.share &&
-          (v.medianDelayMs ?? 0) >= LAG.delayMs
-        )
-          lagging.add(`${assetId}|${v.exchange}`);
-    this.#lagging = lagging;
+    this.#lagging = laggingVenues(moves);
     this.#btc24h = await this.#btcDay(now);
   }
 
@@ -197,31 +239,13 @@ export class LiveContext implements StrategyContext {
     const now = this.now();
     const hit = this.#beta.get(key);
     if (hit && now - hit.at < BETA_TTL_MS) return hit.value;
-    const value = this.#queryBeta(coin, btc, now).catch((err: Error) => {
+    const value = queryBeta(this.prisma, coin, btc, now).catch((err: Error) => {
       this.#log.warn({ instrument: key, err: err.message }, 'beta not available');
       this.#beta.delete(key);
       return null;
     });
     this.#beta.set(key, { at: now, value });
     return value;
-  }
-
-  async #queryBeta(coin: Quote, btc: Quote, now: number): Promise<Beta | null> {
-    const since = new Date(now - 7 * DAY);
-    const [r] = await this.prisma.$queryRaw<{ beta: number | null; n: bigint }[]>`
-      WITH a AS (
-        SELECT "openTime" AS t, ln("close" / lag("close") OVER w) AS r, "openTime" - lag("openTime") OVER w AS gap
-        FROM "candles_1m" WHERE "exchange" = ${coin.exchange} AND "symbol" = ${coin.symbol}
-          AND "openTime" >= ${since} AND "close" > 0 WINDOW w AS (ORDER BY "openTime")
-      ), b AS (
-        SELECT "openTime" AS t, ln("close" / lag("close") OVER w) AS r, "openTime" - lag("openTime") OVER w AS gap
-        FROM "candles_1m" WHERE "exchange" = ${btc.exchange} AND "symbol" = ${btc.symbol}
-          AND "openTime" >= ${since} AND "close" > 0 WINDOW w AS (ORDER BY "openTime")
-      )
-      SELECT regr_slope(a.r, b.r) AS beta, count(*) AS n FROM a JOIN b USING (t)
-      WHERE a.gap = interval '1 minute' AND b.gap = interval '1 minute'`;
-    if (!r || r.beta === null || !Number.isFinite(r.beta)) return null;
-    return { beta: Math.min(3, Math.max(0, r.beta)), minutes: Number(r.n) };
   }
 
   async past(exchange: string, symbol: string, at: number): Promise<PastPoint | null> {
@@ -241,15 +265,21 @@ export class LiveContext implements StrategyContext {
   }
 
   async flow(exchange: string, symbol: string, from: number, to: number): Promise<FlowWindow> {
-    const start = Math.floor(from / MINUTE) * MINUTE;
-    const end = Math.floor(to / MINUTE) * MINUTE;
     const rows = await this.prisma.tradeFlow1m.findMany({
-      where: { exchange, symbol, openTime: { gte: new Date(start), lt: new Date(end) } },
+      where: {
+        exchange,
+        symbol,
+        openTime: {
+          gte: new Date(Math.floor(from / MINUTE) * MINUTE),
+          lt: new Date(Math.floor(to / MINUTE) * MINUTE),
+        },
+      },
     });
-    const minutes: FlowMinute[] = rows.map((r) => ({ ...r, openTime: r.openTime.getTime() }));
-    // The newest minute is stored up to a minute after it ends: judge what can be there by now.
-    const newest = minutes.reduce((m, x) => Math.max(m, x.openTime), start);
-    return flowWindow(minutes, start, Math.max(newest + MINUTE, end - 2 * MINUTE));
+    return flowBetween(
+      rows.map((r) => ({ ...r, openTime: r.openTime.getTime() })),
+      from,
+      to,
+    );
   }
 
   // --- TWAP orders of open trades -----------------------------------------------------------------

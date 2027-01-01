@@ -12,7 +12,10 @@ import {
   tradeNet,
   type Side,
 } from '@mip/analytics';
+import { SNAPSHOT_MAX_AGE_MS } from '@mip/bus';
+import type { StoredSimLive } from '@mip/core';
 import type { PrismaClient } from '@mip/db';
+import { quoteKey, type Quotes } from '../apps/simulator/src/quotes.js';
 
 interface Report {
   lines: string[];
@@ -112,4 +115,60 @@ export async function verifySimulator(prisma: PrismaClient): Promise<Report> {
     failures,
     warnings,
   };
+}
+
+/** Closing prices a moment apart may differ; more than this is a wrong price, not a moving one. */
+const MAX_PRICE_DRIFT = 0.02;
+
+/**
+ * The open results of the Live tab: recomputed from the stored opening fills, fees and funding with the
+ * closing prices the simulator states, and those prices compared with the market now.
+ */
+export async function verifySimLive(
+  prisma: PrismaClient,
+  read: () => Promise<StoredSimLive | null>,
+  quotes: Quotes,
+): Promise<Report> {
+  const r: Report = { lines: [], failures: [], warnings: [] };
+  const live = await read();
+  if (!live) return { ...r, warnings: ['the simulator has not published live values'] };
+  const age = Date.now() - live.ts;
+  if (age > SNAPSHOT_MAX_AGE_MS)
+    r.warnings.push(`live values of virtual positions are ${Math.round(age / 1000)} s old`);
+  const trades = await prisma.simTrade.findMany({
+    where: { status: 'open' },
+    include: { legs: { orderBy: { legNo: 'asc' }, include: { fills: true } } },
+  });
+  let compared = 0;
+  let old = 0;
+  for (const t of trades) {
+    const name = `virtual position ${t.id} (${t.variantId}, ${t.asset})`;
+    const v = live.values[t.id.toString()];
+    // Opened after the values were written: the next second has it.
+    if (!v && t.openedAt.getTime() > live.ts - SNAPSHOT_MAX_AGE_MS) continue;
+    if (!v?.pnl || live.ts - v.pnl.at > SNAPSHOT_MAX_AGE_MS) {
+      old++;
+      continue;
+    }
+    let gross = 0;
+    let fees = Number(t.feesUsd);
+    t.legs.forEach((l, i) => {
+      const exit = v.exits[i]!;
+      const open = l.fills.find((f) => f.kind === 'open')!;
+      gross += legGrossUsd(l.side as Side, l.qty, open.price, exit.price, exit.fx);
+      fees += fillFeeUsd(l.qty, exit.price, exit.fx, exit.feeRate);
+      const q = quotes.get(quoteKey(l.exchange, l.symbol));
+      const market = q && (l.side === 1 ? q.bid : q.ask);
+      if (market && Math.abs(market / exit.price - 1) > MAX_PRICE_DRIFT)
+        r.warnings.push(`${name}: valued at ${exit.price} on ${l.exchange}, the market is at ${market}`);
+    });
+    const net = gross - fees + Number(t.fundingUsd);
+    compared++;
+    if (Math.abs(net - v.pnl.net) > 1e-6)
+      r.failures.push(`${name}: open result ${v.pnl.net.toFixed(6)}, recomputed ${net.toFixed(6)}`);
+  }
+  r.lines.push(
+    `${compared} open results recomputed, ${r.failures.length} mismatches${old ? `, ${old} without a fresh price` : ''}`,
+  );
+  return r;
 }

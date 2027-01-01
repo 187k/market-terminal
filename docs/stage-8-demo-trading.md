@@ -7,9 +7,9 @@ Specification: [stage-8-prompt.md](stage-8-prompt.md). Open problems and ways ou
 | 0 | Analysis and plan, no code | Done; answers in §9 |
 | 1 | Broker and accounts | Done (§12) |
 | 2 | First wave live: A2, B1, B3, B6, B8, C1, C4 | Running since 2026-12-28 15:50 UTC (§13) |
-| 3 | Statistics, Demo page, daily message | Built on 2026-12-28 (§14), waiting for the owner's confirmation |
-| 3B | Live tab | Not started |
-| 4 | Backtest | Not started |
+| 3 | Statistics, Demo page, daily message | Done (§14) |
+| 3B | Live tab | Done (§15 look, §16 live data) |
+| 4 | Backtest | Built on 2027-01-01 (§17), waiting for the owner's confirmation |
 | 5 | Spot, A1 | Not started |
 | 6 | Second wave | Not started |
 
@@ -394,3 +394,207 @@ One silent message shortly after 00:05 UTC, only with `TELEGRAM_CHAT_ID`, `TELEG
 - **In the browser** at 1440 px and 375 px, with a temporary login: overview, variant, trade, curve, Stop. No console errors, no sideways scrolling.
 - **Controls** once on real candles in a throwaway database.
 - **Not checked**: the first regular run of the controls (Monday 2027-01-04, 02:00 UTC), a message to a real Telegram topic (no token set), the page with hundreds of trades.
+
+## 15. Phase 3B, step 1: the Live tab on recorded data
+
+The prompt (§10) asks for a static screen first. This is that screen; nothing is connected to live data yet, and the production build does not contain it.
+
+### How to see it
+
+`npm run dev:web`, then `http://localhost:5173/#/live-preview`. It needs no login and no running stack. `npm run record:live` replaces the recording from a running stack with a simulator; it only reads.
+
+### What exists
+
+| Part | Where |
+| --- | --- |
+| Data of the tab: `SimLiveDto` with every figure already summed up | `packages/core/src/types/sim.ts` |
+| Page: strip, market, sources, strategies, positions, feed | `apps/web/src/live/LivePage.tsx` |
+| Panels for a strategy, a position and a source | `apps/web/src/live/LivePanel.tsx` |
+| Sphere and lines on a canvas under the HTML cards | `apps/web/src/live/flow.ts` |
+| Level bar, sharing of places among strategies | `apps/web/src/live/levels.ts` |
+| Recording, its tool, the development-only entry | `recorded.json`, `tools/record-live.ts`, `LivePreview.tsx`, `App.tsx` |
+
+Labels and number formats shared with the Demo page moved to `apps/web/src/simLabels.ts`, the page tabs to `PageTabs.tsx`.
+
+### What the drawing means
+
+- **Width of a line**: events of the last hour. **Dot on a line**: one of those events; its place is its time, newest at the right end.
+- **Strands between a source and a strategy**: divided like the decisions of the hour. Bright = entered, amber = waiting, grey = skipped.
+- **Line to a position**: green or red by its result if closed now, grey when a price is old.
+- **Exchange on the orbit**: bright = connected and fresh, dim = part of the data is missing, empty ring = no data.
+- **Level bar**: right is always the profitable side, also for a short. Pairs have no levels and say "leaves by rule".
+- Nothing moves. Pulses for real events come with the live data.
+
+### Definitions
+
+- **Result of an open position** = price result at the bid (long) or ask (short) − entry and exit fees + booked funding. This is what the closed trade would show. `sim_equity.openPnl` leaves the entry fee out, because the balance already contains it.
+- **Costs today** = fees and slippage of every fill since 00:00 UTC, of open trades too.
+- **Figures of a strategy** are sums over its variants. The verdict stays per variant.
+
+### The recording
+
+Made on a second PC that has no simulator history, in a throwaway PostgreSQL and Redis with the collector, the engine (no Telegram) and the simulator running from source. The trades are real virtual trades at real order books. The accounts of the running test were not touched. It ran for 66 minutes: 22 trades, 5 of them closed; `npm run verify` recomputed 184 postings and 33 balances without a mismatch. The throwaway stack is gone; only the recording is left.
+
+### Checked
+
+- **Tests**: level bar for both sides, a price beyond the stop, missing prices; sharing of places; number and colours of strands.
+- **In the browser** at 1920 × 1080, 1440 × 900 and 390 × 844: no sideways scrolling, no errors from the page.
+- **Load**, with a temporary multiplied copy of the recording: 14 strategies and 100 positions fit at 1440 × 900 (the rest is counted in "+N more"); one drawing of the busiest case takes about 5 ms of script time.
+- **Build**: no file of the preview and nothing of the recording in `dist`.
+
+The steps left open here (live data, pulses, search, chart, failure screens) are described in §16. The preview stays for work on the look; `npm run record:live` now records the server's own answer.
+
+## 16. Phase 3B, step 2: live data
+
+### How it flows
+
+```
+simulator ── every second: value of each open position ──▶ Redis mip:sim:live ─┐
+PostgreSQL ledger ── read again only when it changed ──────────────────────────┴▶ api ── /ws sim:<delay> ──▶ #/live
+```
+
+| Part | Where |
+| --- | --- |
+| Value of an open position, expensive funding | `apps/simulator/src/live.ts`, called by `main.ts` after each tick |
+| Redis value | `mip:sim:live` (`packages/bus/src/sim-live.ts`) |
+| Joining both, pure and tested | `assembleSimLive` in `apps/api/src/sim-live.ts` |
+| Route and topic, same answer | `GET /api/sim/live?delay=0\|30\|300`, topic `sim:<delay>` |
+| Page on live data, failure screens | `apps/web/src/live/LiveTab.tsx`, `old.ts` |
+| Pulses | `apps/web/src/live/pulses.ts` |
+| Chart of a position | `apps/web/src/live/PositionChart.tsx` |
+| Search | `apps/web/src/live/LiveSearch.tsx`, `search.ts` |
+| Check of the open results | `verifySimLive` in `tools/verify-sim.ts`, section 6 of `npm run verify` |
+
+### Rules
+
+- **The simulator values positions itself**, with the prices, fee rates and USDC rate it trades with. The API adds nothing, and the browser computes no result.
+- **Old values**: a position without fresh prices keeps its last value with its own time. After 5 s it is grey, shows its age and is left out of every sum. No value at all is "no price", not zero.
+- **The ledger** is asked once a second whether anything changed (newest ids, open and waiting counts). Only then, or after 10 s, it is read again. Entries and exits therefore appear within one or two seconds.
+- **The curve of a card** uses every third stored 5-minute point of 24 h; none is invented. One missing account value leaves a gap.
+- **Pulses** run only for events that are new since the last answer and at most 15 s old: signal to source, decision to strategy, entry on to its position, exit back from it. Nothing is replayed after a reconnect, a switch of the delay or a hidden tab. Without events no frame is drawn. `prefers-reduced-motion` switches them off.
+- **Chart**: candles of the exchange per coin, with signal, entry, stop and target. A pair shows both prices and the gap. The chart uses the terminal's candle source, so it asks the exchange only while the panel is open.
+- **Search** (`Ctrl/⌘+K`) is plain text over strategies, sources, open positions and the latest 200 trades. A finished trade opens on the Demo page.
+
+### When something is missing
+
+| Situation | What the page says |
+| --- | --- |
+| No connection | Alert with the age of the figures; simulator "unknown", exchanges "no data", positions grey |
+| Simulator stopped | Alert with the time it was last seen; positions keep their last value with its age |
+| Collector stopped | Alert; exchanges go dark, positions cannot be valued |
+| Simulator never ran | Own screen |
+| No open position | Said in the positions column |
+
+### Checked
+
+- **Tests**: value of a long, a short and a USDC leg; missing prices; sums without old values; today and 24 hours across midnight; events and their limits; routes; new events, pulses, search, gap, candle length, the page without a connection.
+- **Live, on the main stack**: open positions, panel with the chart of a pair and of a single trade with its stop, search, a stopped simulator, a broken connection.
+- **`npm run verify`**: ledger and open results recomputed without a mismatch.
+- **Speed**: the server answers in about 8 ms (17 KB) once its first read is done; 40 pulses at once run at 143 frames a second on this PC.
+- **Memory**: no growth. An hour on live data: 39 MB at the start, 32 MB at the end, peaks up to 66 MB; most of that hour the window was narrow, so the page showed the list, not the scene. The scene itself: 9.5 minutes with 1,840 extra pulses, between 25 and 44 MB.
+- **Phone** (390 × 844) on live data: positions, level bars, panel with the chart; no sideways scrolling.
+- **An hour of the stack**: no error and no HTTP 429 in any process, on average 60 of 60 checks a minute.
+
+### Limits
+
+- Frames per second and memory were measured on this PC only, and an hour of the scene itself was not.
+- A line with more than 24 dots shows them small and without a halo; with many signals single dots can no longer be told apart.
+- Events appear with the next read, not in the same millisecond.
+- Hyperliquid prices in the chart are in USDC; the small difference to USDT is part of the gap shown there, but not of the result, which is converted.
+
+## 17. Phase 4: backtest
+
+`npm run sim:backtest` replays the stored history. `-- --data` prints only the data table, `-- --only B6,C2` limits the strategies, `-- --trades` lists every trade, `-- --from … --to …` limits the time. The database refuses every write of its connection.
+
+### What is stored (2027-01-01, 16:25 UTC)
+
+The December data had already been deleted from the live database by its retention. It was read from the dump made before the start, restored into a throwaway database.
+
+| Data | Days with data | Together |
+| --- | --- | --- |
+| 1-minute candles | 12-09, 12-10, 12-15, 12-16, 12-31, 01-01 | 3.3 days |
+| Complete snapshots (price, best bid and ask, open interest, funding) | 12-10, 12-16, 01-01 | **7.9 hours** |
+| Trade flow | 12-10, 12-16, 01-01 | about 6 hours |
+| Liquidation feed | 11-22, 12-10, 12-16, 01-01 | about 11 hours |
+| Open interest every 5 min, three exchanges | 12-04 to 12-15, 12-26 to 12-31 | 18 days |
+| Funding settlements | 11-10 to 01-01 | 53 days |
+
+Only the complete snapshots can be replayed. What that means:
+
+| Strategy | Needs | Possible today |
+| --- | --- | --- |
+| B1 | Liquidations, 5 minutes of flow without a hole, 4 h of candles afterwards | Signals are judged, no entry so far |
+| B3 | z-scores on the signalling exchange: 72 h of history | No |
+| B4 | 4 h of candles after each signal | No: every stretch is shorter than 4 h |
+| B6 | Funding 60 min before the settlement, 2 h of candles | Yes, 4 settlement times |
+| C2 | Best bid and ask every minute | Partly: most gaps live shorter than a minute |
+| Hedged versions | 3 days of candles | No |
+
+B6 is **not** computed from the 53 days of settlements: the rate that was settled is not the rate that was visible an hour earlier. Using it would be a look into the future.
+
+### How it works
+
+- **Same code.** The engine's scanners and its trigger recorder, the simulator's `Director` and strategies run unchanged over a market view built from each stored minute. `tools/backtest/` only supplies the past: sources that answer up to the replayed moment.
+- **Decision** 30 s after the minute its data belongs to. By then that minute is stored: the code writes trade flow about 10 s after the minute and the engine reads it within 15 s. (The specification says "about a minute".)
+- **Trades** are computed with `controlTrade`, the function of the controls: entry at the open of the next minute, a stop at the worst price of its minute.
+- **Costs with a margin**: default fees, and for each fill half the stored spread plus 0.11 %. Of the first 69 real virtual fills 90 % cost no more than that; their median was 0.02 %.
+- **Accounts**: five trades, one per coin, delays 30 s and 5 min. "No delay" cannot be told from 30 s on minute data.
+- **No result** when the candles end before the planned exit, even if a stop was hit earlier. Otherwise only the early losers would be counted.
+- **Random entries** of the same week, where enough candles exist.
+- It never changes a parameter and never says `passed`.
+
+B4 (eight variants) and C2 were written for this, with tests. They are marked as wave 2 and are **not** in the registry, so they do not trade.
+
+### Does the replay tell the truth?
+
+Compared with what the live engine and simulator did in the same minutes (2027-01-01, 13:59 to 16:25):
+
+| | Live | Replay | Live ones found again |
+| --- | ---: | ---: | ---: |
+| Liquidations | 9 | 9 | 7 |
+| Open Interest | 382 | 363 | 296 |
+| Fair Price | 102 | 80 | 30 |
+
+B6 at 15:00 UTC chose the same five coins and sides as the real accounts. Sum of the five trades: −$34 live and −$50 in the replay with 30 s, −$14 and −$19 with 5 min. The replay is the more pessimistic one, as intended.
+
+### Result
+
+**No strategy can be judged, neither rejected nor confirmed.** Per $1,000 trade after all costs, 30 s delay:
+
+| | Trades | Independent groups | Mean | Remark |
+| --- | ---: | ---: | ---: | --- |
+| B6 before the settlement | 13 | 2 | −$8.76 | 4 settlement times |
+| B6 after the settlement | 6 | 2 | −$10.16 | 8 more without candles to the end |
+| C2 | 80 | 6 | −$0.98 | December −$2.92 (62 trades), 2027-01-01 +$5.70 (18 trades) |
+| B1 | 0 | — | — | 17 opportunities, all declined by its rules |
+| B3 | 0 | — | — | 124 signals, no z-score for all but one |
+| B4, all four cells | 0 | — | — | 64 entries, none with 4 h of candles |
+| Hedged versions | 0 | — | — | No beta yet |
+
+Two things to watch, not to act on:
+
+- **C2 depends on speed.** With a delay of 5 minutes almost every signal is over before the entry, and most trades end two or three minutes after it with about the costs as the loss. The gaps seem to be smaller than the costs, but minute data is too coarse to say so.
+- C2's two days contradict each other. That is what six groups look like.
+
+### Found on the way
+
+- **The first version of the replay found no liquidation and no fair-price signal.** Coins were not connected across exchanges, because the stored universe holds only the ranking. The comparison with the live engine showed it. The replay now stops with an error in that case.
+- **Trade flow has holes when this PC is busy** ([Problem-Solution.md](Problem-Solution.md), 1.6). Three of the first five B1 opportunities were lost to one missing minute.
+
+### Limits
+
+- One minute is the finest step: shorter gaps are missed, and "held for 5 seconds" cannot be checked.
+- Scanner settings and the list of contracts are those of today; their history is not stored.
+- Hyperliquid is used as information but never entered: no past USDC rate is stored.
+- Speed: one replayed hour took 1 to 4 minutes, with 1,350 contracts. More once 72 h of quotes exist, because C2's baselines are then computed. It runs with low priority.
+
+### Keeping minute data longer: 21 days since 2027-01-01
+
+The owner chose 21 days on 2027-01-01 (`MARKET_SNAPSHOT_RETENTION_DAYS` and `TRADE_FLOW_RETENTION_DAYS` in `.env`; the default stays 7). Three days go into the warm-up of the z-scores. Sizes measured on 2027-01-01 with 1,367 contracts: snapshots 0.38 GB a day, flow 0.30 GB. The drive has 49 GB free.
+
+| Retention of snapshots and flow | Extra disk | Usable days |
+| --- | ---: | ---: |
+| 7 days (default) | — | 4 |
+| 14 days | about 5 GB | 11 |
+| **21 days (in use)** | about 10 GB | 18 |
+| 35 days, like candles | about 19 GB | 32 |

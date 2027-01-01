@@ -12,36 +12,18 @@ import {
   type SimTradesResponse,
   type SimVariantDetailDto,
   type SimVariantDto,
-  type SimVerdict,
 } from '@mip/core/types';
 import { api, ApiError } from '../api';
 import { formatDuration, formatPrice, formatSignedPct, formatWhen } from '../format';
 import { usePolling } from '../hooks';
 import { navigate, routeHash, type Route } from '../route';
 import { exName, type Column } from '../signalView';
-import { Badge, type Tone } from './Badge';
+import { dash, delayName, EXITS, FLAGS, signed, tone, usd, VERDICT } from '../simLabels';
+import { Badge } from './Badge';
 import { Drawer } from './Drawer';
 import { EquityCurve } from './EquityCurve';
 import { SortableTable } from './SortableTable';
 
-const dash = '—';
-const usd = (v: number | null, digits = 2) =>
-  v === null
-    ? dash
-    : `${v < 0 ? '−' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
-const signed = (v: number | null) => (v === null ? dash : `${v > 0 ? '+' : ''}${usd(v)}`);
-const tone = (v: number | null) => (v === null || v === 0 ? '' : v > 0 ? 'pos' : 'neg');
-const delayName = (s: number) => (s === 0 ? 'no delay' : s < 60 ? `${s} s` : `${s / 60} min`);
-
-const VERDICT: Record<SimVerdict, { label: string; tone: Tone; title: string }> = {
-  insufficient_data: {
-    label: 'advantage not proven · too little data',
-    tone: 'muted',
-    title: 'Not enough finished trades, or a comparison is still missing',
-  },
-  failed: { label: 'advantage not proven · failed', tone: 'neg', title: 'A condition of the test is broken' },
-  passed: { label: 'passed', tone: 'pos', title: 'Every condition is met in the confirmation stage' },
-};
 const CHECKS: Record<SimCheckId, string> = {
   stage: 'In the confirmation stage (set by the owner)',
   sample: 'At least 50 final trades in 20 independent clusters',
@@ -53,23 +35,6 @@ const CHECKS: Record<SimCheckId, string> = {
   drawdown: 'Drawdown at most 10 % of the account',
   failed: 'At most 5 % of the trades without a result',
   fees: 'Real fees, no assumed ones',
-};
-const EXITS: Record<string, string> = {
-  stop: 'stop',
-  target: 'target',
-  time: 'time limit',
-  liquidation: 'liquidation',
-  strategy: 'strategy rule',
-};
-const FLAGS: Record<string, string> = {
-  feesAssumed: 'fees assumed',
-  top_of_book: 'filled at the best level, no book',
-  gap: 'not watched for a while, replayed from candles',
-  fxAssumed: 'old USDC rate',
-  markAssumed: 'liquidation judged on last prices',
-  fundingMissing: 'a funding settlement is unknown',
-  lotUnknown: 'order step not published',
-  late_exit: 'exit delayed, no book at first',
 };
 const CONTROL_KINDS: Record<string, string> = {
   replay: 'This trade on candles',

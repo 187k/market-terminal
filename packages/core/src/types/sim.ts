@@ -1,4 +1,5 @@
 import type { ExchangeId } from './exchanges.js';
+import type { ScannerId } from './scanners.js';
 
 /**
  * Stage 8: demo trading of strategies on virtual accounts. Everything here describes simulated
@@ -296,4 +297,156 @@ export interface SimTradesResponse {
   trades: SimTradeDto[];
   /** Pass as `before` for the next page; null at the end. */
   next: string | null;
+}
+
+// --- Live tab (phase 3B) --------------------------------------------------------------------------
+
+/** Where a strategy's opportunities come from: a scanner, or the funding schedule (B6). */
+export type SimLiveSourceId = ScannerId | 'funding-time';
+
+export interface SimLiveExchange {
+  exchange: ExchangeId;
+  /** `ok` = connected and fresh; `degraded` = part of the data is missing or old; `down` = no data. */
+  state: 'ok' | 'degraded' | 'down';
+  detail: string | null;
+  /** Instruments with fresh prices, of those followed. */
+  fresh: number;
+  tracked: number;
+  lastUpdateAt: number | null;
+}
+
+export interface SimLiveSource {
+  id: SimLiveSourceId;
+  name: string;
+  /** Signals active now; for the schedule: coins whose funding is expensive enough. Null = unknown. */
+  active: number | null;
+  /** Times of the signals of the last hour (Unix ms), oldest first. */
+  events: number[];
+  /** Only for the schedule: the next settlement of a coin with expensive funding. */
+  nextSettlementAt: number | null;
+}
+
+export type SimLiveOutcome = 'entered' | 'waiting' | 'skipped';
+
+export interface SimLiveVariant {
+  id: string;
+  name: string;
+  hedged: boolean;
+  enabled: boolean;
+  verdict: SimVerdict;
+  trades: number;
+  clusters: number;
+  failed: number;
+  open: number;
+  /** Closed results, USD: since 00:00 UTC, and since the stage began. */
+  netToday: number;
+  net: number;
+}
+
+/** A strategy with all its variants; the figures are sums over their virtual accounts. */
+export interface SimLiveStrategy {
+  /** "B1"; its variants are "B1", "B1-H". */
+  id: string;
+  name: string;
+  source: SimLiveSourceId;
+  variants: SimLiveVariant[];
+  open: number;
+  /** Result if its open positions were closed now; only those with fresh prices. Null = none. */
+  openNet: number | null;
+  openStale: number;
+  trades: number;
+  failed: number;
+  netToday: number;
+  net: number;
+  /** Opportunities of the last hour and what became of them, oldest first. */
+  decisions: { at: number; outcome: SimLiveOutcome }[];
+  /** Account value against the start, open positions included; null = a price was missing. */
+  curve: { at: number; value: number | null }[];
+}
+
+export interface SimLivePosition {
+  id: string;
+  variantId: string;
+  strategyId: string;
+  asset: string;
+  legs: {
+    exchange: ExchangeId;
+    symbol: string;
+    asset: string;
+    side: SimSide;
+    /** Asset units per contract base unit: exchange candles are divided by it. */
+    multiplier: number;
+  }[];
+  /** When the strategy decided; the entry follows after the delay. */
+  decidedAt: number;
+  openedAt: number;
+  expiresAt: number | null;
+  reason: string;
+  /** Prices of the first leg, per asset unit. */
+  entry: number;
+  stop: number | null;
+  target: number | null;
+  price: { last: number; bid: number; ask: number; at: number } | null;
+  /**
+   * Result if the position were closed now, at the price it can be closed at: both fees and the funding
+   * booked so far included. `at` is the time of the prices; null = never had fresh prices.
+   */
+  pnl: { net: number; gross: number; fees: number; funding: number; at: number } | null;
+  /** The prices behind `pnl` are older than they may be: show its age, not a live figure. */
+  stale: boolean;
+  flags: string[];
+}
+
+export interface SimLiveEvent {
+  id: string;
+  at: number;
+  kind: 'signal' | 'entry' | 'skip' | 'exit' | 'failed';
+  /** Null for a signal: it belongs to a source, not to a strategy. */
+  variantId: string | null;
+  source: SimLiveSourceId | null;
+  asset: string;
+  text: string;
+  net: number | null;
+}
+
+/** Everything the Live tab shows for one entry delay. The browser computes no result itself. */
+export interface SimLiveDto {
+  ts: number;
+  delaySec: SimDelaySec;
+  /** `running` is null when it is not known (the page lost its connection). */
+  simulator: { running: boolean | null; lastSeenAt: number | null };
+  /** Sums over independent virtual accounts, not a portfolio. USD. */
+  totals: {
+    open: number;
+    /** Of the positions with fresh prices; `openStale` counts the others. */
+    openNet: number | null;
+    openStale: number;
+    closedToday: number;
+    netToday: number;
+    trades24h: number;
+    /** Fees and slippage paid since 00:00 UTC. */
+    costsToday: number;
+  };
+  exchanges: SimLiveExchange[];
+  sources: SimLiveSource[];
+  strategies: SimLiveStrategy[];
+  positions: SimLivePosition[];
+  /** Newest first. */
+  events: SimLiveEvent[];
+}
+
+/** What the simulator says about one open position once a second (Redis). Per asset unit, USD. */
+export interface SimLiveValue {
+  price: SimLivePosition['price'];
+  pnl: SimLivePosition['pnl'];
+  /** Closing price, USDT rate and fee rate of every leg behind `pnl`, so that it can be recomputed. */
+  exits: { price: number; fx: number; feeRate: number }[];
+}
+
+export interface StoredSimLive {
+  ts: number;
+  /** By trade id. A position whose prices are missing keeps its last value with its old time. */
+  values: Record<string, SimLiveValue>;
+  /** Coins whose funding is expensive enough for the schedule strategy (B6); null = no market data. */
+  expensive: { coins: number; nextSettlementAt: number | null } | null;
 }

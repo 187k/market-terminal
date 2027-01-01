@@ -21,6 +21,7 @@ import {
  *   #/liquidations                              liquidations overview (reported by exchanges)
  *   #/liquidations/<heatmap|map>/<asset>/<range>  estimated heatmap / level map
  *   #/performance/<scanner>                     signal outcomes per scanner
+ *   #/live                                      what the demo strategies are doing right now
  *   #/demo/<variant>/<trade id>                 demo trading: variants, one variant, one trade
  *   #/media                                     Telegram channels (crypto and news)
  */
@@ -28,6 +29,7 @@ export type Route =
   | { page: 'home' }
   | { page: 'dashboard' }
   | { page: 'media' }
+  | { page: 'live' }
   | { page: 'demo'; variant?: string; trade?: string }
   | { page: 'performance'; scanner?: ScannerId }
   | {
@@ -47,6 +49,7 @@ export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   if (parts[0] === 'dashboard') return { page: 'dashboard' };
   if (parts[0] === 'media') return { page: 'media' };
+  if (parts[0] === 'live') return { page: 'live' };
   if (parts[0] === 'demo') {
     const [, variant, trade] = parts;
     if (!variant || !/^[A-Z0-9-]{1,20}$/.test(variant)) return { page: 'demo' };
@@ -86,6 +89,7 @@ export function routeHash(route: Route): string {
   if (route.page === 'home') return '#/';
   if (route.page === 'dashboard') return '#/dashboard';
   if (route.page === 'media') return '#/media';
+  if (route.page === 'live') return '#/live';
   if (route.page === 'demo')
     return `#/${['demo', route.variant, route.variant ? route.trade : undefined].filter((p) => p !== undefined).join('/')}`;
   if (route.page === 'performance')

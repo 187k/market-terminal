@@ -15,8 +15,9 @@ import { api } from '../api';
 import { NO_FILTERS, type WindowFilters } from '../filters';
 import { formatAge, formatClock } from '../format';
 import { RealtimeContext, useConnectionState, useNow, usePersistentState, useTopic } from '../hooks';
+import { LiveTab } from '../live/LiveTab';
 import { RealtimeConnection } from '../realtime';
-import { navigate, routeHash, useRoute } from '../route';
+import { navigate, useRoute } from '../route';
 import { AssetDrawer } from './AssetDrawer';
 import { Badge } from './Badge';
 import { DemoPage } from './DemoPage';
@@ -26,6 +27,7 @@ import { HomePage } from './HomePage';
 import { LiquidationsPage } from './LiquidationsPage';
 import { MediaPage } from './MediaPage';
 import { NotificationCenter } from './NotificationCenter';
+import { PageTabs } from './PageTabs';
 import { PerformancePage } from './PerformancePage';
 import { MarketPanel } from './MarketPanel';
 import { ScannerDrawer, type ScannerTab } from './ScannerDrawer';
@@ -109,57 +111,7 @@ function Dashboard({ user, onLoggedOut }: { user: SessionUser; onLoggedOut: () =
           </span>
           Market Intelligence
         </div>
-        <nav className="tabs page-tabs" aria-label="Page">
-          <a
-            href={routeHash({ page: 'home' })}
-            className={`tab ${route.page === 'home' ? 'tab-active' : ''}`}
-            aria-current={route.page === 'home' ? 'page' : undefined}
-          >
-            Home
-          </a>
-          <a
-            href={routeHash({ page: 'dashboard' })}
-            className={`tab ${route.page === 'dashboard' ? 'tab-active' : ''}`}
-            aria-current={route.page === 'dashboard' ? 'page' : undefined}
-          >
-            Dashboard
-          </a>
-          <a
-            href={routeHash({ page: 'liquidations', tab: 'overview' })}
-            className={`tab ${route.page === 'liquidations' ? 'tab-active' : ''}`}
-            aria-current={route.page === 'liquidations' ? 'page' : undefined}
-          >
-            Liquidations
-          </a>
-          <a
-            href={routeHash({ page: 'performance' })}
-            className={`tab ${route.page === 'performance' ? 'tab-active' : ''}`}
-            aria-current={route.page === 'performance' ? 'page' : undefined}
-          >
-            Performance
-          </a>
-          <a
-            href={routeHash({ page: 'demo' })}
-            className={`tab ${route.page === 'demo' ? 'tab-active' : ''}`}
-            aria-current={route.page === 'demo' ? 'page' : undefined}
-          >
-            Demo
-          </a>
-          <a
-            href={routeHash({ page: 'terminal' })}
-            className={`tab ${route.page === 'terminal' ? 'tab-active' : ''}`}
-            aria-current={route.page === 'terminal' ? 'page' : undefined}
-          >
-            Terminal
-          </a>
-          <a
-            href={routeHash({ page: 'media' })}
-            className={`tab ${route.page === 'media' ? 'tab-active' : ''}`}
-            aria-current={route.page === 'media' ? 'page' : undefined}
-          >
-            Media
-          </a>
-        </nav>
+        <PageTabs page={route.page} />
         <div className="procs" aria-label="Process status">
           {processes.map((p) => (
             <Badge
@@ -196,6 +148,8 @@ function Dashboard({ user, onLoggedOut }: { user: SessionUser; onLoggedOut: () =
         <LiquidationsPage route={route} onUnauthorized={onLoggedOut} onAsset={openAsset} />
       ) : route.page === 'performance' ? (
         <PerformancePage route={route} onUnauthorized={onLoggedOut} />
+      ) : route.page === 'live' ? (
+        <LiveTab onUnauthorized={onLoggedOut} />
       ) : route.page === 'demo' ? (
         <DemoPage route={route} onUnauthorized={onLoggedOut} />
       ) : route.page === 'media' ? (

@@ -31,6 +31,8 @@ export const KEYS = {
   tradeFilter: `${PREFIX}:trades:filter`,
   /** Fast moves of the last minute and who moved first (collector → engine; Stage 7, 4.4). */
   leadLagMoves: `${PREFIX}:leadlag:moves`,
+  /** Value of every open virtual position, once a second (simulator → api; Stage 8, Live tab). */
+  simLive: `${PREFIX}:sim:live`,
 } as const;
 
 export const CHANNELS = {

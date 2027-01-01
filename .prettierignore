@@ -8,3 +8,5 @@ docs
 prompt.md
 # recorded exchange payloads: kept exactly as tools/record.mjs wrote them
 **/fixtures/**
+# recorded by npm run record:live
+apps/web/src/live/recorded.json

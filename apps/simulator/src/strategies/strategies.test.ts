@@ -20,7 +20,9 @@ import type { Trigger } from '../trigger-feed.js';
 import { A2 } from './carry.js';
 import { B1, B1H } from './cascade.js';
 import { B6A, B6B, B6BH, SettlementScan } from './funding-time.js';
+import { C2, localGapPct } from './local-skew.js';
 import { B3 } from './new-positions.js';
+import { B4 } from './oi-matrix.js';
 import { B8 } from './twap.js';
 
 const V: Venue[] = [
@@ -591,5 +593,107 @@ describe('Director', () => {
     });
     await broken.director.onTriggers([carry()]);
     expect(broken.submitted).toHaveLength(0);
+  });
+});
+
+describe('B4 (second wave, backtest only)', () => {
+  const oi = (direction: 'OI_UP' | 'OI_DOWN', priceChangePct: number | null, p: Partial<Trigger> = {}) =>
+    trigger(
+      'open-interest',
+      `bybit:ETHUSDT:${direction}:5m`,
+      {
+        exchange: 'bybit',
+        symbol: 'ETHUSDT',
+        windows: { '5m': { available: true, changePct: 5, priceChangePct } },
+      } as unknown as OpenInterestData,
+      { direction, strength: 2, ...p },
+    );
+  const answers = async (t: Trigger) => {
+    const { ctx } = fake();
+    const out: Record<string, number> = {};
+    for (const v of B4.filter((x) => !x.hedged && x.wants!(t))) {
+      const d = await v.onTrigger!(t, ctx);
+      if (d && 'plan' in d) out[v.id] = d.plan.legs[0]!.side;
+    }
+    return out;
+  };
+
+  it('has eight variants, none of them in the registry', () => {
+    expect(B4).toHaveLength(8);
+    expect(VARIANTS.some((v) => v.id.startsWith('B4') || v.id === 'C2')).toBe(false);
+  });
+
+  it('takes exactly one cell per signal, with its side', async () => {
+    expect(await answers(oi('OI_UP', 1))).toEqual({ 'B4-UU': 1 });
+    expect(await answers(oi('OI_UP', -1))).toEqual({ 'B4-UD': -1 });
+    expect(await answers(oi('OI_DOWN', 1))).toEqual({ 'B4-DU': -1 });
+    expect(await answers(oi('OI_DOWN', -1))).toEqual({ 'B4-DD': 1 });
+  });
+
+  it('declines without a price change and for a change of unknown age', async () => {
+    expect(await answers(oi('OI_UP', null))).toEqual({});
+    expect(await answers(oi('OI_UP', 1, { ageKnown: false }))).toEqual({});
+  });
+
+  it('uses 1.5σ over 4 hours and holds 4 hours', async () => {
+    const { ctx } = fake();
+    const p = planOf(await B4[0]!.onTrigger!(oi('OI_UP', 1), ctx));
+    expect(p.holdMs).toBe(4 * HOUR);
+    expect(p.stop?.kind === 'pct' && p.stop.pct).toBeCloseTo(1.5 * 0.1 * Math.sqrt(240), 9);
+  });
+});
+
+describe('C2 (second wave, backtest only)', () => {
+  const venues = (own: number): Venue[] => [
+    { exchange: 'bybit', symbol: 'ETHUSDT', asset: 'ETH', price: own },
+    { exchange: 'okx', symbol: 'ETH-USDT-SWAP', asset: 'ETH', price: 100 },
+    { exchange: 'gate', symbol: 'ETH_USDT', asset: 'ETH', price: 100 },
+    { exchange: 'mexc', symbol: 'ETH_USDT', asset: 'ETH', price: 100 },
+  ];
+  const signal = (direction: 'LONG' | 'SHORT', basis = 'consensus') =>
+    trigger('fair-price', `bybit:ETHUSDT:${direction}`, {
+      exchange: 'bybit',
+      symbol: 'ETHUSDT',
+      direction,
+      basis,
+    });
+
+  it('wants only signals based on the consensus', () => {
+    expect(['consensus', 'both', 'mark'].map((b) => C2.wants!(signal('LONG', b)))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it('trades on the same exchange towards the consensus', async () => {
+    const low = planOf(await C2.onTrigger!(signal('LONG'), fake({ venues: venues(99) }).ctx));
+    expect(low.legs).toMatchObject([{ exchange: 'bybit', side: 1 }]);
+    expect(low.state!.gapPct).toBeCloseTo(1, 6);
+    const high = planOf(await C2.onTrigger!(signal('SHORT'), fake({ venues: venues(101) }).ctx));
+    expect(high.legs).toMatchObject([{ exchange: 'bybit', side: -1 }]);
+    expect(high.holdMs).toBe(HOUR);
+  });
+
+  it('declines once the gap has closed or without a consensus', async () => {
+    expect(await C2.onTrigger!(signal('LONG'), fake({ venues: venues(100) }).ctx)).toHaveProperty('declined');
+    expect(await C2.onTrigger!(signal('LONG'), fake({ venues: venues(99).slice(0, 2) }).ctx)).toHaveProperty(
+      'declined',
+    );
+  });
+
+  it('leaves when a fifth of the gap is left', () => {
+    const t = {
+      legs: [{ exchange: 'bybit', symbol: 'ETHUSDT', side: 1 }],
+      state: { gapPct: 1, minVenues: 3 },
+    } as unknown as Trade;
+    const at = (own: number) => {
+      const { ctx } = fake({ venues: venues(own) });
+      return C2.exitRule!(t, ctx.quotes(), T0, ctx);
+    };
+    expect(at(99.5)).toBeNull();
+    expect(at(99.85)).not.toBeNull();
+    expect(at(100.5)).not.toBeNull();
+    expect(localGapPct(fake({ venues: venues(99) }).ctx.quotes(), 'okx', 'nope', 1, 3, null, T0)).toBeNull();
   });
 });

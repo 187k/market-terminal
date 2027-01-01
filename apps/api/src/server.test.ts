@@ -116,6 +116,7 @@ beforeEach(async () => {
     performance: { performance: async (q) => ({ query: q }) as never },
     sim: {
       overview: async () => ({ variants: [] }) as never,
+      live: async (delaySec) => ({ live: delaySec }) as never,
       variant: async (id, delay) => (id === 'B1' ? ({ id, delay } as never) : null),
       trades: async (q) => ({ query: q }) as never,
       trade: async (id) => (id === '7' ? ({ id } as never) : null),
@@ -625,7 +626,13 @@ describe('demo trading routes', () => {
   };
 
   it('needs a session', async () => {
-    for (const url of ['/api/sim/overview', '/api/sim/variants/B1', '/api/sim/trades', '/api/sim/trades/7'])
+    for (const url of [
+      '/api/sim/overview',
+      '/api/sim/live',
+      '/api/sim/variants/B1',
+      '/api/sim/trades',
+      '/api/sim/trades/7',
+    ])
       expect((await app.inject({ url })).statusCode, url).toBe(401);
     const put = await app.inject({
       method: 'PUT',
@@ -639,6 +646,10 @@ describe('demo trading routes', () => {
     expect((await get('/api/sim/variants/B1')).json()).toEqual({ id: 'B1', delay: 30 });
     expect((await get('/api/sim/variants/B1?delay=300')).json()).toEqual({ id: 'B1', delay: 300 });
     expect((await get('/api/sim/variants/B1?delay=7')).statusCode).toBe(400);
+    expect((await get('/api/sim/live')).json()).toEqual({ live: 30 });
+    expect((await get('/api/sim/live?delay=0')).json()).toEqual({ live: 0 });
+    expect((await get('/api/sim/live?delay=')).statusCode).toBe(400);
+    expect((await get('/api/sim/live?delay=31')).statusCode).toBe(400);
     expect((await get('/api/sim/variants/B9')).statusCode).toBe(404);
     expect((await get('/api/sim/trades?variant=B1&delay=0&status=open&limit=999&before=12')).json()).toEqual({
       query: { limit: 200, variant: 'B1', delaySec: 0, status: 'open', before: '12' },

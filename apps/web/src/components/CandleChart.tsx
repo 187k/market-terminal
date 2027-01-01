@@ -71,7 +71,7 @@ const LONG_SHORT_PERIOD_MS = 5 * 60_000;
  * would create duplicate times when daylight saving ends, which the library rejects.
  */
 const TZ_SHIFT_S = -new Date().getTimezoneOffset() * 60;
-const toChartTime = (ms: number) => (Math.floor(ms / 1000) + TZ_SHIFT_S) as UTCTimestamp;
+export const toChartTime = (ms: number) => (Math.floor(ms / 1000) + TZ_SHIFT_S) as UTCTimestamp;
 const fromChartTime = (t: number) => (t - TZ_SHIFT_S) * 1000;
 const UTC_LABEL = (() => {
   const h = TZ_SHIFT_S / 3600;

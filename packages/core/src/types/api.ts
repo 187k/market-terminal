@@ -10,6 +10,7 @@ import type {
 } from './market.js';
 import type { LeadLagStats } from './signal-data.js';
 import type { SignalDto } from './signals.js';
+import type { SimDelaySec } from './sim.js';
 
 /** Contracts between the API server and the web dashboard. */
 
@@ -154,7 +155,8 @@ export type RealtimeTopic =
   | `markets:${ExchangeId}`
   | `asset:${string}`
   | `terminal:${ExchangeId}:${string}:${string}`
-  | `media:${number}`;
+  | `media:${number}`
+  | `sim:${SimDelaySec}`;
 
 export type RealtimeClientMessage =
   { type: 'subscribe'; topics: string[] } | { type: 'unsubscribe'; topics: string[] };

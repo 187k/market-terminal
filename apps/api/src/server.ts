@@ -91,6 +91,7 @@ export function topicResolver(
     | 'media'
     | 'alerts'
     | 'notifications'
+    | 'sim'
   >,
 ): TopicResolver {
   return (topic) => {
@@ -116,6 +117,12 @@ export function topicResolver(
       return { load: () => notifications.notifications(), intervalMs: 2_000 };
     const alerts = deps.alerts;
     if (topic === 'alerts' && alerts) return { load: () => alerts.list(), intervalMs: 2_000 };
+    const sim = deps.sim;
+    if (topic.startsWith('sim:') && sim) {
+      const delay = parseDelay(topic.slice(4));
+      // Entries and exits show up with the next read; the ledger itself is read only when it changed.
+      return delay == null ? null : { load: () => sim.live(delay), intervalMs: 1_000 };
+    }
     const [kind, arg] = topic.split(':', 2) as [string, string | undefined];
     if (kind === 'markets' && arg && isExchangeId(arg))
       return { load: () => deps.markets.markets(arg), intervalMs: 1_000 };
@@ -523,6 +530,12 @@ function registerSimRoutes(app: FastifyInstance, sim: SimSource | undefined): vo
     reply.code(503).send({ error: 'unavailable', message: 'Demo trading is not configured' });
 
   app.get('/api/sim/overview', opts, async (_request, reply) => (sim ? sim.overview() : none(reply)));
+
+  app.get<{ Querystring: { delay?: string } }>('/api/sim/live', opts, async (request, reply) => {
+    if (!sim) return none(reply);
+    const delay = parseDelay(request.query.delay);
+    return delay === null ? bad(reply, 'delay must be 0, 30 or 300') : sim.live(delay ?? SIM_MAIN_DELAY_SEC);
+  });
 
   app.get<{ Params: { id: string }; Querystring: { delay?: string } }>(
     '/api/sim/variants/:id',

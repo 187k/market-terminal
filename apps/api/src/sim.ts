@@ -4,8 +4,10 @@ import {
   SIM_RULES,
   tierOf,
   type ExchangeId,
+  type SimDelaySec,
   type SimFeeSource,
   type SimFillSource,
+  type SimLiveDto,
   type SimOverviewDto,
   type SimSide,
   type SimSkipReason,
@@ -23,6 +25,7 @@ import {
   type PrismaClient,
   type ReportVariant,
 } from '@mip/db';
+import { createSimLive } from './sim-live.js';
 
 export interface SimTradeQuery {
   variant?: string;
@@ -40,6 +43,8 @@ export interface SimSource {
   variant(id: string, delaySec: number): Promise<SimVariantDetailDto | null>;
   trades(q: SimTradeQuery): Promise<SimTradesResponse>;
   trade(id: string): Promise<SimTradeDetailDto | null>;
+  /** Live tab: everything that is going on right now, for one entry delay. */
+  live(delaySec: SimDelaySec): Promise<SimLiveDto>;
   /** False for an unknown variant. */
   setEnabled(id: string, enabled: boolean): Promise<boolean>;
 }
@@ -110,6 +115,8 @@ export function createSimSource(prisma: PrismaClient, redis: Redis, now: () => n
   };
 
   return {
+    live: createSimLive(prisma, redis, now),
+
     async overview() {
       const [variants, coverage] = await Promise.all([load(), loadSimCoverage(prisma, now())]);
       return {
@@ -300,8 +307,8 @@ async function holdingReturns(
 }
 
 /** Validates `delay`; undefined when absent, null when it is not one of the three delays. */
-export function parseDelay(raw: string | undefined): number | undefined | null {
+export function parseDelay(raw: string | undefined): SimDelaySec | undefined | null {
   if (raw === undefined) return undefined;
   const n = Number(raw);
-  return (SIM_DELAYS_SEC as readonly number[]).includes(n) ? n : null;
+  return SIM_DELAYS_SEC.find((d) => raw.trim() !== '' && d === n) ?? null;
 }
