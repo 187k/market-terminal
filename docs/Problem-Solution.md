@@ -71,6 +71,14 @@ State: 2027-01-01, after Stage 8 phase 4. Every problem below was seen in the co
 2. Run heavy jobs at quiet times. The backtest runs with low priority: during its replays one exchange lost one minute.
 3. Move the stack to the server.
 
+### 1.7 The clock of this PC is ahead
+
+**Seen:** on 2027-01-01 it was 1.6 s ahead of Bybit's server time. The dashboard shows it as about 1,650 ms of delay on every exchange.
+
+**Effect:** small. Freshness uses the time of arrival, so no price counts as old. Everything by the clock happens 1.6 s early: B6, the wait after a settlement, the time of an entry.
+
+**Solution:** synchronise the clock in Windows: Settings → Time & language → Date & time → Sync now. It is a system setting, so it is left to you.
+
 ## 2. Trust in the results
 
 ### 2.1 Every trade is on assumed fees
@@ -79,13 +87,15 @@ State: 2027-01-01, after Stage 8 phase 4. Every problem below was seen in the co
 
 **Effect:** no variant can reach `passed`, whatever its result.
 
-**Solutions:** read the taker rate on each exchange's fee page and set, for example, `SIM_TAKER_FEES=bybit:0.00055,okx:0.0005`, then run `docker compose --profile app up -d simulator`. Do it early: trades made before stay marked. If you do not have an account on an exchange, the honest alternative is to leave that exchange out of the test.
+**Solutions:** read the taker rate on each exchange's fee page and set, for example, `SIM_TAKER_FEES=bybit:0.00055,okx:0.0005`, then run `docker compose --profile app up -d simulator`. Spot has its own list, `SIM_SPOT_TAKER_FEES`, for Bybit, Binance and OKX. Do it early: trades made before stay marked. If you do not have an account on an exchange, the honest alternative is to leave that exchange out of the test.
 
 ### 2.2 A1 and A2 collect trades slowly
 
 **Expected:** five places and up to 72 h per trade give at most about 47 A2 trades in 28 days; A1 at most 10.
 
 **Solution agreed:** confirmation runs until 50 trades and 20 clusters are reached. For A1 that is more than half a year. Faster: more places for group A. Its margin would allow nine, but the rule would change and count as a new version.
+
+**Since A1 runs (2027-01-01):** it will be slower still. Entries are rare, because funding must pay four fees of 0.30 % and more ([stage-8-demo-trading.md](stage-8-demo-trading.md), §18). With real fees below the published ones more coins qualify: set `SIM_SPOT_TAKER_FEES` and `SIM_TAKER_FEES`.
 
 ### 2.3 B8 will be rare
 

@@ -11,6 +11,7 @@ import { RestClient } from '../base/rest-client.js';
 import { batchMessages, SubscriptionManager } from '../base/subscriptions.js';
 import type { WsMessage } from '../base/ws-client.js';
 import {
+  bybitBodyError,
   isCryptoUsdtPerp,
   parseLiquidations,
   parseTicker,
@@ -82,13 +83,7 @@ export class BybitConnector extends BaseConnector {
         limiter: sharedRateLimiter({ name: 'bybit/rest', windows: [{ limit: 600, windowMs: 5_000 }] }),
         logger: this.log,
         statusPolicy: { 403: { kind: 'banned', pauseMs: 10 * 60_000 } },
-        checkBody: (body) => {
-          const b = body as Partial<BybitResponse<unknown>> | null;
-          if (!b || typeof b.retCode !== 'number' || b.retCode === 0) return null;
-          // 10006: too many visits; 10018: IP rate limit exceeded
-          const limited = b.retCode === 10006 || b.retCode === 10018;
-          return { code: b.retCode, message: b.retMsg ?? '', ...(limited ? { kind: 'rate_limited' } : {}) };
-        },
+        checkBody: bybitBodyError,
       }),
     );
   }

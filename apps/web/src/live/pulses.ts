@@ -1,4 +1,5 @@
 import type { SimLiveDto, SimLiveEvent } from '@mip/core/types';
+import type { View } from './board';
 import { pointOn, type Flow, type FlowTone, type Point } from './flow';
 
 /**
@@ -12,25 +13,24 @@ export const lineTo = {
   source: (id: string) => `source:${id}`,
   strategy: (id: string) => `strategy:${id}`,
   position: (id: string) => `position:${id}`,
-  more: (strategy: string) => `more:${strategy}`,
 };
 
 export interface Pulse {
-  /** Lines it runs along, one after the other; the first known of each group is taken. */
-  lines: string[][];
+  /** Lines it runs along, one after the other. */
+  lines: string[];
   reversed: boolean;
   tone: FlowTone;
 }
 
 export function pulseOf(e: SimLiveEvent): Pulse | null {
   if (e.kind === 'signal')
-    return e.source === null ? null : { lines: [[lineTo.source(e.source)]], reversed: false, tone: 'ice' };
+    return e.source === null ? null : { lines: [lineTo.source(e.source)], reversed: false, tone: 'ice' };
   const strategy = e.variantId?.split('-')[0];
   if (!strategy) return null;
-  const position = [lineTo.position(e.id.slice(1)), lineTo.more(strategy)];
-  if (e.kind === 'skip') return { lines: [[lineTo.strategy(strategy)]], reversed: false, tone: 'none' };
+  const position = lineTo.position(e.id.slice(1));
+  if (e.kind === 'skip') return { lines: [lineTo.strategy(strategy)], reversed: false, tone: 'none' };
   if (e.kind === 'entry')
-    return { lines: [[lineTo.strategy(strategy)], position], reversed: false, tone: 'ice' };
+    return { lines: [lineTo.strategy(strategy), position], reversed: false, tone: 'ice' };
   return {
     lines: [position],
     reversed: true,
@@ -97,6 +97,8 @@ const KEEP_MS = 5_000;
 export class PulseLayer {
   #canvas: HTMLCanvasElement;
   #size = { width: 0, height: 0 };
+  /** Read anew on every frame, so a running pulse follows the board. */
+  view: View = { x: 0, y: 0, k: 1 };
   #lines = new Map<string, { flow: Flow; at: number }>();
   #running: { paths: Point[][]; tone: FlowTone; start: number }[] = [];
   #frame: number | null = null;
@@ -118,8 +120,8 @@ export class PulseLayer {
     const now = performance.now();
     for (const [i, p] of pulses.entries()) {
       if (this.#running.length >= MAX_RUNNING) break;
-      const paths = p.lines.flatMap((names) => {
-        const line = names.map((n) => this.#lines.get(n)).find((l) => l !== undefined);
+      const paths = p.lines.flatMap((name) => {
+        const line = this.#lines.get(name);
         if (!line) return [];
         const path = pathOf(line.flow);
         return [p.reversed ? path.reverse() : path];
@@ -133,7 +135,13 @@ export class PulseLayer {
     if (this.#frame !== null) cancelAnimationFrame(this.#frame);
     this.#frame = null;
     this.#running = [];
-    this.#canvas.getContext('2d')?.clearRect(0, 0, this.#canvas.width, this.#canvas.height);
+    this.#clear();
+  }
+
+  #clear(): void {
+    const c = this.#canvas.getContext('2d');
+    c?.setTransform(1, 0, 0, 1, 0, 0);
+    c?.clearRect(0, 0, this.#canvas.width, this.#canvas.height);
   }
 
   readonly #draw = (now: number): void => {
@@ -147,6 +155,8 @@ export class PulseLayer {
     if (this.#canvas.height !== h) this.#canvas.height = h;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, this.#size.width, this.#size.height);
+    const v = this.view;
+    c.setTransform(dpr * v.k, 0, 0, dpr * v.k, dpr * v.x, dpr * v.y);
     c.globalCompositeOperation = 'lighter';
     this.#running = this.#running.filter((r) => now - r.start < r.paths.length * MS_PER_LINE);
     for (const r of this.#running) {
@@ -171,6 +181,6 @@ export class PulseLayer {
       c.fill();
     }
     if (this.#running.length > 0) this.#frame = requestAnimationFrame(this.#draw);
-    else c.clearRect(0, 0, this.#size.width, this.#size.height);
+    else this.#clear();
   };
 }

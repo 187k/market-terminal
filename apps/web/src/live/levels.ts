@@ -29,24 +29,3 @@ export function levelBar(
   const at = (v: number | null) => (v === null ? null : PAD + ((of(v) - lo) / span) * (100 - 2 * PAD));
   return { entry: at(p.entry)!, stop: at(p.stop), target: at(p.target), price: at(p.price?.last ?? null) };
 }
-
-/**
- * How many position cards each strategy may show when not all fit: everyone gets places in turn, in the
- * fixed order, so that one busy strategy cannot push out the others. The rest is a "+N more" card, which
- * takes a place itself.
- */
-export function shareSlots(counts: readonly number[], slots: number): number[] {
-  const out = counts.map(() => 0);
-  if (counts.reduce((a, b) => a + b, 0) <= slots) return [...counts];
-  let left = slots;
-  for (let moved = true; moved && left > 0;) {
-    moved = false;
-    for (let i = 0; i < counts.length && left > 0; i++)
-      if (out[i]! < counts[i]!) {
-        out[i]!++;
-        left--;
-        moved = true;
-      }
-  }
-  return out.map((n, i) => (n < counts[i]! ? Math.max(0, n - 1) : n));
-}

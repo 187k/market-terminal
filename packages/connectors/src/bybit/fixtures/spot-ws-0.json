@@ -1,0 +1,502 @@
+{
+  "op:subscribe": [
+    {
+      "success": true,
+      "ret_msg": "subscribe",
+      "conn_id": "dcl1k2focaranau14nng-32x79",
+      "op": "subscribe"
+    }
+  ],
+  "tickers.BTCUSDT:snapshot": [
+    {
+      "topic": "tickers.BTCUSDT",
+      "ts": 1798824102386,
+      "type": "snapshot",
+      "cs": 124045030671,
+      "data": {
+        "symbol": "BTCUSDT",
+        "lastPrice": "49306.5",
+        "highPrice24h": "49726.2",
+        "lowPrice24h": "48606.8",
+        "prevPrice24h": "49197",
+        "volume24h": "8560.036804",
+        "turnover24h": "421934811.12381371",
+        "price24hPcnt": "0.0022",
+        "usdIndexPrice": "49248.624471"
+      }
+    },
+    {
+      "topic": "tickers.BTCUSDT",
+      "ts": 1798824104136,
+      "type": "snapshot",
+      "cs": 124045040534,
+      "data": {
+        "symbol": "BTCUSDT",
+        "lastPrice": "49306.6",
+        "highPrice24h": "49726.2",
+        "lowPrice24h": "48606.8",
+        "prevPrice24h": "49197",
+        "volume24h": "8560.036909",
+        "turnover24h": "421934816.30100671",
+        "price24hPcnt": "0.0022",
+        "usdIndexPrice": "49248.624471"
+      }
+    },
+    {
+      "topic": "tickers.BTCUSDT",
+      "ts": 1798824104386,
+      "type": "snapshot",
+      "cs": 124045040534,
+      "data": {
+        "symbol": "BTCUSDT",
+        "lastPrice": "49306.6",
+        "highPrice24h": "49726.2",
+        "lowPrice24h": "48606.8",
+        "prevPrice24h": "49197",
+        "volume24h": "8560.036909",
+        "turnover24h": "421934816.30100671",
+        "price24hPcnt": "0.0022",
+        "usdIndexPrice": "49248.621971"
+      }
+    },
+    {
+      "topic": "tickers.BTCUSDT",
+      "ts": 1798824105386,
+      "type": "snapshot",
+      "cs": 124045040534,
+      "data": {
+        "symbol": "BTCUSDT",
+        "lastPrice": "49306.6",
+        "highPrice24h": "49726.2",
+        "lowPrice24h": "48606.8",
+        "prevPrice24h": "49197",
+        "volume24h": "8560.036909",
+        "turnover24h": "421934816.30100671",
+        "price24hPcnt": "0.0022",
+        "usdIndexPrice": "49248.617858"
+      }
+    }
+  ],
+  "orderbook.1.BTCUSDT:snapshot": [
+    {
+      "topic": "orderbook.1.BTCUSDT",
+      "ts": 1798824101792,
+      "type": "snapshot",
+      "data": {
+        "s": "BTCUSDT",
+        "b": [
+          [
+            "49306.5",
+            "0.307763"
+          ]
+        ],
+        "a": [
+          [
+            "49306.6",
+            "1.082133"
+          ]
+        ],
+        "u": 10612473,
+        "seq": 124045037872
+      },
+      "cts": 1798824101790
+    },
+    {
+      "topic": "orderbook.1.BTCUSDT",
+      "ts": 1798824103622,
+      "type": "snapshot",
+      "data": {
+        "s": "BTCUSDT",
+        "b": [
+          [
+            "49306.5",
+            "0.308001"
+          ]
+        ],
+        "a": [
+          [
+            "49306.6",
+            "1.082133"
+          ]
+        ],
+        "u": 10612474,
+        "seq": 124045040062
+      },
+      "cts": 1798824103619
+    },
+    {
+      "topic": "orderbook.1.BTCUSDT",
+      "ts": 1798824104122,
+      "type": "snapshot",
+      "data": {
+        "s": "BTCUSDT",
+        "b": [
+          [
+            "49306.5",
+            "0.442136"
+          ]
+        ],
+        "a": [
+          [
+            "49306.6",
+            "1.082028"
+          ]
+        ],
+        "u": 10612475,
+        "seq": 124045040547
+      },
+      "cts": 1798824104119
+    },
+    {
+      "topic": "orderbook.1.BTCUSDT",
+      "ts": 1798824104232,
+      "type": "snapshot",
+      "data": {
+        "s": "BTCUSDT",
+        "b": [
+          [
+            "49306.5",
+            "0.465459"
+          ]
+        ],
+        "a": [
+          [
+            "49306.6",
+            "1.071875"
+          ]
+        ],
+        "u": 10612476,
+        "seq": 124045040662
+      },
+      "cts": 1798824104230
+    }
+  ],
+  "tickers.ETHUSDT:snapshot": [
+    {
+      "topic": "tickers.ETHUSDT",
+      "ts": 1798824102654,
+      "type": "snapshot",
+      "cs": 191953127737,
+      "data": {
+        "symbol": "ETHUSDT",
+        "lastPrice": "1623.97",
+        "highPrice24h": "1629.82",
+        "lowPrice24h": "1577.4",
+        "prevPrice24h": "1583.53",
+        "volume24h": "52360.73922",
+        "turnover24h": "83950584.9651253",
+        "price24hPcnt": "0.0255",
+        "usdIndexPrice": "1621.923201"
+      }
+    },
+    {
+      "topic": "tickers.ETHUSDT",
+      "ts": 1798824103653,
+      "type": "snapshot",
+      "cs": 191953127737,
+      "data": {
+        "symbol": "ETHUSDT",
+        "lastPrice": "1623.97",
+        "highPrice24h": "1629.82",
+        "lowPrice24h": "1577.4",
+        "prevPrice24h": "1583.53",
+        "volume24h": "52360.73922",
+        "turnover24h": "83950584.9651253",
+        "price24hPcnt": "0.0255",
+        "usdIndexPrice": "1621.919038"
+      }
+    },
+    {
+      "topic": "tickers.ETHUSDT",
+      "ts": 1798824104654,
+      "type": "snapshot",
+      "cs": 191953127737,
+      "data": {
+        "symbol": "ETHUSDT",
+        "lastPrice": "1623.97",
+        "highPrice24h": "1629.82",
+        "lowPrice24h": "1577.4",
+        "prevPrice24h": "1583.53",
+        "volume24h": "52360.73922",
+        "turnover24h": "83950584.9651253",
+        "price24hPcnt": "0.0255",
+        "usdIndexPrice": "1621.915971"
+      }
+    },
+    {
+      "topic": "tickers.ETHUSDT",
+      "ts": 1798824105654,
+      "type": "snapshot",
+      "cs": 191953127737,
+      "data": {
+        "symbol": "ETHUSDT",
+        "lastPrice": "1623.97",
+        "highPrice24h": "1629.82",
+        "lowPrice24h": "1577.4",
+        "prevPrice24h": "1583.53",
+        "volume24h": "52360.73922",
+        "turnover24h": "83950584.9651253",
+        "price24hPcnt": "0.0255",
+        "usdIndexPrice": "1621.924288"
+      }
+    }
+  ],
+  "orderbook.1.ETHUSDT:snapshot": [
+    {
+      "topic": "orderbook.1.ETHUSDT",
+      "ts": 1798824102823,
+      "type": "snapshot",
+      "data": {
+        "s": "ETHUSDT",
+        "b": [
+          [
+            "1623.97",
+            "9.2567"
+          ]
+        ],
+        "a": [
+          [
+            "1623.98",
+            "5.10264"
+          ]
+        ],
+        "u": 7334710,
+        "seq": 191953130037
+      },
+      "cts": 1798824102821
+    },
+    {
+      "topic": "orderbook.1.ETHUSDT",
+      "ts": 1798824103273,
+      "type": "snapshot",
+      "data": {
+        "s": "ETHUSDT",
+        "b": [
+          [
+            "1623.97",
+            "10.4367"
+          ]
+        ],
+        "a": [
+          [
+            "1623.98",
+            "6.28264"
+          ]
+        ],
+        "u": 7334711,
+        "seq": 191953130225
+      },
+      "cts": 1798824103264
+    },
+    {
+      "topic": "orderbook.1.ETHUSDT",
+      "ts": 1798824104043,
+      "type": "snapshot",
+      "data": {
+        "s": "ETHUSDT",
+        "b": [
+          [
+            "1623.97",
+            "10.4367"
+          ]
+        ],
+        "a": [
+          [
+            "1623.98",
+            "5.10264"
+          ]
+        ],
+        "u": 7334712,
+        "seq": 191953130416
+      },
+      "cts": 1798824104041
+    },
+    {
+      "topic": "orderbook.1.ETHUSDT",
+      "ts": 1798824105013,
+      "type": "snapshot",
+      "data": {
+        "s": "ETHUSDT",
+        "b": [
+          [
+            "1623.97",
+            "9.2567"
+          ]
+        ],
+        "a": [
+          [
+            "1623.98",
+            "5.10264"
+          ]
+        ],
+        "u": 7334713,
+        "seq": 191953130967
+      },
+      "cts": 1798824105008
+    }
+  ],
+  "tickers.PEPEUSDT:snapshot": [
+    {
+      "topic": "tickers.PEPEUSDT",
+      "ts": 1798824102654,
+      "type": "snapshot",
+      "cs": 191953110421,
+      "data": {
+        "symbol": "PEPEUSDT",
+        "lastPrice": "0.000003705",
+        "highPrice24h": "0.000003785",
+        "lowPrice24h": "0.000003617",
+        "prevPrice24h": "0.000003738",
+        "volume24h": "2451205451079",
+        "turnover24h": "9114837.246371077",
+        "price24hPcnt": "-0.0088",
+        "usdIndexPrice": "0.00000370063"
+      }
+    },
+    {
+      "topic": "tickers.PEPEUSDT",
+      "ts": 1798824104654,
+      "type": "snapshot",
+      "cs": 191953110421,
+      "data": {
+        "symbol": "PEPEUSDT",
+        "lastPrice": "0.000003705",
+        "highPrice24h": "0.000003785",
+        "lowPrice24h": "0.000003617",
+        "prevPrice24h": "0.000003738",
+        "volume24h": "2451205451079",
+        "turnover24h": "9114837.246371077",
+        "price24hPcnt": "-0.0088",
+        "usdIndexPrice": "0.00000370073"
+      }
+    },
+    {
+      "topic": "tickers.PEPEUSDT",
+      "ts": 1798824105654,
+      "type": "snapshot",
+      "cs": 191953110421,
+      "data": {
+        "symbol": "PEPEUSDT",
+        "lastPrice": "0.000003705",
+        "highPrice24h": "0.000003785",
+        "lowPrice24h": "0.000003617",
+        "prevPrice24h": "0.000003738",
+        "volume24h": "2451205451079",
+        "turnover24h": "9114837.246371077",
+        "price24hPcnt": "-0.0088",
+        "usdIndexPrice": "0.00000370049"
+      }
+    },
+    {
+      "topic": "tickers.PEPEUSDT",
+      "ts": 1798824106653,
+      "type": "snapshot",
+      "cs": 191953110421,
+      "data": {
+        "symbol": "PEPEUSDT",
+        "lastPrice": "0.000003705",
+        "highPrice24h": "0.000003785",
+        "lowPrice24h": "0.000003617",
+        "prevPrice24h": "0.000003738",
+        "volume24h": "2451205451079",
+        "turnover24h": "9114837.246371077",
+        "price24hPcnt": "-0.0088",
+        "usdIndexPrice": "0.0000037005"
+      }
+    }
+  ],
+  "orderbook.1.PEPEUSDT:snapshot": [
+    {
+      "topic": "orderbook.1.PEPEUSDT",
+      "ts": 1798824102423,
+      "type": "snapshot",
+      "data": {
+        "s": "PEPEUSDT",
+        "b": [
+          [
+            "0.000003703",
+            "873110619"
+          ]
+        ],
+        "a": [
+          [
+            "0.000003705",
+            "256903787"
+          ]
+        ],
+        "u": 2132333,
+        "seq": 191953129888
+      },
+      "cts": 1798824102421
+    },
+    {
+      "topic": "orderbook.1.PEPEUSDT",
+      "ts": 1798824105213,
+      "type": "snapshot",
+      "data": {
+        "s": "PEPEUSDT",
+        "b": [
+          [
+            "0.000003703",
+            "873110619"
+          ]
+        ],
+        "a": [
+          [
+            "0.000003705",
+            "741014364"
+          ]
+        ],
+        "u": 2132334,
+        "seq": 191953131040
+      },
+      "cts": 1798824105210
+    },
+    {
+      "topic": "orderbook.1.PEPEUSDT",
+      "ts": 1798824105223,
+      "type": "snapshot",
+      "data": {
+        "s": "PEPEUSDT",
+        "b": [
+          [
+            "0.000003703",
+            "873110619"
+          ]
+        ],
+        "a": [
+          [
+            "0.000003705",
+            "583312846"
+          ]
+        ],
+        "u": 2132335,
+        "seq": 191953131051
+      },
+      "cts": 1798824105220
+    },
+    {
+      "topic": "orderbook.1.PEPEUSDT",
+      "ts": 1798824105273,
+      "type": "snapshot",
+      "data": {
+        "s": "PEPEUSDT",
+        "b": [
+          [
+            "0.000003703",
+            "873110619"
+          ]
+        ],
+        "a": [
+          [
+            "0.000003705",
+            "885527774"
+          ]
+        ],
+        "u": 2132336,
+        "seq": 191953131168
+      },
+      "cts": 1798824105264
+    }
+  ]
+}

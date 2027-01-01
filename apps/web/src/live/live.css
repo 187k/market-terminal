@@ -11,14 +11,27 @@
   --neg: #f6525c;
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) 176px;
-  gap: 12px;
-  height: calc(100vh - 53px);
-  min-height: 720px;
-  padding: 12px 16px;
+  /* Strip, board, events; the panel gets a column of its own, so nothing lies on top of anything. */
+  grid-template-rows: auto minmax(0, 1fr) clamp(104px, 21vh, 176px);
+  gap: 10px;
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 10px 16px 12px;
   background:
     radial-gradient(900px 600px at 14% 46%, rgb(70 105 170 / 0.16), transparent 70%),
     radial-gradient(1000px 500px at 88% 8%, rgb(60 80 120 / 0.1), transparent 70%), var(--live-bg);
+}
+/* The page is exactly as high as the window, whatever the height of the top bar. */
+.app:has(> .live) {
+  display: flex;
+  flex-direction: column;
+  height: max(100dvh, 480px);
+}
+.live[data-feed='false'] {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.live[data-panel='true'] {
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 430px);
 }
 .live * {
   scrollbar-width: thin;
@@ -94,6 +107,7 @@
 /* ---- top strip ---- */
 .live-strip {
   grid-row: 1;
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -144,33 +158,69 @@
   border-color: var(--warn);
 }
 
-/* ---- stage ---- */
+/* ---- board: a sheet of fixed size behind a window that moves over it (board.ts) ---- */
 .live-stage {
   grid-row: 2;
   grid-column: 1;
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(220px, 0.95fr) 178px minmax(262px, 1.15fr) minmax(400px, 1.9fr);
-  column-gap: clamp(56px, 6vw, 130px);
-  min-height: 0;
   min-width: 0;
+  min-height: 0;
+}
+.live-stage[data-scene='true'] {
+  /* `clip`, not `hidden`: the browser must not scroll it when a card gets the focus. */
+  overflow: clip;
+  border: 1px solid var(--live-line);
+  border-radius: 10px;
+  background-image: radial-gradient(circle, rgb(150 180 230 / 0.13) 1px, transparent 1.3px);
+  background-size: 28px 28px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.live-stage[data-scene='true']:focus-visible {
+  border-color: var(--live-line-on);
+}
+.live-stage[data-dragging='true'],
+.live-stage[data-dragging='true'] * {
+  cursor: grabbing;
 }
 .live-stage > canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  transform-origin: 0 0;
   pointer-events: none;
+}
+[data-scene='true'] > .live-board {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: 264px 186px 282px auto;
+  column-gap: 96px;
+  width: max-content;
+  transform-origin: 0 0;
+}
+.live-zoom {
+  align-items: center;
+}
+.live-zoom-value {
+  min-width: 42px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
 }
 .live-col {
   position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-evenly;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
-  min-height: 0;
-  padding-top: 20px;
+  padding-top: 24px;
 }
 .live-col-head {
   position: absolute;
@@ -184,7 +234,7 @@
 }
 .live-sphere {
   width: 100%;
-  height: min(46%, 250px);
+  height: 236px;
 }
 .live-exchanges {
   display: grid;
@@ -226,7 +276,7 @@
 /* ---- cards ---- */
 .live-card {
   position: relative;
-  padding: 8px 11px;
+  padding: 6px 11px;
   transition:
     opacity 0.15s,
     border-color 0.15s;
@@ -281,7 +331,8 @@
 }
 
 .live-id {
-  font-size: 17px;
+  font-size: 15px;
+  line-height: 20px;
   font-weight: 500;
   color: #eef3ff;
 }
@@ -312,7 +363,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 10px;
-  margin: 4px 0;
+  margin: 1px 0;
 }
 .live-strategy-row dl {
   display: flex;
@@ -369,46 +420,6 @@
   padding-right: 0;
 }
 
-/* More than six strategies: one line per card, so that 14 of them fit a laptop screen. */
-[data-scene='true'][data-dense='true'] .live-strategies,
-[data-scene='true'][data-dense='true'] .live-sources {
-  gap: 4px;
-}
-[data-scene='true'][data-dense='true'] .live-strategy {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 3px 10px;
-}
-[data-dense='true'] .live-strategy > header {
-  flex: 1 1 0;
-}
-[data-dense='true'] .live-strategy > footer,
-[data-dense='true'] .live-strategy .live-spark,
-[data-dense='true'] .live-strategy .live-spark-empty,
-[data-dense='true'] .live-strategy dl > div:nth-child(2),
-[data-dense='true'] .live-strategy .live-expand,
-[data-dense='true'] .live-strategy dt {
-  display: none;
-}
-[data-dense='true'] .live-strategy .live-id {
-  font-size: 14px;
-}
-[data-dense='true'] .live-strategy-row {
-  margin: 0;
-}
-[data-dense='true'] .live-strategy-row dl > div {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-}
-[data-dense='true'] .live-source {
-  padding: 3px 11px;
-}
-[data-dense='true'] .live-source .live-big {
-  font-size: 17px;
-}
-
 /* ---- positions ---- */
 .live-positions {
   justify-content: center;
@@ -416,9 +427,7 @@
 .live-position-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  align-content: center;
-  gap: 8px;
-  height: 100%;
+  gap: 10px;
 }
 .live-position {
   height: 66px;
@@ -489,18 +498,11 @@
 .live-levels .stale {
   color: var(--muted);
 }
-.live-more {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  height: 66px;
-}
-
 /* ---- feed ---- */
 .live-feed {
   grid-row: 3;
   grid-column: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -510,8 +512,26 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 14px;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--live-line);
+  padding: 5px 12px;
+}
+.live-feed ol {
+  border-top: 1px solid var(--live-line);
+}
+.live-fold {
+  padding: 2px 4px 2px 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.live-fold:hover {
+  color: var(--text);
+}
+.live-fold i {
+  font-style: normal;
 }
 .live-feed select {
   margin-left: auto;
@@ -568,18 +588,15 @@
 
 /* ---- panel ---- */
 .live-panel {
-  /* Over the positions and the feed, never over the strip: "Virtual money" stays visible. */
+  /* Beside the board and the events, never over them. */
   grid-row: 2 / 4;
-  grid-column: 1;
-  justify-self: end;
-  z-index: 3;
+  grid-column: 2;
   display: flex;
   flex-direction: column;
-  width: 430px;
+  min-width: 0;
   min-height: 0;
   background: rgb(10 14 21 / 0.98);
   border-color: rgb(168 199 255 / 0.26);
-  box-shadow: 0 18px 60px rgb(0 0 0 / 0.6);
   outline: none;
 }
 .live-panel > header {
@@ -772,12 +789,14 @@
 }
 
 /* ---- list instead of the scene (phones, tablets, narrow windows) ---- */
-@media (max-width: 1211px) {
+@media (max-width: 999px) {
+  .app:has(> .live) {
+    display: block;
+    height: auto;
+  }
   .live {
     display: flex;
     flex-direction: column;
-    height: auto;
-    min-height: 0;
   }
   .live-strip {
     flex-direction: column;
@@ -789,7 +808,7 @@
   .live-strip-tags {
     justify-content: flex-start;
   }
-  .live-stage {
+  .live-board {
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -819,7 +838,6 @@
     order: -1;
   }
   .live-position-grid {
-    height: auto;
     padding: 0;
   }
   .live-sources {
@@ -867,12 +885,36 @@
     transition: none;
   }
 }
-/* The alert takes a row of its own; on a laptop the feed gives it the space. */
-@media (min-width: 1212px) {
-  .live:has(.live-alert) {
-    grid-template-rows: auto minmax(0, 1fr) 138px;
-  }
-}
 .live-exchanges .live-note {
   white-space: nowrap;
+}
+
+/* Keeps its place, so that the board does not shift when the hint has done its work. */
+.live-core .is-known {
+  visibility: hidden;
+}
+@media (min-width: 1000px) {
+  .live-strip-side {
+    margin-left: auto;
+  }
+}
+@media (min-width: 1000px) and (max-width: 1240px) {
+  .live-strip > dl {
+    gap: 6px 20px;
+  }
+}
+/* A low window: figures and events give the board their height. */
+@media (min-width: 1000px) and (max-height: 760px) {
+  .live {
+    grid-template-rows: auto minmax(0, 1fr) 100px;
+    gap: 8px;
+    padding-block: 8px;
+  }
+  .live-strip {
+    padding-block: 5px;
+  }
+  .live-metric dd:not(.live-note) {
+    font-size: 17px;
+    line-height: 1.2;
+  }
 }

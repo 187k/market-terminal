@@ -5,6 +5,7 @@ import {
   SIM_DELAYS_SEC,
   SIM_RULES,
   type ExchangeId,
+  type MarketKind,
   type ScannerId,
   type SimFeeSource,
   type SimFillSource,
@@ -91,6 +92,7 @@ function toTrade(r: TradeRow): Trade {
         id: l.id.toString(),
         exchange: l.exchange as ExchangeId,
         symbol: l.symbol,
+        market: l.market as MarketKind,
         asset: l.asset,
         quote: l.quote,
         side: l.side as SimSide,
@@ -192,6 +194,7 @@ export class PrismaSimStore implements SimStore, TriggerSource, CoverageStore {
         name: def.name,
         description: def.description,
         scanner: def.scanner,
+        ...(def.source ? { source: def.source } : {}),
         hedged: def.hedged,
         horizonMs: def.horizonMs,
         carry: def.id.startsWith('A'),
@@ -347,6 +350,7 @@ export class PrismaSimStore implements SimStore, TriggerSource, CoverageStore {
               legNo,
               exchange: l.exchange,
               symbol: l.symbol,
+              market: l.market,
               asset: l.asset,
               quote: l.quote,
               side: l.side,
@@ -537,6 +541,7 @@ export class PrismaSimStore implements SimStore, TriggerSource, CoverageStore {
             id: true,
             exchange: true,
             symbol: true,
+            market: true,
             funding: { select: { settleAt: true, status: true } },
           },
         },
@@ -554,6 +559,7 @@ export class PrismaSimStore implements SimStore, TriggerSource, CoverageStore {
           id: l.id.toString(),
           exchange: l.exchange as ExchangeId,
           symbol: l.symbol,
+          market: l.market as MarketKind,
           known: l.funding.map((f) => f.settleAt.getTime()),
         })),
       };
@@ -600,12 +606,21 @@ export class PrismaSimStore implements SimStore, TriggerSource, CoverageStore {
     return c ? { mark: c.close, source: 'candle' as const } : null;
   }
 
-  async candles(exchange: string, symbol: string, from: number, to: number): Promise<GapCandle[]> {
-    const rows = await this.prisma.candle1m.findMany({
+  async candles(
+    exchange: string,
+    symbol: string,
+    from: number,
+    to: number,
+    market: MarketKind = 'perp',
+  ): Promise<GapCandle[]> {
+    const query = {
       where: { exchange, symbol, openTime: { gte: new Date(from), lte: new Date(to) } },
       orderBy: { openTime: 'asc' },
       select: { openTime: true, high: true, low: true },
-    });
+    } as const;
+    const rows = await (market === 'spot'
+      ? this.prisma.spotCandle1m.findMany(query)
+      : this.prisma.candle1m.findMany(query));
     return rows.map((r) => ({ openTime: r.openTime.getTime(), high: r.high, low: r.low }));
   }
 

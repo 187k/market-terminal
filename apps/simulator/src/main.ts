@@ -5,6 +5,7 @@ import {
   readFeeTiers,
   readQuoteRate,
   readRestPauses,
+  readSpotView,
   readView,
   startHeartbeat,
   writeRestPause,
@@ -19,9 +20,11 @@ import {
   loadDotEnv,
   parseEnv,
   SIM_MAIN_DELAY_SEC,
+  simSpotTakerFee,
   simTakerFee,
   simulatorEnvSchema,
   type ExchangeId,
+  type MarketKind,
   type QuoteRate,
   type StoredFeeTiers,
 } from '@mip/core';
@@ -34,10 +37,11 @@ import { Coverage } from './coverage.js';
 import { DailyReport, telegramSender } from './daily-report.js';
 import { Director, type ActiveVariant } from './director.js';
 import { FundingBooker } from './funding.js';
-import { LiveValues } from './live.js';
-import { quotesOf } from './quotes.js';
+import { expensiveFunding, LiveValues } from './live.js';
+import { quotesOf, spotPairsOf, spotQuotesOf, type SpotPair } from './quotes.js';
 import { VARIANTS } from './registry.js';
 import { PrismaSimStore } from './store.js';
+import { spotCarryWatch } from './strategies/spot-carry.js';
 import { TriggerFeed } from './trigger-feed.js';
 
 const TICK_MS = 1_000;
@@ -104,16 +108,25 @@ async function main(): Promise<void> {
     },
   );
   const books = new SimBooks(depth, {
-    read: async (ex) => (await readRestPauses(redis, [ex]))[ex] ?? null,
-    write: (ex, until) => writeRestPause(redis, ex, until),
+    read: async (scope) => (await readRestPauses(redis, [scope]))[scope] ?? null,
+    write: (scope, until) => writeRestPause(redis, scope, until),
   });
-  const ctx = new LiveContext(prisma, () => rate, logger);
+  const taker = (ex: ExchangeId, now: number, market: MarketKind = 'perp') =>
+    market === 'spot'
+      ? simSpotTakerFee(ex, env.SIM_SPOT_TAKER_FEES)
+      : simTakerFee(ex, tiers, env.SIM_TAKER_FEES, now);
+  let spotPairs: readonly SpotPair[] = [];
+  const ctx = new LiveContext(prisma, () => rate, logger, {
+    pairs: () => spotPairs,
+    feeRate: (q) => taker(q.exchange, Date.now(), q.market).rate,
+    book: (q) => books.book(q.exchange, q.symbol, q.contractSize, q.market),
+  });
   let variants: ActiveVariant[] = [];
   const stopped = new Set<number>();
   const broker = new SimBroker({
     store,
     books,
-    fees: { taker: (ex, now) => simTakerFee(ex, tiers, env.SIM_TAKER_FEES, now) },
+    fees: { taker },
     rate: () => rate,
     exitRule: (id) => {
       const rule = VARIANTS.find((v) => v.id === id)?.exitRule;
@@ -179,12 +192,7 @@ async function main(): Promise<void> {
           logger,
         })
       : null;
-  const controls = new ControlJob(
-    prisma,
-    { taker: (ex, now) => simTakerFee(ex, tiers, env.SIM_TAKER_FEES, now) },
-    (id) => id.startsWith('A'),
-    logger,
-  );
+  const controls = new ControlJob(prisma, { taker }, (id) => id.startsWith('A'), logger);
   const runControls = guarded('controls', () => controls.run(Date.now()));
   const runDaily = guarded('daily report', async () => daily?.tick(Date.now()));
   void runControls();
@@ -196,14 +204,31 @@ async function main(): Promise<void> {
     if (busy) return; // a slow tick is skipped, never stacked
     busy = true;
     try {
-      const view = await readView(redis, Date.now());
+      // Without spot data the perpetuals go on; positions with a spot leg wait for their price.
+      const [view, spotView] = await Promise.all([
+        readView(redis, Date.now()),
+        readSpotView(redis, Date.now()),
+      ]);
       const now = Date.now();
       const quotes = quotesOf(view);
+      const spot = spotQuotesOf(spotView);
       ctx.setQuotes(quotes);
-      broker.tick(view, now);
+      spotPairs = spotPairsOf(spotView, spot, quotes);
+      broker.tick(view, now, spot);
       // For the Live tab only: a failure here must not disturb the trading.
-      const taker = (ex: ExchangeId) => simTakerFee(ex, tiers, env.SIM_TAKER_FEES, now).rate;
-      writeSimLive(redis, live.update(broker.openTrades, quotes, rate, taker, now)).catch(() => undefined);
+      const values = live.update(
+        broker.openTrades,
+        new Map([...quotes, ...spot]),
+        rate,
+        (ex, market) => taker(ex, now, market).rate,
+        now,
+      );
+      const coins = spotPairs.length > 0 ? spotCarryWatch.coins : null;
+      writeSimLive(redis, {
+        ...values,
+        expensive: expensiveFunding(quotes),
+        spotCarry: coins === null ? null : { coins },
+      }).catch(() => undefined);
       await director.onClock(now);
       const fresh = view.unusable
         ? 0
@@ -256,6 +281,7 @@ async function main(): Promise<void> {
 
   handleShutdown(logger, async () => {
     for (const t of timers) clearInterval(t);
+    await director.settle();
     await broker.settle();
     await stopHeartbeat();
     await subscriber.quit();
@@ -268,6 +294,7 @@ async function main(): Promise<void> {
       accounts: accounts.length,
       ...restored,
       ownFees: Object.keys(env.SIM_TAKER_FEES),
+      ownSpotFees: Object.keys(env.SIM_SPOT_TAKER_FEES),
       dailyMessage: daily !== null,
     },
     'simulator running (virtual money only)',

@@ -1,4 +1,4 @@
-import type { ExchangeId, ProcessName, ScannerId } from '@mip/core';
+import type { ExchangeId, ProcessName, RestScope, ScannerId, SpotExchangeId } from '@mip/core';
 
 /** Every Redis key and channel the processes share lives here, so they cannot drift apart. */
 const PREFIX = 'mip';
@@ -14,7 +14,7 @@ export const KEYS = {
   /** Current instrument universe (UniverseInfo). */
   universe: `${PREFIX}:universe`,
   /** Time until which an exchange told us to stop sending REST requests (ban / rate limit). */
-  restPause: (exchange: ExchangeId) => `${PREFIX}:pause:${exchange}`,
+  restPause: (scope: RestScope) => `${PREFIX}:pause:${scope}`,
   /** Active and recently resolved signals of one scanner (published by the engine). */
   signals: (scanner: ScannerId) => `${PREFIX}:signals:${scanner}`,
   /** Status of every scanner (published by the engine). */
@@ -31,6 +31,10 @@ export const KEYS = {
   tradeFilter: `${PREFIX}:trades:filter`,
   /** Fast moves of the last minute and who moved first (collector → engine; Stage 7, 4.4). */
   leadLagMoves: `${PREFIX}:leadlag:moves`,
+  /** Live values of one exchange's spot pairs (collector → simulator, api; Stage 8, phase 5). */
+  spotMarket: (exchange: SpotExchangeId) => `${PREFIX}:spot:market:${exchange}`,
+  /** Spot pairs that are followed, with the perpetual each belongs to. */
+  spotInstruments: `${PREFIX}:spot:instruments`,
   /** Value of every open virtual position, once a second (simulator → api; Stage 8, Live tab). */
   simLive: `${PREFIX}:sim:live`,
 } as const;

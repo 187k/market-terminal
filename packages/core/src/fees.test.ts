@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { simTakerFee } from './fees.js';
+import { simSpotTakerFee, simTakerFee } from './fees.js';
 import { hashOf } from './hash.js';
 import { DEFAULT_TAKER_FEES } from './scanner-settings.js';
 import type { StoredFeeTiers } from './types/rates.js';
@@ -26,5 +26,13 @@ describe('hashOf', () => {
   it('does not depend on key order or undefined values', () => {
     expect(hashOf({ a: 1, b: [{ d: 1, c: 2 }] })).toBe(hashOf({ b: [{ c: 2, d: 1 }], a: 1, e: undefined }));
     expect(hashOf({ a: 1 })).not.toBe(hashOf({ a: 2 }));
+  });
+});
+
+describe('simSpotTakerFee', () => {
+  it("takes the owner's spot rate, else the published one, and never a perpetual's", () => {
+    expect(simSpotTakerFee('okx', { okx: 0.0008 })).toEqual({ rate: 0.0008, source: 'owner' });
+    expect(simSpotTakerFee('bybit', { okx: 0.0008 })).toEqual({ rate: 0.001, source: 'default' });
+    expect(() => simSpotTakerFee('gate', {})).toThrow(/no spot market/);
   });
 });

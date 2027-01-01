@@ -1,4 +1,12 @@
-import type { ExchangeId, Logger } from '@mip/core';
+import {
+  isSpotExchange,
+  restScope,
+  type ExchangeId,
+  type Logger,
+  type MarketKind,
+  type RestScope,
+  type SpotExchangeId,
+} from '@mip/core';
 import { ExchangeApiError } from '../base/errors.js';
 import type { RestClient } from '../base/rest-client.js';
 import { num } from '../base/symbols.js';
@@ -154,16 +162,25 @@ const ENDPOINTS: Record<ExchangeId, Endpoint> = {
   },
 };
 
+/** Spot books have the perpetuals' layout; sizes are base units everywhere (recorded 2027-01-01). */
+const SPOT_ENDPOINTS: Record<SpotExchangeId, Endpoint> = {
+  bybit: {
+    request: (s) => ({ path: '/v5/market/orderbook', query: { category: 'spot', symbol: s, limit: 50 } }),
+  },
+  binance: { request: (s) => ({ path: '/api/v3/depth', query: { symbol: s, limit: 50 } }), weight: 5 },
+  okx: ENDPOINTS.okx,
+};
+
 /** Fetches order books on demand, rate-limited per exchange and cached briefly. */
 export class DepthFetcher {
-  readonly #clients = new Map<ExchangeId, RestClient>();
+  readonly #clients = new Map<RestScope, RestClient>();
   readonly #cache = new Map<string, { book: OrderBook; at: number }>();
   readonly #log: Logger;
 
   constructor(
     logger: Logger,
     private readonly cacheMs = 5_000,
-    private readonly baseUrls: Partial<Record<ExchangeId, string>> = {},
+    private readonly baseUrls: Partial<Record<RestScope, string>> = {},
     /** Longest one book may take, waiting for the rate limiter included. */
     private readonly maxWaitMs = 10_000,
     /** Budget share and guarded fetch of the simulator (PublicRestOptions). */
@@ -177,13 +194,19 @@ export class DepthFetcher {
    * rate limit) and after `maxWaitMs` otherwise: callers report the book as missing instead of
    * waiting. Waiting for a ban used to hold up every scanner until the ban ended.
    */
-  async fetch(exchange: ExchangeId, symbol: string, contractSize: number): Promise<OrderBook> {
-    const key = `${exchange}:${symbol}`;
+  async fetch(
+    exchange: ExchangeId,
+    symbol: string,
+    contractSize: number,
+    market: MarketKind = 'perp',
+  ): Promise<OrderBook> {
+    const key = `${market}:${exchange}:${symbol}`;
     const hit = this.#cache.get(key);
     if (hit && Date.now() - hit.at < this.cacheMs) return hit.book;
-    const ep = ENDPOINTS[exchange];
+    if (market === 'spot' && !isSpotExchange(exchange)) throw new Error(`no spot order book for ${exchange}`);
+    const ep = market === 'spot' ? SPOT_ENDPOINTS[exchange as SpotExchangeId] : ENDPOINTS[exchange];
     const req = ep.request(symbol);
-    const client = this.#client(exchange);
+    const client = this.#client(restScope(exchange, market));
     const paused = client.health().pausedUntil;
     if (paused)
       throw new ExchangeApiError(
@@ -207,15 +230,15 @@ export class DepthFetcher {
   }
 
   /** REST pause per exchange (ban / rate limit), for health reporting. */
-  pausedUntil(exchange: ExchangeId): number | null {
-    return this.#clients.get(exchange)?.health().pausedUntil ?? null;
+  pausedUntil(scope: RestScope): number | null {
+    return this.#clients.get(scope)?.health().pausedUntil ?? null;
   }
 
-  #client(exchange: ExchangeId): RestClient {
-    let c = this.#clients.get(exchange);
+  #client(scope: RestScope): RestClient {
+    let c = this.#clients.get(scope);
     if (!c) {
-      c = createPublicRestClient(exchange, this.#log, this.baseUrls[exchange], this.rest);
-      this.#clients.set(exchange, c);
+      c = createPublicRestClient(scope, this.#log, this.baseUrls[scope], this.rest);
+      this.#clients.set(scope, c);
     }
     return c;
   }

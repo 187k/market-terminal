@@ -292,6 +292,25 @@ model Candle1m {
   @@map("candles_1m")
 }
 
+/// One-minute candles of the spot pairs of tracked coins on Bybit, Binance and OKX (Stage 8, phase 5).
+/// Same units as candles_1m (volume in base units, turnover in the quote currency), same retention
+/// (CANDLE_RETENTION_DAYS) and partitioning. Apart from the perpetuals: symbols are the same there.
+model SpotCandle1m {
+  exchange String
+  symbol   String
+  openTime DateTime @db.Timestamptz(3)
+  open     Float
+  high     Float
+  low      Float
+  close    Float
+  volume   Float?
+  turnover Float?
+
+  @@id([exchange, symbol, openTime])
+  @@index([openTime])
+  @@map("spot_candles_1m")
+}
+
 /// Every settled funding rate from the exchanges' history endpoints, written by the collector.
 /// FUNDING_SETTLEMENT_RETENTION_DAYS (0 = forever).
 model FundingSettlement {
@@ -698,6 +717,8 @@ model SimLeg {
   legNo           Int
   exchange        String
   symbol          String
+  /// "perp" | "spot": Bybit and Binance use one symbol for both.
+  market          String       @default("perp")
   asset           String
   quote           String
   /// 1 = long, -1 = short.

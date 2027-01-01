@@ -15,7 +15,7 @@ import { api } from '../api';
 import { toChartTime } from '../components/CandleChart';
 import { formatSignedPct, priceDecimals } from '../format';
 import { RealtimeContext, useTopic } from '../hooks';
-import { exName } from '../signalView';
+import { marketName } from '../signalView';
 import { candleInterval, gapSeries, isPair } from './position';
 
 type Leg = SimLivePosition['legs'][number];
@@ -23,29 +23,38 @@ const LONG = '#a8c7ff';
 const SHORT = '#d8a0ff';
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
+/** The spot chart has no live stream: its newest candles are read again this often. */
+const SPOT_REFRESH_MS = 60_000;
+
 /** Candles of one leg per asset unit: the exchange's own history plus its live tail. */
 function useLeg(leg: Leg | undefined, interval: CandleInterval) {
   const [history, setHistory] = useState<Candle[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { exchange, symbol } = leg ?? {};
+  const { exchange, symbol, market } = leg ?? {};
+  const spot = market === 'spot';
   const rt = useContext(RealtimeContext);
   useEffect(() => {
     if (!exchange || !symbol) return;
     let current = true;
     setHistory(null);
-    api.candles(exchange, symbol, interval).then(
-      (r) => current && setHistory(r.candles),
-      (e: Error) => current && setError(e.message),
-    );
+    const read = () =>
+      api.candles(exchange, symbol, interval, undefined, market).then(
+        (r) => current && (setHistory(r.candles), setError(null)),
+        (e: Error) => current && setError(e.message),
+      );
+    void read();
+    const timer = spot ? setInterval(() => void read(), SPOT_REFRESH_MS) : undefined;
     return () => {
       current = false;
+      clearInterval(timer);
     };
-  }, [exchange, symbol, interval]);
+  }, [exchange, symbol, market, spot, interval]);
   const load = useCallback(
-    () => (exchange && symbol ? api.terminal(exchange, symbol, interval) : Promise.resolve(null)),
-    [exchange, symbol, interval],
+    () => (exchange && symbol && !spot ? api.terminal(exchange, symbol, interval) : Promise.resolve(null)),
+    [exchange, symbol, spot, interval],
   );
-  const topic = exchange && symbol && rt ? (`terminal:${exchange}:${symbol}:${interval}` as const) : null;
+  const topic =
+    exchange && symbol && rt && !spot ? (`terminal:${exchange}:${symbol}:${interval}` as const) : null;
   const live = useTopic<TerminalLiveResponse | null>(topic, load, 5_000, () => undefined);
   return { history, tail: live.data?.candles ?? null, error };
 }
@@ -216,14 +225,14 @@ export function PositionChart({ p }: { p: SimLivePosition }) {
         <figcaption className="live-note">Loading candles…</figcaption>
       ) : second ? (
         <figcaption className="live-note">
-          <i style={{ background: LONG }} /> long {exName(first.exchange)} <i style={{ background: SHORT }} />{' '}
-          short {exName(second.exchange)} · below: gap{gap === null ? '' : ` ${formatSignedPct(gap, 3)}`},{' '}
+          <i style={{ background: LONG }} /> long {marketName(first)} <i style={{ background: SHORT }} />{' '}
+          short {marketName(second)} · below: gap{gap === null ? '' : ` ${formatSignedPct(gap, 3)}`},{' '}
           {interval}
           {p.legs.some((l) => l.exchange === 'hyperliquid') && ' · Hyperliquid in USDC'}
         </figcaption>
       ) : (
         <figcaption className="live-note">
-          {exName(first.exchange)}, {interval} candles of the last price
+          {marketName(first)}, {interval} candles of the last price
         </figcaption>
       )}
     </figure>

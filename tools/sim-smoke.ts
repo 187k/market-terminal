@@ -6,7 +6,8 @@
 //                                100 s in between, which has to be replayed from the stored candles
 //   npm run sim:smoke -- --pause the same pause without waiting for the hour (about 20 minutes)
 //   npm run sim:smoke -- --strategies  strategy B6 decides now on every coin with expensive funding, as
-//                                if it settled in an hour; closes after 90 s
+//                                if it settled in an hour, and A1 on five coins as if their funding were
+//                                0.1 % per interval; closes after 90 s
 //   … --keep                     leaves the throwaway database for a look (the next run drops it)
 //
 // It works in its own database "<name>_simsmoke", created for the run and dropped afterwards, so the
@@ -14,17 +15,26 @@
 // simulator's own guarded, rate-limited fetcher. Virtual money only.
 import { execSync } from 'node:child_process';
 import path from 'node:path';
-import { connectRedis, createRedis, readQuoteRate, readRestPauses, readView, writeRestPause } from '@mip/bus';
+import {
+  connectRedis,
+  createRedis,
+  readQuoteRate,
+  readRestPauses,
+  readSpotView,
+  readView,
+  writeRestPause,
+} from '@mip/bus';
 import { DepthFetcher } from '@mip/connectors';
-import { createLogger, loadDotEnv, simTakerFee, type SimPlan } from '@mip/core';
+import { createLogger, loadDotEnv, simSpotTakerFee, simTakerFee, type SimPlan } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
 import { moneyText } from '@mip/analytics';
 import { guardedFetch, SimBooks } from '../apps/simulator/src/books.js';
 import { SimBroker } from '../apps/simulator/src/broker.js';
 import { FundingBooker } from '../apps/simulator/src/funding.js';
 import { LiveContext } from '../apps/simulator/src/context.js';
-import { quotesOf, type Quote } from '../apps/simulator/src/quotes.js';
+import { quotesOf, spotPairsOf, spotQuotesOf, type Quote } from '../apps/simulator/src/quotes.js';
 import { B6B, B6BH } from '../apps/simulator/src/strategies/funding-time.js';
+import { SpotCarryWatch } from '../apps/simulator/src/strategies/spot-carry.js';
 import { PrismaSimStore } from '../apps/simulator/src/store.js';
 import type { VariantDef } from '../apps/simulator/src/registry.js';
 import { verifySimulator } from './verify-sim.js';
@@ -70,8 +80,8 @@ try {
     fetch: guardedFetch(),
   });
   const books = new SimBooks(depth, {
-    read: async (ex) => (await readRestPauses(redis, [ex]))[ex] ?? null,
-    write: (ex, until) => writeRestPause(redis, ex, until),
+    read: async (scope) => (await readRestPauses(redis, [scope]))[scope] ?? null,
+    write: (scope, until) => writeRestPause(redis, scope, until),
   });
   const variant: VariantDef = {
     id: 'SMOKE',
@@ -92,7 +102,10 @@ try {
     const b = new SimBroker({
       store,
       books,
-      fees: { taker: (ex, now) => simTakerFee(ex, null, {}, now) },
+      fees: {
+        taker: (ex, now, market) =>
+          market === 'spot' ? simSpotTakerFee(ex, {}) : simTakerFee(ex, null, {}, now),
+      },
       rate: () => rate,
       logger,
     });
@@ -106,6 +119,7 @@ try {
     const i = symbols(asset).find((x) => x.exchange === exchange);
     return i ? [{ exchange: i.exchange, symbol: i.symbol, side, notionalUsd: 1_000 }] : [];
   };
+  const spotRows = (await readSpotView(redis)).rows;
   const nextHour = Math.ceil(Date.now() / 3_600_000) * 3_600_000;
   const plan = (legs: SimPlan['legs'], p: Partial<SimPlan> = {}): SimPlan => ({
     legs,
@@ -128,6 +142,31 @@ try {
       'PEPE pair',
       plan([...leg('PEPE', 'bybit', 1), ...leg('PEPE', 'hyperliquid', -1)], { stop: null, target: null }),
     ],
+    // Spot bought, perpetual sold on the same exchange (A1's trade, phase 5).
+    ...(['bybit', 'binance', 'okx'] as const).map((ex, n): [string, SimPlan] => {
+      const perp = leg(['ETH', 'SOL', 'PEPE'][n]!, ex, -1);
+      const spot = spotRows.find(
+        (r) => r.instrument.exchange === ex && r.instrument.perp === perp[0]?.symbol,
+      );
+      return [
+        `spot ${ex}`,
+        plan(
+          spot
+            ? [
+                {
+                  exchange: ex,
+                  symbol: spot.instrument.symbol,
+                  market: 'spot',
+                  side: 1,
+                  notionalUsd: 1_000,
+                },
+                ...perp,
+              ]
+            : [],
+          { stop: null, target: null },
+        ),
+      ];
+    }),
     ['tight stop', plan(leg('SOL', 'bybit', 1), { stop: { kind: 'pct', pct: 0.0001 }, holdMs: 120_000 })],
   ];
   if (process.argv.includes('--strategies')) {
@@ -165,6 +204,27 @@ try {
           plans.push([`${def.id} ${q.asset}`, { ...d.plan, exitAt: Date.now() + 90_000 }]);
         else console.log(`${def.id} ${q.asset}: ${d && 'declined' in d ? d.declined : 'no decision'}`);
       }
+    // A1 decides on real prices, books and settlement history; only the funding rate is assumed.
+    const spotView = await readSpotView(redis);
+    const assumed = ['ETH', 'SOL', 'XRP', 'DOGE', 'PEPE'];
+    const pairs = spotPairsOf(spotView, spotQuotesOf(spotView), ctx.quotes())
+      .filter((p) => assumed.includes(p.spot.asset))
+      .map((p) => ({ ...p, perp: { ...p.perp, fundingRate: 0.001 } }));
+    const look = new LiveContext(admin, () => rate, logger, {
+      pairs: () => pairs,
+      feeRate: (q) =>
+        q.market === 'spot'
+          ? simSpotTakerFee(q.exchange, {}).rate
+          : simTakerFee(q.exchange, null, {}, Date.now()).rate,
+      book: (q) => books.book(q.exchange, q.symbol, q.contractSize, q.market),
+    });
+    look.setQuotes(ctx.quotes());
+    await look.refresh(Date.now());
+    const watch = new SpotCarryWatch();
+    for (const d of [...(await watch.run(look)), ...(await watch.run(look))]) {
+      if ('plan' in d) plans.unshift([`A1 ${d.asset}`, { ...d.plan, holdMs: 90_000 }]);
+      console.log(`A1 ${d.asset}: ${'plan' in d ? d.plan.reason : d.declined}`);
+    }
     console.log(`btc 24h ${ctx.btc24hPct()?.toFixed(2)} %, ${plans.length} plans from ${hot.size} coins`);
   }
   const now = Date.now();
@@ -195,7 +255,8 @@ try {
   const limitMs = overHour ? nextHour + 35 * 60_000 - started : long ? 30 * 60_000 : 100_000;
   while (Date.now() - started < limitMs) {
     rate = (await readQuoteRate(redis)) ?? rate;
-    broker.tick(await readView(redis), Date.now());
+    const [now1, spot1] = [await readView(redis), spotQuotesOf(await readSpotView(redis))];
+    broker.tick(now1, Date.now(), spot1);
     if (!restarted && Date.now() - started > 25_000) {
       await broker.settle();
       console.log(`restart with ${broker.openTrades.length} open trades`);
@@ -222,7 +283,7 @@ try {
   })) {
     const held = t.closedAt ? Math.round((t.closedAt.getTime() - t.openedAt.getTime()) / 1000) : null;
     console.log(
-      `${t.status.padEnd(8)} ${t.asset.padEnd(16)} exit=${t.exitReason ?? '—'} held=${held}s delay=${t.openedAt.getTime() - t.plannedAt.getTime()}ms notional=${t.notionalUsd} gross=${t.grossUsd} fees=${t.feesUsd} slippage=${t.slippageUsd} net=${t.netUsd} ${JSON.stringify(t.flags)} ${t.legs.flatMap((l) => l.fills.map((f) => `${l.exchange}:${f.source}`)).join(' ')}`,
+      `${t.status.padEnd(8)} ${t.asset.padEnd(16)} exit=${t.exitReason ?? '—'} held=${held}s delay=${t.openedAt.getTime() - t.plannedAt.getTime()}ms notional=${t.notionalUsd} gross=${t.grossUsd} fees=${t.feesUsd} slippage=${t.slippageUsd} net=${t.netUsd} ${JSON.stringify(t.flags)} ${t.legs.flatMap((l) => l.fills.map((f) => `${l.exchange}${l.market === 'spot' ? ' spot' : ''}:${f.source}@${f.price}`)).join(' ')}`,
     );
   }
   for (const f of await prisma.simFunding.findMany({ include: { leg: true }, orderBy: { id: 'asc' } }))

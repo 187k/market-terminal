@@ -10,4 +10,5 @@ export * from './overview.js';
 export * from './rates.js';
 export * from './lead-lag.js';
 export * from './sim-live.js';
+export * from './spot.js';
 export * from './view.js';

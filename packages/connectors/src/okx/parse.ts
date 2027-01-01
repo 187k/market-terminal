@@ -6,7 +6,17 @@ import {
   type MarketField,
   type TradeEvent,
 } from '@mip/core';
+import type { BusinessError } from '../base/rest-client.js';
 import { num, putNumbers, splitBase } from '../base/symbols.js';
+
+/** An error inside an HTTP 200 body (`code` other than "0"), for swaps and spot alike. */
+export function okxBodyError(body: unknown): BusinessError | null {
+  const b = body as { code?: unknown; msg?: string } | null;
+  if (!b || typeof b.code !== 'string' || b.code === '0') return null;
+  // 50011: rate limit reached; 50061: too many requests for this sub-account / IP
+  const limited = b.code === '50011' || b.code === '50061';
+  return { code: Number(b.code), message: b.msg ?? '', ...(limited ? { kind: 'rate_limited' } : {}) };
+}
 
 /**
  * OKX API v5, USDT-margined perpetual swaps (Stage 7, Phase 3, task 3.4). Payloads recorded

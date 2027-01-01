@@ -19,6 +19,7 @@ import type {
   MediaAddResponse,
   MediaChannelsResponse,
   MediaFeedResponse,
+  MarketKind,
   MarketOverviewResponse,
   MarketsResponse,
   PerpOverviewResponse,
@@ -215,9 +216,15 @@ export const api = {
       `/api/terminal/${exchange}/${encodeURIComponent(symbol)}?interval=${interval}`,
     ),
   /** Candles opening before `before` (the newest page when omitted), oldest first. */
-  candles: (exchange: ExchangeId, symbol: string, interval: CandleInterval, before?: number) =>
+  candles: (
+    exchange: ExchangeId,
+    symbol: string,
+    interval: CandleInterval,
+    before?: number,
+    market: MarketKind = 'perp',
+  ) =>
     request<CandlesResponse>(
-      `/api/terminal/${exchange}/${encodeURIComponent(symbol)}/candles?interval=${interval}${before ? `&before=${before}` : ''}`,
+      `/api/terminal/${exchange}/${encodeURIComponent(symbol)}/candles?interval=${interval}${before ? `&before=${before}` : ''}${market === 'spot' ? '&market=spot' : ''}`,
     ),
   notifications: () => request<NotificationsResponse>('/api/notifications'),
   alerts: () => request<AlertsResponse>('/api/alerts'),

@@ -1,9 +1,14 @@
 import {
   CANDLE_INTERVAL_MS,
+  isSpotExchange,
+  restScope,
   type Candle,
   type CandleInterval,
   type ExchangeId,
   type Logger,
+  type MarketKind,
+  type RestScope,
+  type SpotExchangeId,
 } from '@mip/core';
 import { ExchangeApiError } from '../base/errors.js';
 import type { RestClient } from '../base/rest-client.js';
@@ -248,6 +253,38 @@ const ENDPOINTS: Readonly<Record<ExchangeId, KlineEndpoint>> = {
   },
 };
 
+/**
+ * Spot candles (recorded 2027-01-01). Bybit and Binance send the perpetuals' layout. OKX does not: for
+ * spot `vol` is the base and `volCcy` the quote currency, where a swap has contracts and base units.
+ */
+const SPOT_ENDPOINTS: Readonly<Record<SpotExchangeId, KlineEndpoint>> = {
+  bybit: {
+    ...ENDPOINTS.bybit,
+    request: (symbol, interval, w) => {
+      const r = ENDPOINTS.bybit.request(symbol, interval, w);
+      return { ...r, query: { ...r.query, category: 'spot' } };
+    },
+  },
+  binance: {
+    ...ENDPOINTS.binance,
+    request: (symbol, interval, w) => ({
+      ...ENDPOINTS.binance.request(symbol, interval, w),
+      path: '/api/v3/klines',
+    }),
+    weight: () => 2,
+  },
+  okx: {
+    ...ENDPOINTS.okx,
+    parse: (b) => rows(b?.data).map((r) => candle(r?.[0], r?.[1], r?.[2], r?.[3], r?.[4], r?.[5], r?.[7])),
+  },
+};
+
+const endpointOf = (exchange: ExchangeId, market: MarketKind): KlineEndpoint => {
+  if (market === 'perp') return ENDPOINTS[exchange];
+  if (!isSpotExchange(exchange)) throw new Error(`no spot candles for ${exchange}`);
+  return SPOT_ENDPOINTS[exchange];
+};
+
 /** Caveats about an exchange's candles, shown under the terminal chart. */
 export const KLINE_NOTES: Readonly<Partial<Record<ExchangeId, readonly string[]>>> = {
   bingx: [
@@ -274,9 +311,10 @@ export function parseKlines(
   exchange: ExchangeId,
   body: unknown,
   q: Pick<KlineQuery, 'limit' | 'before' | 'contractSize'>,
+  market: MarketKind = 'perp',
 ): Candle[] {
   const byTime = new Map<number, Candle>();
-  for (const c of ENDPOINTS[exchange].parse(body, q.contractSize))
+  for (const c of endpointOf(exchange, market).parse(body, q.contractSize))
     if (plausible(c) && (q.before === undefined || c.openTime < q.before)) byTime.set(c.openTime, c);
   return [...byTime.values()].sort((a, b) => a.openTime - b.openTime).slice(-q.limit);
 }
@@ -292,8 +330,9 @@ export function klineRequest(
   interval: CandleInterval,
   q: Pick<KlineQuery, 'limit' | 'before'>,
   now: number,
+  market: MarketKind = 'perp',
 ): RequestSpec & { weight: number } {
-  const ep = ENDPOINTS[exchange];
+  const ep = endpointOf(exchange, market);
   const limit = Math.max(1, Math.min(Math.floor(q.limit), MAX_KLINES_PER_REQUEST));
   const end = q.before === undefined ? undefined : q.before - 1;
   const endOrNow = end ?? now;
@@ -309,12 +348,12 @@ export function klineRequest(
  * exchange's REST access is paused (ban or rate limit), never waiting for a ban to end.
  */
 export class KlineFetcher {
-  readonly #clients = new Map<ExchangeId, RestClient>();
+  readonly #clients = new Map<RestScope, RestClient>();
   readonly #log: Logger;
 
   constructor(
     logger: Logger,
-    private readonly baseUrls: Partial<Record<ExchangeId, string>> = {},
+    private readonly baseUrls: Partial<Record<RestScope, string>> = {},
     /** Longest one request may take, waiting for the rate limiter included. */
     private readonly maxWaitMs = 10_000,
   ) {
@@ -326,8 +365,9 @@ export class KlineFetcher {
     symbol: string,
     interval: CandleInterval,
     q: KlineQuery,
+    market: MarketKind = 'perp',
   ): Promise<Candle[]> {
-    const client = this.#client(exchange);
+    const client = this.#client(restScope(exchange, market));
     const paused = client.health().pausedUntil;
     if (paused)
       throw new ExchangeApiError(
@@ -335,7 +375,7 @@ export class KlineFetcher {
         `${exchange} REST requests paused until ${new Date(paused).toISOString()} (rate limit or ban)`,
         { exchange },
       );
-    const req = klineRequest(exchange, symbol, interval, q, Date.now());
+    const req = klineRequest(exchange, symbol, interval, q, Date.now(), market);
     const body = await client.request({
       method: req.method ?? 'GET',
       path: req.path,
@@ -346,23 +386,28 @@ export class KlineFetcher {
       retry: true,
       signal: AbortSignal.timeout(this.maxWaitMs),
     });
-    return parseKlines(exchange, body, {
-      limit: Math.min(q.limit, MAX_KLINES_PER_REQUEST),
-      contractSize: q.contractSize,
-      ...(q.before !== undefined ? { before: q.before } : {}),
-    });
+    return parseKlines(
+      exchange,
+      body,
+      {
+        limit: Math.min(q.limit, MAX_KLINES_PER_REQUEST),
+        contractSize: q.contractSize,
+        ...(q.before !== undefined ? { before: q.before } : {}),
+      },
+      market,
+    );
   }
 
   /** REST pause per exchange (ban / rate limit), for health reporting and ban sharing. */
-  pausedUntil(exchange: ExchangeId): number | null {
-    return this.#clients.get(exchange)?.health().pausedUntil ?? null;
+  pausedUntil(scope: RestScope): number | null {
+    return this.#clients.get(scope)?.health().pausedUntil ?? null;
   }
 
-  #client(exchange: ExchangeId): RestClient {
-    let c = this.#clients.get(exchange);
+  #client(scope: RestScope): RestClient {
+    let c = this.#clients.get(scope);
     if (!c) {
-      c = createPublicRestClient(exchange, this.#log, this.baseUrls[exchange]);
-      this.#clients.set(exchange, c);
+      c = createPublicRestClient(scope, this.#log, this.baseUrls[scope]);
+      this.#clients.set(scope, c);
     }
     return c;
   }

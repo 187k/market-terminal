@@ -24,6 +24,7 @@ import {
   SIM_RULES,
   type ExchangeId,
   type Logger,
+  type MarketKind,
   type QuoteRate,
   type SimExitReason,
   type SimFeeSource,
@@ -44,7 +45,7 @@ import type {
   Trade,
   VenueCheck,
 } from './model.js';
-import { fxOf, quoteKey, quotesOf, type Quote, type Quotes } from './quotes.js';
+import { fxOf, keyOf, placeOf, quoteKey, quotesOf, type Quote, type Quotes } from './quotes.js';
 
 const MINUTE = 60_000;
 /** Check times and excursions are written this often. */
@@ -70,7 +71,8 @@ const EXIT_RETRY_MAX_MS = 10_000;
 const MAX_BOOKS_COMPARED = 3;
 
 export interface FeeSource {
-  taker(exchange: ExchangeId, now: number): { rate: number; source: SimFeeSource };
+  /** `market` absent = perpetual. */
+  taker(exchange: ExchangeId, now: number, market?: MarketKind): { rate: number; source: SimFeeSource };
 }
 
 /** A variant's own exit rule, for exits that are not a price level or a time. */
@@ -116,6 +118,13 @@ interface Prepared {
   qty: number[];
   stepKnown: boolean;
 }
+
+const NO_QUOTES: Quotes = new Map();
+/** Spot is paid in full; the specification's leverage is for contracts. It changes no result. */
+const SPOT_LEVERAGE = 1;
+
+const leverageOf = (market: MarketKind, legs: number): number =>
+  market === 'spot' ? SPOT_LEVERAGE : legs > 1 ? SIM_RULES.leveragePair : SIM_RULES.leverageSingle;
 
 const venueOf = (p: Prepared) => ({ exchange: p.legs[0]!.q.exchange, symbol: p.legs[0]!.q.symbol });
 
@@ -190,8 +199,9 @@ export class SimBroker {
   }
 
   /** One second of work. Order books and writes run in the background; nothing here waits for them. */
-  tick(view: MarketView, now: number): void {
-    const quotes = quotesOf(view);
+  tick(view: MarketView, now: number, spot: Quotes = NO_QUOTES): void {
+    const perps = quotesOf(view);
+    const quotes = spot.size > 0 ? new Map([...perps, ...spot]) : perps;
     this.#quotes = quotes;
     this.#startEntries(now);
     for (const p of this.#positions.values()) if (!p.busy) this.#check(p, quotes, now);
@@ -234,7 +244,7 @@ export class SimBroker {
     if (!trade || !leg) return;
     trade.funding += amount;
     leg.funding += amount;
-    leg.liqPrice = isolatedLiquidationPrice({ ...isolated(leg), maintenanceRate: leg.maintenanceRate });
+    leg.liqPrice = liquidationOf(leg);
   }
 
   // --- Entries ----------------------------------------------------------------------------------
@@ -356,9 +366,11 @@ export class SimBroker {
     }
     if (usable.length === 0) return skip(problem.reason, problem.detail);
 
-    const count = usable[0]!.legs.length;
-    const leverage = count > 1 ? SIM_RULES.leveragePair : SIM_RULES.leverageSingle;
-    const needed = Math.max(...usable.map((u) => u.legs.reduce((n, l) => n + l.notionalUsd / leverage, 0)));
+    const needed = Math.max(
+      ...usable.map((u) =>
+        u.legs.reduce((n, l) => n + l.notionalUsd / leverageOf(l.q.market, u.legs.length), 0),
+      ),
+    );
     if (moneyNumber(account.balance) - this.#marginInUse(account.id) < needed)
       return skip('limit', 'not enough free margin');
 
@@ -384,7 +396,7 @@ export class SimBroker {
     const { chosen, fills, at } = result;
     const levels = { stop: chosen.option.stop, target: chosen.option.target };
     const trade = await this.#o.store.openTrade(
-      this.#newTrade(intent, account, levels, chosen.legs, fills, at, leverage, chosen.stepKnown, venues),
+      this.#newTrade(intent, account, levels, chosen.legs, fills, at, chosen.stepKnown, venues),
     );
     account.balance -= trade.fees;
     this.#track(trade);
@@ -403,8 +415,10 @@ export class SimBroker {
   ): Prepared | { reason: SimSkipReason; detail: string } {
     const legs: Prepared['legs'] = [];
     for (const l of option.legs) {
-      const q = quotes.get(quoteKey(l.exchange, l.symbol));
-      if (!q) return { reason: 'stale', detail: `no fresh price for ${l.symbol} on ${l.exchange}` };
+      if (l.market === 'spot' && l.side !== 1)
+        return { reason: 'rule', detail: 'a spot leg can only be bought' };
+      const q = quotes.get(quoteKey(l.exchange, l.symbol, l.market));
+      if (!q) return { reason: 'stale', detail: `no fresh price for ${l.symbol} on ${placeOf(l)}` };
       const fx = fxOf(q.quote, this.#o.rate(), now);
       if (fx === null)
         return { reason: 'stale', detail: `no fresh USDC rate for ${l.symbol} on ${l.exchange}` };
@@ -425,7 +439,10 @@ export class SimBroker {
    */
   async #cheapestFirst(usable: Prepared[], venues: VenueCheck[], now: number): Promise<Prepared[]> {
     if (usable.length === 1) return usable;
-    const feePct = (p: Prepared) => this.#o.fees.taker(p.legs[0]!.q.exchange, now).rate * 100;
+    const feePct = (p: Prepared) => {
+      const { exchange, market } = p.legs[0]!.q;
+      return this.#o.fees.taker(exchange, now, market).rate * 100;
+    };
     const top = usable
       .map((p) => {
         const { bid, ask } = p.legs[0]!.q;
@@ -437,7 +454,7 @@ export class SimBroker {
     const checked = await Promise.all(
       top.slice(0, MAX_BOOKS_COMPARED).map(async ({ p }) => {
         const leg = p.legs[0]!;
-        const book = await this.#o.books.book(leg.q.exchange, leg.q.symbol, leg.q.contractSize);
+        const book = await this.#o.books.book(leg.q.exchange, leg.q.symbol, leg.q.contractSize, leg.q.market);
         const f = this.#fill({ q: leg.q, orderSide: leg.side, qty: p.qty[0]!, fx: leg.fx }, book, now);
         const cost = typeof f === 'string' || f.slippagePct === null ? null : f.slippagePct + feePct(p);
         venues.push({ ...venueOf(p), costPct: cost, note: typeof f === 'string' ? f : null });
@@ -454,7 +471,6 @@ export class SimBroker {
     legs: readonly { q: Quote; side: SimSide }[],
     fills: readonly Fill[],
     at: number,
-    leverage: number,
     stepKnown: boolean,
     venues: VenueCheck[],
   ): NewTrade {
@@ -499,9 +515,11 @@ export class SimBroker {
       state: plan.state ?? {},
       legs: legs.map(({ q, side: legSide }, i) => {
         const open = fills[i]!;
+        const leverage = leverageOf(q.market, legs.length);
         const leg: Omit<Leg, 'id'> = {
           exchange: q.exchange,
           symbol: q.symbol,
+          market: q.market,
           asset: q.asset,
           quote: q.quote,
           side: legSide,
@@ -510,14 +528,14 @@ export class SimBroker {
           contractSize: q.contractSize,
           leverage,
           margin: toMoney(moneyNumber(open.notional) / leverage),
-          maintenanceRate: assumedMaintenanceRate(q.maxLeverage),
+          maintenanceRate: q.market === 'spot' ? 0 : assumedMaintenanceRate(q.maxLeverage),
           liqPrice: 0,
           nextFundingAt: q.nextFundingTime,
           fundingHours: q.fundingHours,
           funding: 0n,
           open,
         };
-        leg.liqPrice = isolatedLiquidationPrice({ ...isolated(leg), maintenanceRate: leg.maintenanceRate });
+        leg.liqPrice = liquidationOf(leg);
         return leg;
       }),
     };
@@ -536,7 +554,7 @@ export class SimBroker {
     entry: boolean,
   ): Promise<Quoted> {
     const books = await Promise.all(
-      orders.map((o) => this.#o.books.book(o.q.exchange, o.q.symbol, o.q.contractSize)),
+      orders.map((o) => this.#o.books.book(o.q.exchange, o.q.symbol, o.q.contractSize, o.q.market)),
     );
     const at = this.#now();
     const fills: Fill[] = [];
@@ -559,7 +577,7 @@ export class SimBroker {
     const f = takerFill({ side: o.orderSide, qty: o.qty, multiplier: o.q.multiplier, book, top: o.q.top });
     if (!f.ok) return f.reason;
     return {
-      ...this.#charge(o.q.exchange, o.qty, f.price, o.fx, at),
+      ...this.#charge(o.q, o.qty, f.price, o.fx, at),
       mid: f.mid,
       slippagePct: f.slippagePct,
       slippage: toMoney(fillSlippageUsd(o.orderSide, o.qty, f.price, f.mid, o.fx)),
@@ -569,8 +587,14 @@ export class SimBroker {
     };
   }
 
-  #charge(exchange: ExchangeId, qty: number, price: number, fx: number, at: number) {
-    const fee = this.#o.fees.taker(exchange, at);
+  #charge(
+    x: { exchange: ExchangeId; market: MarketKind },
+    qty: number,
+    price: number,
+    fx: number,
+    at: number,
+  ) {
+    const fee = this.#o.fees.taker(x.exchange, at, x.market);
     return {
       at,
       price,
@@ -602,7 +626,7 @@ export class SimBroker {
 
   #check(p: Position, quotes: Quotes, now: number): void {
     const { trade } = p;
-    const legs = trade.legs.map((l) => quotes.get(quoteKey(l.exchange, l.symbol)));
+    const legs = trade.legs.map((l) => quotes.get(keyOf(l)));
     if (legs.some((q) => q === undefined)) {
       // An exit already decided still has its deadline while prices are missing.
       if (p.exit && now - p.exit.since >= SIM_RULES.exitGiveUpMs)
@@ -729,7 +753,7 @@ export class SimBroker {
   /** A fill at a price that did not come from an order book. */
   #plainFill(l: Leg, price: number, at: number, source: 'candle' | 'liquidation', fx: number): Fill {
     return {
-      ...this.#charge(l.exchange, l.qty, price, fx, at),
+      ...this.#charge(l, l.qty, price, fx, at),
       mid: null,
       slippagePct: null,
       slippage: 0n,
@@ -802,7 +826,9 @@ export class SimBroker {
     const lastMinute = Math.floor(gap.to / MINUTE) * MINUTE;
     const minutes = (lastMinute - from) / MINUTE + 1;
     const stored = await Promise.all(
-      trade.legs.map((l) => this.#o.store.candles(l.exchange, l.symbol, from, gap.to + GAP_LOOK_AHEAD_MS)),
+      trade.legs.map((l) =>
+        this.#o.store.candles(l.exchange, l.symbol, from, gap.to + GAP_LOOK_AHEAD_MS, l.market),
+      ),
     );
     const complete = stored.every((c, i) => {
       if (!c.some((x) => x.openTime >= lastMinute)) return false;
@@ -941,7 +967,7 @@ export class SimBroker {
   openPnl(trade: Trade, quotes: Quotes, now: number): number | null {
     let n = 0;
     for (const l of trade.legs) {
-      const q = quotes.get(quoteKey(l.exchange, l.symbol));
+      const q = quotes.get(keyOf(l));
       const fx = fxOf(l.quote, this.#o.rate(), now);
       if (!q || fx === null) return null;
       n += openLegPnlUsd({
@@ -951,7 +977,7 @@ export class SimBroker {
         bid: q.bid,
         ask: q.ask,
         fx,
-        feeRate: this.#o.fees.taker(l.exchange, now).rate,
+        feeRate: this.#o.fees.taker(l.exchange, now, l.market).rate,
       });
     }
     return n;
@@ -1006,6 +1032,10 @@ function isolated(l: Omit<Leg, 'id'>) {
     feeRate: l.open.feeRate,
   };
 }
+
+/** Spot is owned outright: nobody closes it against the holder's will. */
+const liquidationOf = (l: Omit<Leg, 'id'>): number =>
+  l.market === 'spot' ? 0 : isolatedLiquidationPrice({ ...isolated(l), maintenanceRate: l.maintenanceRate });
 
 /** Whether the price has gone past the stop or the target since the decision. */
 export function passedLevel(

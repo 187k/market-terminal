@@ -1,11 +1,13 @@
 import { MAX_KLINES_PER_REQUEST, type KlineQuery } from '@mip/connectors';
-import type { Candle, CandleInterval, ExchangeId, InstrumentInfo, Logger } from '@mip/core';
+import type { Candle, CandleInterval, ExchangeId, InstrumentInfo, Logger, MarketKind } from '@mip/core';
 import type { PrismaClient } from '@mip/db';
 import { instrumentKey, type RequestPacer } from './pacer.js';
 
 const MINUTE = 60_000;
 /** A candle is stored once it closed this long ago (exchanges may still amend it right at close). */
 const CLOSE_MARGIN_MS = 10_000;
+/** OKX returns at most this many candles per request, whatever is asked; the others 500. */
+const SMALLEST_PAGE = 300;
 
 export interface CandleSource {
   fetch(ex: ExchangeId, symbol: string, interval: CandleInterval, q: KlineQuery): Promise<Candle[]>;
@@ -131,7 +133,7 @@ export class CandleSync {
     const byTime = new Map<number, Candle>();
     let end = before;
     // Newest page first, then older pages until `from` is reached.
-    for (let page = 0; page < Math.ceil(need / MAX_KLINES_PER_REQUEST) + 1; page++) {
+    for (let page = 0; page < Math.ceil(need / SMALLEST_PAGE) + 1; page++) {
       const limit = Math.min(MAX_KLINES_PER_REQUEST, Math.ceil((end - from) / MINUTE));
       if (limit <= 0) break;
       const got = await this.o.source.fetch(i.exchange, i.symbol, '1m', {
@@ -163,11 +165,15 @@ export class CandleSync {
   }
 }
 
-export function prismaCandleStore(prisma: PrismaClient): CandleStore {
+/** `market` picks the table: spot candles are stored apart (same symbols as the perpetuals). */
+export function prismaCandleStore(prisma: PrismaClient, market: MarketKind = 'perp'): CandleStore {
+  // Both models have the same columns, but Prisma types each delegate on its own.
+  const table =
+    market === 'spot' ? (prisma.spotCandle1m as unknown as typeof prisma.candle1m) : prisma.candle1m;
   return {
     async latest() {
       // Only recent partitions matter: older instruments refill at most CANDLE_BACKFILL_HOURS.
-      const rows = await prisma.candle1m.groupBy({
+      const rows = await table.groupBy({
         by: ['exchange', 'symbol'],
         where: { openTime: { gte: new Date(Date.now() - 7 * 86_400_000) } },
         _max: { openTime: true },
@@ -179,7 +185,7 @@ export function prismaCandleStore(prisma: PrismaClient): CandleStore {
       );
     },
     async insert(exchange, symbol, candles) {
-      const { count } = await prisma.candle1m.createMany({
+      const { count } = await table.createMany({
         data: candles.map((c) => ({ exchange, symbol, ...c, openTime: new Date(c.openTime) })),
         skipDuplicates: true,
       });

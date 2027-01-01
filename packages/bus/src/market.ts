@@ -6,6 +6,7 @@ import {
   type Field,
   type InstrumentInfo,
   type MarketField,
+  type RestScope,
   type UniverseInfo,
 } from '@mip/core';
 import { KEYS } from './keys.js';
@@ -77,19 +78,19 @@ export async function readInstruments(redis: Redis): Promise<StoredInstruments |
  * Records that an exchange paused us until `untilMs`, so a restarted collector keeps waiting
  * instead of sending a request into an active ban (which extends it). Expires with the pause.
  */
-export async function writeRestPause(redis: Redis, exchange: ExchangeId, untilMs: number): Promise<void> {
+export async function writeRestPause(redis: Redis, scope: RestScope, untilMs: number): Promise<void> {
   const ttl = untilMs - Date.now();
-  if (ttl > 0) await redis.set(KEYS.restPause(exchange), String(untilMs), 'PX', ttl);
+  if (ttl > 0) await redis.set(KEYS.restPause(scope), String(untilMs), 'PX', ttl);
 }
 
 export async function readRestPauses(
   redis: Redis,
-  exchanges: readonly ExchangeId[],
-): Promise<Partial<Record<ExchangeId, number>>> {
-  if (exchanges.length === 0) return {};
-  const raw = await redis.mget(...exchanges.map((e) => KEYS.restPause(e)));
-  const out: Partial<Record<ExchangeId, number>> = {};
-  exchanges.forEach((e, i) => {
+  scopes: readonly RestScope[],
+): Promise<Partial<Record<RestScope, number>>> {
+  if (scopes.length === 0) return {};
+  const raw = await redis.mget(...scopes.map((e) => KEYS.restPause(e)));
+  const out: Partial<Record<RestScope, number>> = {};
+  scopes.forEach((e, i) => {
     const until = Number(raw[i]);
     if (raw[i] && until > Date.now()) out[e] = until;
   });

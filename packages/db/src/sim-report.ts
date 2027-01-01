@@ -11,10 +11,12 @@ import {
   EXCHANGE_IDS,
   SIM_DELAYS_SEC,
   SIM_MAIN_DELAY_SEC,
+  SIM_OWN_SOURCES,
   SIM_RULES,
   type SimBreakdownRow,
   type SimControlDto,
   type SimDelayDto,
+  type SimOwnSource,
   type SimSkipReason,
   type SimVariantDetailDto,
   type SimVariantDto,
@@ -54,6 +56,8 @@ export interface ReportVariant {
     name?: string;
     description?: string[];
     scanner?: string | null;
+    /** Without a scanner: what the strategy looks at; absent = the funding schedule. */
+    source?: SimOwnSource;
     hedged?: boolean;
     horizonMs?: number;
     /** Compared with unselected carry (group A) instead of random entries. */
@@ -71,6 +75,8 @@ export interface ReportVariant {
 }
 
 const HOUR = 3_600_000;
+const placeOf = (l: { exchange: string; market: string }) =>
+  l.market === 'spot' ? `${l.exchange} spot` : l.exchange;
 const START = SIM_RULES.startBalanceUsd;
 const horizonOf = (v: ReportVariant) => v.meta.horizonMs ?? HOUR;
 const mean = (xs: readonly number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -164,6 +170,7 @@ export function buildSimReport(variants: readonly ReportVariant[], now: number):
       hypothesis: v.hypothesis,
       description: v.meta.description ?? [],
       scanner: v.meta.scanner ?? null,
+      source: v.meta.source ?? null,
       hedged: v.meta.hedged ?? false,
       wave: v.wave,
       stage: v.stage,
@@ -245,7 +252,7 @@ export function buildSimDetail(
       table('time', 'Time of day', (t) => timeOfDay(t.openedAt)),
       table('regime', 'Market regime', (t) => regimeOf(t.btc24hPct)),
       table('exit', 'Exit', (t) => t.exitReason ?? 'unknown'),
-      table('bot', 'Source', () => v.meta.scanner ?? 'funding schedule'),
+      table('bot', 'Source', () => v.meta.scanner ?? SIM_OWN_SOURCES[v.meta.source ?? 'funding-time']),
     ],
   };
 }
@@ -288,6 +295,7 @@ export async function loadSimReport(prisma: PrismaClient, only?: string): Promis
           orderBy: { legNo: 'asc' },
           select: {
             exchange: true,
+            market: true,
             side: true,
             asset: true,
             fills: { where: { kind: 'open' }, select: { notionalUsd: true } },
@@ -347,7 +355,7 @@ export async function loadSimReport(prisma: PrismaClient, only?: string): Promis
                   accountId: t.accountId,
                   asset: t.asset,
                   side: first.side,
-                  venue: pair ? `${first.exchange} / ${t.legs[1]!.exchange}` : first.exchange,
+                  venue: pair ? `${placeOf(first)} / ${placeOf(t.legs[1]!)}` : first.exchange,
                   openedAt: t.openedAt.getTime(),
                   closedAt: t.closedAt!.getTime(),
                   exitReason: t.exitReason,

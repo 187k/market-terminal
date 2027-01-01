@@ -13,7 +13,8 @@ import {
   VolatilityBook,
   type PrismaClient,
 } from '@mip/db';
-import { quoteKey, type Quote, type Quotes } from './quotes.js';
+import type { Book } from './books.js';
+import { quoteKey, type Quote, type Quotes, type SpotPair } from './quotes.js';
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -33,6 +34,16 @@ export interface Beta {
   beta: number;
   /** Common minutes behind it. */
   minutes: number;
+}
+
+/** Spot next to the perpetuals (strategy A1). */
+export interface SpotAccess {
+  /** Coins with fresh prices on both markets of one exchange. */
+  pairs(): readonly SpotPair[];
+  /** Taker fee of the quote's own market, fraction. */
+  feeRate(q: Quote): number;
+  /** The order book as of now; null when it cannot be had in time. */
+  book(q: Quote): Promise<Book | null>;
 }
 
 /**
@@ -60,6 +71,8 @@ export interface StrategyContext {
   btc24hPct(): number | null;
   /** State of a TWAP order followed by an open trade; null = nothing new known. */
   twapOver(findingKey: string, startedAt: number): string | null;
+  /** Absent in the backtest: no spot history is stored from before phase 5. */
+  readonly spot?: SpotAccess;
 }
 
 /** σ over a horizon: one-minute σ × √minutes, percent. */
@@ -142,6 +155,7 @@ export class LiveContext implements StrategyContext {
     private readonly prisma: PrismaClient,
     private readonly rateOf: () => QuoteRate | null,
     logger: Logger,
+    readonly spot?: SpotAccess,
   ) {
     this.#log = logger.child({ component: 'context' });
     this.#volatility = new VolatilityBook(prismaVolatilitySource(prisma));

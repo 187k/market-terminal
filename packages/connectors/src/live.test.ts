@@ -7,9 +7,20 @@
  * MEXC_REST_URL / MEXC_WS_URL are honoured for networks where MEXC's documented hosts are blocked.
  */
 import { describe, expect, it } from 'vitest';
-import { EXCHANGE_IDS, type ExchangeId, type MarketField, type MarketUpdate } from '@mip/core';
+import {
+  EXCHANGE_IDS,
+  SPOT_EXCHANGE_IDS,
+  type ExchangeId,
+  type MarketField,
+  type MarketUpdate,
+} from '@mip/core';
 import type { ExchangeConnector, MarketSink } from './base/connector.js';
-import { CONNECTOR_CAPABILITIES, CONNECTOR_FACTORIES } from './registry.js';
+import {
+  CONNECTOR_CAPABILITIES,
+  CONNECTOR_FACTORIES,
+  SPOT_CAPABILITIES,
+  SPOT_CONNECTOR_FACTORIES,
+} from './registry.js';
 import { silentLogger, waitFor } from './test-support/servers.js';
 
 const LIVE = process.env.LIVE_TESTS === '1';
@@ -25,14 +36,26 @@ function endpointsFor(exchange: ExchangeId) {
 }
 
 describe.skipIf(!LIVE)('live exchanges', () => {
-  for (const exchange of EXCHANGE_IDS.filter((e) => !only || only.includes(e))) {
-    it(`${exchange}: streams every promised field and recovers from a dropped connection`, async () => {
+  const feeds = [
+    ...EXCHANGE_IDS.map((exchange) => ({
+      exchange,
+      market: 'perpetuals',
+      factory: CONNECTOR_FACTORIES[exchange]!,
+      capabilities: CONNECTOR_CAPABILITIES[exchange]!,
+    })),
+    ...SPOT_EXCHANGE_IDS.map((exchange) => ({
+      exchange,
+      market: 'spot',
+      factory: SPOT_CONNECTOR_FACTORIES[exchange],
+      capabilities: SPOT_CAPABILITIES[exchange],
+    })),
+  ].filter((f) => !only || only.includes(f.exchange) || only.includes(f.market));
+  for (const { exchange, market, factory, capabilities } of feeds) {
+    it(`${exchange} ${market}: streams every promised field and recovers from a dropped connection`, async () => {
       const updates: MarketUpdate[] = [];
       const sink: MarketSink = { market: (_e, u) => updates.push(u), instruments: () => undefined };
       const endpoints = endpointsFor(exchange);
-      const connector: ExchangeConnector & { dropConnections(reason?: string): void } = CONNECTOR_FACTORIES[
-        exchange
-      ]!({
+      const connector: ExchangeConnector & { dropConnections(reason?: string): void } = factory({
         logger: silentLogger,
         sink,
         ...(endpoints ? { endpoints } : {}),
@@ -44,9 +67,7 @@ describe.skipIf(!LIVE)('live exchanges', () => {
         const symbols = [pick('BTC'), pick('ETH')].filter((s): s is string => Boolean(s));
         expect(symbols).toHaveLength(2);
 
-        const wsFields = (
-          Object.entries(CONNECTOR_CAPABILITIES[exchange]!) as [MarketField, { source: string }][]
-        )
+        const wsFields = (Object.entries(capabilities) as [MarketField, { source: string }][])
           .filter(([, c]) => c.source === 'ws')
           .map(([f]) => f);
         const seenSince = (since: number) => {
@@ -81,7 +102,7 @@ describe.skipIf(!LIVE)('live exchanges', () => {
         const health = connector.health();
         expect(health.state).toBe('ok');
         console.log(
-          `${exchange}: ${symbols.join(', ')}; ${updates.filter((u) => u.connection).length} WS updates; ` +
+          `${exchange} ${market}: ${symbols.join(', ')}; ${updates.filter((u) => u.connection).length} WS updates; ` +
             `reconnected after ${health.connections.map((c) => c.reconnects).join('/')} drop(s) ` +
             `in ${(Date.now() - dropped) / 1000} s including fresh data`,
         );

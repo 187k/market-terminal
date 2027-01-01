@@ -45,12 +45,12 @@ describe('NewEvents', () => {
 describe('pulseOf', () => {
   it('runs along the lines the event belongs to', () => {
     expect(pulseOf(event('s1', { kind: 'signal', variantId: null, source: 'carry' }))).toMatchObject({
-      lines: [['source:carry']],
+      lines: ['source:carry'],
       tone: 'ice',
     });
-    expect(pulseOf(event('i5', { kind: 'skip' }))).toMatchObject({ lines: [['strategy:B1']], tone: 'none' });
+    expect(pulseOf(event('i5', { kind: 'skip' }))).toMatchObject({ lines: ['strategy:B1'], tone: 'none' });
     expect(pulseOf(event('o7'))).toMatchObject({
-      lines: [['strategy:B1'], ['position:7', 'more:B1']],
+      lines: ['strategy:B1', 'position:7'],
       reversed: false,
     });
   });
@@ -75,6 +75,7 @@ it('follows a line from end to end', () => {
 const leg = (exchange: 'okx' | 'gate', side: 1 | -1, asset = 'ETH') => ({
   exchange,
   symbol: `${asset}_${exchange}`,
+  market: 'perp' as const,
   asset,
   side,
   multiplier: 1,
@@ -150,7 +151,7 @@ describe('position chart', () => {
 
   it('fits the candle length to the holding time', () => {
     const held = (h: number) => candleInterval({ openedAt: T0, expiresAt: T0 + h * 3_600_000 });
-    expect([held(1), held(4), held(24), held(72)]).toEqual(['1m', '1m', '5m', '15m']);
+    expect([1, 4, 24, 72, 14 * 24].map(held)).toEqual(['1m', '1m', '5m', '15m', '1h']);
   });
 
   it('computes the gap only where both exchanges have a candle', () => {

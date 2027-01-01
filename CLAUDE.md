@@ -55,6 +55,7 @@ Work is done in stages (`prompt.md` §8). Run the tests and verify the result af
   - Gross and net are reported separately.
   - A result is labelled **preliminary** whenever fees are defaults, books are missing or thin, or funding is missing.
   - Compare only compatible instruments: perp vs perp, multiplier-normalised, and quotes flagged when they are mixed USDT and USDC.
+  - Spot (Stage 8, phase 5: Bybit, Binance, OKX) is stored apart from the perpetuals and compared with them only for a basis (`basisPct`). Bybit and Binance use one symbol for both, so every key, query or map that can hold spot carries `market`.
 
 **Exchange differences.** Hyperliquid quotes in USDC and has an oracle price, not an index (`indexKind: 'oracle'`). Show these differences; don't hide them.
 
@@ -179,6 +180,7 @@ npm run verify               # read-only check of the running system: prices, fi
 npm run sim:stage            # Stage 8: list variants; moving one between stages is the owner's decision only
 npm run sim:smoke            # Stage 8: virtual trades at real order books in a throwaway database, ledger recomputed
 npm run sim:backtest -- --data   # Stage 8: what history is stored; without --data it replays B1, B3, B4, B6, C2 (read-only, heavy)
+npm run record -- bybit-spot  # spot fixtures; also okx-spot, binance-spot
 npm run record:live          # Stage 8: record the Live tab's preview (#/live-preview, development only) from a running stack; read-only
 npm run soak -- --minutes 60 # sample health, resources, Telegram outcomes; summary in soak/
 docker compose --profile app up -d --build   # full stack on http://localhost:8080

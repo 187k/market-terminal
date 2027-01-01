@@ -9,8 +9,8 @@ Specification: [stage-8-prompt.md](stage-8-prompt.md). Open problems and ways ou
 | 2 | First wave live: A2, B1, B3, B6, B8, C1, C4 | Running since 2026-12-28 15:50 UTC (§13) |
 | 3 | Statistics, Demo page, daily message | Done (§14) |
 | 3B | Live tab | Done (§15 look, §16 live data) |
-| 4 | Backtest | Built on 2027-01-01 (§17), waiting for the owner's confirmation |
-| 5 | Spot, A1 | Not started |
+| 4 | Backtest | Done (§17) |
+| 5 | Spot, A1 | Done, accepted by the owner (§18) |
 | 6 | Second wave | Not started |
 
 Evidence tags: [L] measured on the local database or run on this PC, [C] read in the code, [?] not verified.
@@ -411,7 +411,8 @@ The prompt (§10) asks for a static screen first. This is that screen; nothing i
 | Page: strip, market, sources, strategies, positions, feed | `apps/web/src/live/LivePage.tsx` |
 | Panels for a strategy, a position and a source | `apps/web/src/live/LivePanel.tsx` |
 | Sphere and lines on a canvas under the HTML cards | `apps/web/src/live/flow.ts` |
-| Level bar, sharing of places among strategies | `apps/web/src/live/levels.ts` |
+| Board: place, zoom, layout of positions (§16) | `apps/web/src/live/board.ts` |
+| Level bar | `apps/web/src/live/levels.ts` |
 | Recording, its tool, the development-only entry | `recorded.json`, `tools/record-live.ts`, `LivePreview.tsx`, `App.tsx` |
 
 Labels and number formats shared with the Demo page moved to `apps/web/src/simLabels.ts`, the page tabs to `PageTabs.tsx`.
@@ -437,9 +438,9 @@ Made on a second PC that has no simulator history, in a throwaway PostgreSQL and
 
 ### Checked
 
-- **Tests**: level bar for both sides, a price beyond the stop, missing prices; sharing of places; number and colours of strands.
+- **Tests**: level bar for both sides, a price beyond the stop, missing prices; number and colours of strands.
 - **In the browser** at 1920 × 1080, 1440 × 900 and 390 × 844: no sideways scrolling, no errors from the page.
-- **Load**, with a temporary multiplied copy of the recording: 14 strategies and 100 positions fit at 1440 × 900 (the rest is counted in "+N more"); one drawing of the busiest case takes about 5 ms of script time.
+- **Load**, with a temporary multiplied copy of the recording: 14 strategies and 100 positions; one drawing of the busiest case takes about 5 ms of script time.
 - **Build**: no file of the preview and nothing of the recording in `dist`.
 
 The steps left open here (live data, pulses, search, chart, failure screens) are described in §16. The preview stays for work on the look; `npm run record:live` now records the server's own answer.
@@ -474,6 +475,20 @@ PostgreSQL ledger ── read again only when it changed ───────�
 - **Pulses** run only for events that are new since the last answer and at most 15 s old: signal to source, decision to strategy, entry on to its position, exit back from it. Nothing is replayed after a reconnect, a switch of the delay or a hidden tab. Without events no frame is drawn. `prefers-reduced-motion` switches them off.
 - **Chart**: candles of the exchange per coin, with signal, entry, stop and target. A pair shows both prices and the gap. The chart uses the terminal's candle source, so it asks the exchange only while the panel is open.
 - **Search** (`Ctrl/⌘+K`) is plain text over strategies, sources, open positions and the latest 200 trades. A finished trade opens on the Demo page.
+
+### The scene is a board
+
+Since 2027-01-01, at the owner's request. Before, the cards were squeezed into the window: in a low window the page was cut off, cards overlapped, and the panel covered the positions.
+
+- **Cards have a fixed size and place** on a sheet; the stage is a window on it. More strategies or positions make the sheet larger, never the cards smaller. Every position has its card ("+N more" is gone).
+- **Move**: drag anywhere, also on a card, with the mouse or a finger; arrow keys. **Zoom**: wheel, pinch, `+` and `−`. **Show all**: button or `0`.
+- **Untouched, it shows everything** and follows the window, down to 50 %. Once moved by hand, it stays where it was put until "Show all".
+- **The panel has a column of its own**, and its card moves into sight. Closing it puts an untouched board back.
+- **The events can be folded** to one line; the browser remembers it.
+- Below 1,000 px of width the page is a list, as before (the limit was 1,212 px).
+- Moving happens outside React. The lines are drawn through the same view and stay sharp; during a movement the last drawing moves along and is renewed as often as that is cheap.
+
+Checked with the recording and on the live accounts at 1024 × 768, 1366 × 650, 1440 × 900, 1920 × 1080 and 390 × 844: with all variants unfolded no card overlaps another and none is outside the board. With 14 strategies and 100 positions (a multiplied recording) moving runs at 89 to 164 frames a second and zooming at 161 on this PC. Not checked: a real touch screen and a touchpad.
 
 ### When something is missing
 
@@ -598,3 +613,82 @@ The owner chose 21 days on 2027-01-01 (`MARKET_SNAPSHOT_RETENTION_DAYS` and `TRA
 | 14 days | about 5 GB | 11 |
 | **21 days (in use)** | about 10 GB | 18 |
 | 35 days, like candles | about 19 GB | 32 |
+
+## 18. Phase 5: spot prices and A1
+
+### Spot data
+
+| Part | How |
+| --- | --- |
+| Exchanges | Bybit, Binance, OKX |
+| Pairs | USDT pairs of coins whose perpetual is tracked on the same exchange: 134, 137 and 116 on 2027-01-01. Tokenised stocks, commodities and Bybit's "adventure" pairs (double fee) are left out |
+| Matching | An exchange names a coin alike on both markets, so its base code decides, multiplier removed (`1000PEPEUSDT` ↔ `PEPEUSDT`) |
+| Live values | Last, best bid and ask with sizes, 24 h turnover. WebSocket: Bybit `tickers` + `orderbook.1`, OKX `tickers`, Binance `@ticker` |
+| Order books | On demand, 50 levels, through the simulator's guarded fetcher. New allowed address: `api.binance.com/api/v3/depth` |
+| Candles | One-minute, table `spot_candles_1m`, kept `CANDLE_RETENTION_DAYS`; about 0.1 GB a day, 3.3 GB at 35 days |
+| Code | `packages/connectors/src/<exchange>/spot.ts`, `apps/collector/src/spot.ts`, `packages/bus/src/spot.ts`; fixtures with `npm run record -- bybit-spot` |
+| Switch | `SPOT_ENABLED` (default true) |
+
+**Apart from the perpetuals.** Bybit and Binance use one symbol for both markets, so a mix-up would look like valid data. Spot has its own Redis keys, collector state, candle table, keys in the simulator and a `market` column in `sim_legs`. Strategies that go through the perpetuals of a coin never see a spot price. The two meet in one place, the basis.
+
+What differs between the markets [L]:
+
+- **OKX**: for spot, sizes are coins, `volCcy24h` is the turnover in USDT and a candle's `vol` is the coin volume. For swaps the same fields are contracts and coins.
+- **Bybit**: the spot `tickers` stream has no bid and ask.
+- **Binance**: another host with its own weight limit (6,000 a minute) and its own bans (`mip:pause:binance-spot`). A spot order book carries no time.
+
+### A1 as built
+
+- **Look** every 30 s at all pairs with fresh prices on both markets. Positive funding only.
+- **Expected net** = funding over the better of 3 or 9 settlements − four fees − both spreads. The arithmetic of the Carry bot with a long leg that pays nothing: the next settlement counts in full, later ones by how often the sign held in the last nine.
+- **At the best prices first**, then with both real order books for $1,000. At least 0.1 % is needed both times.
+- **Exit**: two settlements in a row against it; outlook negative after a settlement (as in A2); closing now would keep 80 % of the expected profit; 14 days.
+
+Definitions the prompt left open:
+
+| Topic | Definition |
+| --- | --- |
+| One opportunity | One coin in one settlement period, at the first moment the condition holds, not in the first 2 minutes after a settlement. Several exchanges: the best expected net |
+| Books too expensive | Recorded as declined, looked at again after 10 minutes |
+| Spot leg | Paid in full, 1x, no liquidation, no funding. The prompt says 2x per leg, but 2x spot would be a loan whose interest is unknown. No effect on the result; five trades need $7,500 of margin |
+| "Forecast for the remaining time" | As in A2: the sign of the live rate decides. So this rule usually acts before "two settlements in a row" |
+| Spot fee | `SIM_SPOT_TAKER_FEES`, else the published 0.1 % (then `feesAssumed`). Perpetual tiers are never used for spot |
+| Coin for the fee | A real spot purchase pays its fee in the coin bought. Here it is charged in USD, as everywhere |
+| Basis above 5 % | No entry: as in the Carry bot, more is a broken price or another coin |
+| Control | Spot–perp carry on BTC and ETH on the same exchange at the same time. Their spot spread (about 0.001 %) is not stored and counted as zero, which favours the control |
+
+A1 is the twelfth variant in the registry. The versions of the other eleven did not change.
+
+### What to expect from A1
+
+**Rare entries.** On 2027-01-01 no coin qualified: the best was 0.22 % below zero after costs. Most coins paid 0.01 % per 8 h, and four fees alone are 0.30 to 0.31 %.
+
+A rough look at the stored settlements from 2026-11-18 to 2027-01-01, with the settled rate in place of the live one and 0.05 % for the spreads:
+
+| | |
+| --- | --- |
+| Settlements at which a coin would have qualified | 78, on 14 coins; 1 to 4 coins on a day, none on many days |
+| Expected net, mean | +0.42 % |
+| Net if held for nine settlements, mean | **−0.09 %** |
+| Positive after costs | 31 of 78 |
+
+High funding faded faster than the sign rule assumes. This is no backtest: no prices, no early exit, overlapping cases. It changes no parameter, but A1 starts from a poor prior.
+
+### Checked
+
+- **Tests**: 1,036 in total. New: recorded payloads of all three exchanges, filters, empty sides of a book, batches, matching, stale spot data, every entry and exit rule of A1, the spot leg in the broker (fee, margin, liquidation, funding, gap), the address list, routes.
+- **Live connectors**: every field on all three exchanges, and again after a cut connection.
+- **Live, throwaway database**: spot–perp trades at real order books on all three exchanges; A1's whole path from the look to the ledger, with an assumed funding of 0.1 %; a pause of 100 s replayed from the spot candles. No mismatch.
+- **Main stack**: 387 pairs fresh, no missing minute in the stored spot candles, no HTTP 429 in the first 25 minutes; three requests timed out or broke off and were retried. Each of the three collector restarts cost one or two minutes of trade flow. Ledger and open results recomputed: 0 mismatches.
+- **Browser** at 1440 × 900, 1920 × 1080 and 390 × 844: A1's card, a position with a spot leg, both charts, the trade page.
+
+### Not checked
+
+- **A real A1 entry, its funding and its exit**: nothing qualified yet.
+- The weekly control of A1, a ban of Binance spot, and days of running.
+
+### Found on the way
+
+- **The sixth strategy card covered the event feed** on a 900 px high screen. The scene became a board (§16).
+- **OKX candles after a long outage**: OKX returns at most 300 per request, and the refill stopped after 1,200 of 1,440 minutes. Fixed; it concerned the perpetuals as well.
+- **The clock of this PC is 1.6 s ahead** ([Problem-Solution.md](Problem-Solution.md), 1.7).

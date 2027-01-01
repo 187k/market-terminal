@@ -1,21 +1,27 @@
 // Test helper (not a test file): an in-memory ledger, order books and a market view.
-import { buildView, type MarketView } from '@mip/bus';
+import { buildSpotView, buildView, type MarketView, type SpotView } from '@mip/bus';
 import {
   available,
   createLogger,
   MARKET_FIELDS,
+  SPOT_FIELDS,
   unavailable,
   type ExchangeId,
   type InstrumentInfo,
   type MarketField,
+  type MarketKind,
   type QuoteRate,
   type SimPlan,
+  type SpotExchangeId,
+  type SpotInstrument,
+  type SpotRow,
   type UniverseInfo,
 } from '@mip/core';
 import type { GapCandle } from '@mip/analytics';
 import type { Book, BookSource } from './books.js';
 import { SimBroker, type BrokerOptions } from './broker.js';
 import { FundingBooker } from './funding.js';
+import { quoteKey, spotQuotesOf } from './quotes.js';
 import type {
   Account,
   Closing,
@@ -177,6 +183,7 @@ export class MemoryStore implements SimStore {
             id: l.id,
             exchange: l.exchange,
             symbol: l.symbol,
+            market: l.market,
             known: own(l.id).map((f) => f.settleAt),
           })),
         };
@@ -197,8 +204,8 @@ export class MemoryStore implements SimStore {
   async markBefore() {
     return this.marks;
   }
-  async candles(exchange: string, symbol: string, from: number, to: number) {
-    return (this.candleRows.get(`${exchange}:${symbol}`) ?? []).filter(
+  async candles(exchange: string, symbol: string, from: number, to: number, market?: MarketKind) {
+    return (this.candleRows.get(quoteKey(exchange, symbol, market)) ?? []).filter(
       (c) => c.openTime >= from && c.openTime <= to,
     );
   }
@@ -213,6 +220,8 @@ export class MemoryStore implements SimStore {
 export interface Venue {
   exchange: ExchangeId;
   symbol: string;
+  /** Absent = perpetual. */
+  market?: MarketKind;
   asset: string;
   /** Per contract base unit. */
   price: number;
@@ -229,7 +238,55 @@ export interface Venue {
   instrument?: Partial<InstrumentInfo>;
 }
 
-export function viewOf(venues: readonly Venue[], now: number): MarketView {
+/** The spot venues alone, as the simulator reads them; each belongs to the perpetual of its coin. */
+export function spotViewOf(venues: readonly Venue[], now: number): SpotView {
+  const spot = venues.filter((v) => v.market === 'spot');
+  const exchanges = [...new Set(spot.map((v) => v.exchange as SpotExchangeId))];
+  const on = (ex: string) => spot.filter((v) => v.exchange === ex);
+  return buildSpotView(
+    exchanges.map((exchange) => ({
+      exchange,
+      ts: now,
+      rows: on(exchange).map((v) => {
+        const half = v.half ?? 0;
+        const values = [v.price, v.price - half, v.price + half, v.size ?? 1e9, v.size ?? 1e9, 1e9];
+        return {
+          symbol: v.symbol,
+          fields: Object.fromEntries(
+            SPOT_FIELDS.map((f, i) => [f, v.stale ? unavailable('stale') : available(values[i]!, now)]),
+          ) as SpotRow['fields'],
+        };
+      }),
+    })),
+    {
+      ts: now,
+      instruments: Object.fromEntries(
+        exchanges.map((ex) => [
+          ex,
+          on(ex).map(
+            (v) =>
+              ({
+                exchange: ex,
+                symbol: v.symbol,
+                quote: 'USDT',
+                multiplier: v.multiplier ?? 1,
+                assetId: v.asset.toLowerCase(),
+                assetSymbol: v.asset,
+                perp:
+                  venues.find((p) => p.market !== 'spot' && p.exchange === ex && p.asset === v.asset)
+                    ?.symbol ?? '',
+                ...v.instrument,
+              }) as SpotInstrument,
+          ),
+        ]),
+      ),
+    },
+    now,
+  );
+}
+
+export function viewOf(all: readonly Venue[], now: number): MarketView {
+  const venues = all.filter((v) => v.market !== 'spot');
   const exchanges = [...new Set(venues.map((v) => v.exchange))];
   const assets = [...new Set(venues.map((v) => v.asset))];
   return buildView(
@@ -319,6 +376,7 @@ export function viewOf(venues: readonly Venue[], now: number): MarketView {
 
 export const BTC: Venue = { exchange: 'bybit', symbol: 'BTCUSDT', asset: 'BTC', price: 100 };
 export const FEE = 0.0005;
+export const SPOT_FEE = 0.001;
 
 export function planOf(p: Partial<SimPlan> = {}): SimPlan {
   return {
@@ -373,11 +431,13 @@ export async function kit(
   for (let i = 0; i < accounts; i++) store.balances.set(i + 1, 10_000n * 100_000_000n);
   let seq = 0;
   const books: BookSource = {
-    async book(exchange, symbol) {
-      const key = `${exchange}:${symbol}`;
+    async book(exchange, symbol, _size, market = 'perp') {
+      const key = quoteKey(exchange, symbol, market);
       k.requests.push(key);
       if (k.books.has(key)) return k.books.get(key)!;
-      const v = k.venues.find((x) => x.exchange === exchange && x.symbol === symbol)!;
+      const v = k.venues.find(
+        (x) => x.exchange === exchange && x.symbol === symbol && (x.market ?? 'perp') === market,
+      )!;
       const h = v.half ?? 0;
       return { bids: [[v.price - h, 1e9]], asks: [[v.price + h, 1e9]], ts: k.now };
     },
@@ -386,7 +446,9 @@ export async function kit(
     k.broker = new SimBroker({
       store,
       books,
-      fees: { taker: () => ({ rate: FEE, source: 'account' }) },
+      fees: {
+        taker: (_ex, _now, market) => ({ rate: market === 'spot' ? SPOT_FEE : FEE, source: 'account' }),
+      },
       rate: () => k.rate,
       logger,
       now: () => k.now,
@@ -410,7 +472,7 @@ export async function kit(
     requests: [],
     async step(ms = SEC) {
       k.now += ms;
-      k.broker.tick(viewOf(k.venues, k.now), k.now);
+      k.broker.tick(viewOf(k.venues, k.now), k.now, spotQuotesOf(spotViewOf(k.venues, k.now)));
       await k.broker.settle();
     },
     async run(ms) {

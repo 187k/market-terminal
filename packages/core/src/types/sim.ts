@@ -1,5 +1,6 @@
 import type { ExchangeId } from './exchanges.js';
 import type { ScannerId } from './scanners.js';
+import type { MarketKind } from './spot.js';
 
 /**
  * Stage 8: demo trading of strategies on virtual accounts. Everything here describes simulated
@@ -58,6 +59,8 @@ export type SimTriggerKind = 'fired' | 'updated' | 'ended';
 export interface SimLegPlan {
   exchange: ExchangeId;
   symbol: string;
+  /** Absent = perpetual. A spot leg can only be bought. */
+  market?: MarketKind;
   side: SimSide;
   /** Opening notional, USDT ($1,000; the BTC hedge leg uses $1,000 × beta). */
   notionalUsd: number;
@@ -181,6 +184,8 @@ export interface SimVariantDto {
   description: string[];
   /** Bot whose findings it trades; null = its own schedule. */
   scanner: string | null;
+  /** Without a bot: what it looks at instead; null = the funding schedule. */
+  source?: SimOwnSource | null;
   hedged: boolean;
   wave: number;
   stage: SimStage;
@@ -230,7 +235,7 @@ export interface SimTradeDto {
   delaySec: number;
   asset: string;
   status: 'open' | 'closed' | 'failed';
-  legs: { exchange: ExchangeId; symbol: string; side: SimSide }[];
+  legs: { exchange: ExchangeId; symbol: string; market: MarketKind; side: SimSide }[];
   openedAt: number;
   closedAt: number | null;
   exitReason: string | null;
@@ -273,6 +278,7 @@ export interface SimTradeDetailDto extends SimTradeDto {
   legDetails: {
     exchange: ExchangeId;
     symbol: string;
+    market: MarketKind;
     asset: string;
     quote: string;
     side: SimSide;
@@ -301,8 +307,17 @@ export interface SimTradesResponse {
 
 // --- Live tab (phase 3B) --------------------------------------------------------------------------
 
-/** Where a strategy's opportunities come from: a scanner, or the funding schedule (B6). */
-export type SimLiveSourceId = ScannerId | 'funding-time';
+/**
+ * Strategies that no bot feeds: `funding-time` acts on the funding schedule (B6), `spot-carry` compares
+ * spot with the perpetual on the same exchange (A1).
+ */
+export const SIM_OWN_SOURCES = {
+  'funding-time': 'Funding settlement',
+  'spot-carry': 'Spot and funding',
+} as const;
+export type SimOwnSource = keyof typeof SIM_OWN_SOURCES;
+/** Where a strategy's opportunities come from: a scanner, or the strategy's own look at the market. */
+export type SimLiveSourceId = ScannerId | SimOwnSource;
 
 export interface SimLiveExchange {
   exchange: ExchangeId;
@@ -318,7 +333,10 @@ export interface SimLiveExchange {
 export interface SimLiveSource {
   id: SimLiveSourceId;
   name: string;
-  /** Signals active now; for the schedule: coins whose funding is expensive enough. Null = unknown. */
+  /**
+   * Signals active now. For B6: coins whose funding is expensive enough; for A1: coins whose funding pays
+   * more than all costs at the best prices. Null = unknown.
+   */
   active: number | null;
   /** Times of the signals of the last hour (Unix ms), oldest first. */
   events: number[];
@@ -372,6 +390,7 @@ export interface SimLivePosition {
   legs: {
     exchange: ExchangeId;
     symbol: string;
+    market: MarketKind;
     asset: string;
     side: SimSide;
     /** Asset units per contract base unit: exchange candles are divided by it. */
@@ -449,4 +468,6 @@ export interface StoredSimLive {
   values: Record<string, SimLiveValue>;
   /** Coins whose funding is expensive enough for the schedule strategy (B6); null = no market data. */
   expensive: { coins: number; nextSettlementAt: number | null } | null;
+  /** Coins that pass A1's condition at the best prices; null = no fresh spot data. Absent before phase 5. */
+  spotCarry?: { coins: number } | null;
 }

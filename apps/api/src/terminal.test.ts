@@ -189,6 +189,21 @@ describe('terminal source', () => {
     expect(r.stats24h?.changePct).toBeCloseTo(((1760 - 1750) / 1750) * 100, 10);
   });
 
+  it('asks for spot candles only for a followed spot pair, never for the perpetual of that name', async () => {
+    const asked: unknown[] = [];
+    const { source } = setup({
+      klines: { fetch: async (...a) => (asked.push([a[0], a[1], a[4]]), []) },
+      spotInstruments: async () =>
+        ({ ts: 0, instruments: { bybit: [{ ...instrument, symbol: 'ETHUSDT' }] } }) as never,
+    });
+    const q = { limit: 10, market: 'spot' as const };
+    expect(await source.candles('bybit', 'ETHUSDT', '1m', q)).not.toBeNull();
+    expect(asked).toEqual([['bybit', 'ETHUSDT', 'spot']]);
+    expect(await source.candles('okx', 'ETHUSDT', '1m', q)).toBeNull();
+    expect(await source.candles('gate', 'ETHUSDT', '1m', q)).toBeNull();
+    expect(asked).toHaveLength(1);
+  });
+
   it('reports an untracked instrument without asking the exchange', async () => {
     const { source, calls } = setup();
     const r = await source.live('bybit', 'DOGEUSDT', '1m');

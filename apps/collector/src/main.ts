@@ -63,6 +63,7 @@ import { MarketOverviewPoller } from './overview.js';
 import { FeeTierPoller, QuoteRatePoller } from './rates.js';
 import { symbolsFor } from './universe/select.js';
 import { SnapshotWriter } from './snapshots.js';
+import { SpotMarkets } from './spot.js';
 import { TradeForwarder } from './trades.js';
 import { TradeFlowRecorder } from './flow.js';
 import { LongShortPoller, prismaLongShortStore } from './history/long-short.js';
@@ -145,6 +146,7 @@ async function main(): Promise<void> {
     { table: 'market_snapshots', retentionDays: env.MARKET_SNAPSHOT_RETENTION_DAYS },
     { table: 'candles_1m', retentionDays: env.CANDLE_RETENTION_DAYS },
     { table: 'trade_flow_1m', retentionDays: env.TRADE_FLOW_RETENTION_DAYS },
+    { table: 'spot_candles_1m', retentionDays: env.CANDLE_RETENTION_DAYS },
   ]);
   await partitions.run();
   const restBaseUrls = env.MEXC_REST_URL ? { mexc: env.MEXC_REST_URL } : {};
@@ -193,15 +195,40 @@ async function main(): Promise<void> {
         logger,
       })
     : null;
+  // Background job: waiting up to a minute for the shared limiter is fine here.
+  const klines = new KlineFetcher(logger, restBaseUrls, 60_000);
   const candleSync = env.CANDLES_ENABLED
     ? new CandleSync({
-        // Background job: waiting up to a minute for the shared limiter is fine here.
-        source: new KlineFetcher(logger, restBaseUrls, 60_000),
+        source: klines,
         store: prismaCandleStore(prisma),
         pacer,
         syncMinutes: env.CANDLE_SYNC_MINUTES,
         backfillHours: env.CANDLE_BACKFILL_HOURS,
         logger,
+      })
+    : null;
+  // Stage 8, phase 5: spot pairs in a queue of their own. Behind the perpetuals' candles, funding and
+  // ratios, Binance's 700 ms gaps would not get through both lists within one sync. The shared limiters
+  // still hold the exchanges' limits; Binance spot has its own anyway.
+  const spotPacer = new RequestPacer({ okx: 500 });
+  const spotCandles =
+    env.SPOT_ENABLED && env.CANDLES_ENABLED
+      ? new CandleSync({
+          source: { fetch: (ex, symbol, interval, q) => klines.fetch(ex, symbol, interval, q, 'spot') },
+          store: prismaCandleStore(prisma, 'spot'),
+          pacer: spotPacer,
+          syncMinutes: env.CANDLE_SYNC_MINUTES,
+          backfillHours: env.CANDLE_BACKFILL_HOURS,
+          logger: logger.child({ market: 'spot' }),
+        })
+      : null;
+  const spot = env.SPOT_ENABLED
+    ? new SpotMarkets({
+        redis,
+        logger,
+        exchanges: startable,
+        onConnection: (e) => events.push(e),
+        onPairs: (pairs) => spotCandles?.setInstruments(pairs),
       })
     : null;
   const rollup = new HistoryRollup({
@@ -247,6 +274,7 @@ async function main(): Promise<void> {
     );
     longShort?.setInstruments(trackedList.filter((i) => tier1.has(`${i.exchange}:${i.symbol}`)));
     candleSync?.setInstruments(trackedList);
+    spot?.setPerps(tracked, universe);
     published = {
       universe,
       instruments: {
@@ -481,6 +509,7 @@ async function main(): Promise<void> {
     liquidations?.sample(health, now);
     flow?.sample(health, now);
     await writeExchangeHealth(redis, health);
+    await spot?.publish(now);
     // Remember bans / rate-limit pauses so a restarted collector keeps honouring them.
     for (const h of health) {
       const until = h.rest?.pausedUntil;
@@ -558,9 +587,11 @@ async function main(): Promise<void> {
     snapshots.stop();
     clearInterval(storageTimer);
     pacer.stop();
+    spotPacer.stop();
     fundingSync?.stop();
     longShort?.stop();
     candleSync?.stop();
+    spotCandles?.stop();
     await trades?.stop();
     if (flowTimer) clearInterval(flowTimer);
     await flow?.flush();
@@ -572,6 +603,7 @@ async function main(): Promise<void> {
     clearInterval(clockTimer);
     universe.stop();
     await supervisor.stop();
+    await spot?.stop();
     await events.close();
     await stopHeartbeat();
     await redis.quit();
@@ -588,8 +620,8 @@ async function main(): Promise<void> {
     'collector starting',
   );
   // Bans recorded by a previous process: hold those exchanges' REST requests until they end.
-  const pauses = await readRestPauses(redis, startable);
-  for (const [exchange, until] of Object.entries(pauses) as [ExchangeId, number][]) {
+  const pauses = await readRestPauses(redis, [...startable, ...(spot ? (['binance-spot'] as const) : [])]);
+  for (const [exchange, until] of Object.entries(pauses)) {
     pauseSharedLimiter(`${exchange}/rest`, until);
     logger.warn(
       { exchange, until: new Date(until).toISOString() },
@@ -608,8 +640,11 @@ async function main(): Promise<void> {
   fundingSync?.start();
   longShort?.start();
   candleSync?.start();
+  spotCandles?.start();
   // The first roll-up waits a little so start-up requests go first.
   setTimeout(() => void rollup.run(), 2 * 60_000).unref();
+  // Not awaited: the perpetuals never wait for spot.
+  void spot?.start();
   await supervisor.start();
   logger.info('collector running');
 }

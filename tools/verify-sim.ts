@@ -13,7 +13,7 @@ import {
   type Side,
 } from '@mip/analytics';
 import { SNAPSHOT_MAX_AGE_MS } from '@mip/bus';
-import type { StoredSimLive } from '@mip/core';
+import type { MarketKind, StoredSimLive } from '@mip/core';
 import type { PrismaClient } from '@mip/db';
 import { quoteKey, type Quotes } from '../apps/simulator/src/quotes.js';
 
@@ -56,6 +56,8 @@ export async function verifySimulator(prisma: PrismaClient): Promise<Report> {
     const funding: bigint[] = [];
     for (const l of t.legs) {
       const side = l.side as Side;
+      if (l.market === 'spot' && (side !== 1 || l.funding.length > 0))
+        failures.push(`${name}: its spot leg on ${l.exchange} is sold short or has funding`);
       const open = l.fills.find((f) => f.kind === 'open');
       const close = l.fills.find((f) => f.kind === 'close');
       if (
@@ -157,7 +159,7 @@ export async function verifySimLive(
       const open = l.fills.find((f) => f.kind === 'open')!;
       gross += legGrossUsd(l.side as Side, l.qty, open.price, exit.price, exit.fx);
       fees += fillFeeUsd(l.qty, exit.price, exit.fx, exit.feeRate);
-      const q = quotes.get(quoteKey(l.exchange, l.symbol));
+      const q = quotes.get(quoteKey(l.exchange, l.symbol, l.market as MarketKind));
       const market = q && (l.side === 1 ? q.bid : q.ask);
       if (market && Math.abs(market / exit.price - 1) > MAX_PRICE_DRIFT)
         r.warnings.push(`${name}: valued at ${exit.price} on ${l.exchange}, the market is at ${market}`);

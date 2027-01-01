@@ -1,0 +1,134 @@
+{
+  "event:subscribe": [
+    {
+      "event": "subscribe",
+      "arg": {
+        "channel": "tickers",
+        "instId": "BTC-USDT"
+      },
+      "connId": "d538715a"
+    },
+    {
+      "event": "subscribe",
+      "arg": {
+        "channel": "tickers",
+        "instId": "ETH-USDT"
+      },
+      "connId": "d538715a"
+    },
+    {
+      "event": "subscribe",
+      "arg": {
+        "channel": "tickers",
+        "instId": "PEPE-USDT"
+      },
+      "connId": "d538715a"
+    }
+  ],
+  "tickers": [
+    {
+      "arg": {
+        "channel": "tickers",
+        "instId": "BTC-USDT"
+      },
+      "data": [
+        {
+          "instType": "SPOT",
+          "instId": "BTC-USDT",
+          "last": "49309.9",
+          "lastSz": "0.00001019",
+          "askPx": "49310",
+          "askSz": "1.22620618",
+          "bidPx": "49309.9",
+          "bidSz": "0.01134334",
+          "open24h": "49182.3",
+          "high24h": "49729.7",
+          "low24h": "48600",
+          "sodUtc0": "49380.1",
+          "sodUtc8": "49100.1",
+          "volCcy24h": "198291397.869567917",
+          "vol24h": "4022.97174419",
+          "ts": "1798824112269"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "tickers",
+        "instId": "PEPE-USDT"
+      },
+      "data": [
+        {
+          "instType": "SPOT",
+          "instId": "PEPE-USDT",
+          "last": "0.0000037043",
+          "lastSz": "13767783",
+          "askPx": "0.0000037047",
+          "askSz": "99950012",
+          "bidPx": "0.0000037041",
+          "bidSz": "270308237",
+          "open24h": "0.0000037423",
+          "high24h": "0.0000037897",
+          "low24h": "0.0000036134",
+          "sodUtc0": "0.0000037213",
+          "sodUtc8": "0.0000036567",
+          "volCcy24h": "7002504.8444690285",
+          "vol24h": "1881770135894",
+          "ts": "1798824112267"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "tickers",
+        "instId": "ETH-USDT"
+      },
+      "data": [
+        {
+          "instType": "SPOT",
+          "instId": "ETH-USDT",
+          "last": "1623.83",
+          "lastSz": "0.115513",
+          "askPx": "1624.01",
+          "askSz": "7.818756",
+          "bidPx": "1624",
+          "bidSz": "9.504324",
+          "open24h": "1582.71",
+          "high24h": "1630",
+          "low24h": "1577.31",
+          "sodUtc0": "1599.54",
+          "sodUtc8": "1617.5",
+          "volCcy24h": "82315141.79736045",
+          "vol24h": "51378.353133",
+          "ts": "1798824112267"
+        }
+      ]
+    },
+    {
+      "arg": {
+        "channel": "tickers",
+        "instId": "BTC-USDT"
+      },
+      "data": [
+        {
+          "instType": "SPOT",
+          "instId": "BTC-USDT",
+          "last": "49309.9",
+          "lastSz": "0.00001019",
+          "askPx": "49310",
+          "askSz": "1.22620618",
+          "bidPx": "49309.9",
+          "bidSz": "0.01134334",
+          "open24h": "49182.3",
+          "high24h": "49729.7",
+          "low24h": "48600",
+          "sodUtc0": "49380.1",
+          "sodUtc8": "49100.1",
+          "volCcy24h": "198291397.869567917",
+          "vol24h": "4022.97174419",
+          "ts": "1798824112373"
+        }
+      ]
+    }
+  ]
+}

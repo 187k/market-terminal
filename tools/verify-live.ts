@@ -25,6 +25,7 @@ import {
   readSimLive,
   readSignals,
   readUniverse,
+  readSpotView,
   readView,
   withReaderFreshness,
 } from '@mip/bus';
@@ -40,10 +41,12 @@ import {
   oiChange,
   profit,
   weightedMedian,
+  basisPct,
 } from '@mip/analytics';
 import {
   createLogger,
   EXCHANGE_IDS,
+  SPOT_EXCHANGE_IDS,
   loadDotEnv,
   OI_WINDOWS,
   SCANNER_IDS,
@@ -62,7 +65,7 @@ import {
   type WhalesData,
 } from '@mip/core';
 import { createPrismaClient } from '@mip/db';
-import { quotesOf } from '../apps/simulator/src/quotes.js';
+import { quotesOf, spotPairsOf, spotQuotesOf } from '../apps/simulator/src/quotes.js';
 import { verifySimLive, verifySimulator } from './verify-sim.js';
 
 loadDotEnv();
@@ -469,7 +472,11 @@ try {
   for (const w of sim.warnings) warn(w);
   // Funding booked between the two reads changes a result once; a real mismatch stays.
   const liveCheck = async () =>
-    verifySimLive(prisma, () => readSimLive(redis), quotesOf(await readView(redis)));
+    verifySimLive(
+      prisma,
+      () => readSimLive(redis),
+      new Map([...quotesOf(await readView(redis)), ...spotQuotesOf(await readSpotView(redis))]),
+    );
   let simLive = await liveCheck();
   if (simLive.failures.length > 0) {
     await new Promise((r) => setTimeout(r, 2_000));
@@ -478,6 +485,33 @@ try {
   for (const l of simLive.lines) console.log(l);
   for (const f of simLive.failures) fail(f);
   for (const w of simLive.warnings) warn(w);
+
+  // ---------------------------------------------------------------- 7. spot
+  section('7. Spot pairs next to their perpetuals');
+  const spotView = await readSpotView(redis);
+  const pairs = spotPairsOf(spotView, spotQuotesOf(spotView), quotesOf(await readView(redis)));
+  if (spotView.rows.length === 0) warn('no spot prices are published (SPOT_ENABLED?)');
+  for (const ex of spotView.rows.length > 0 ? SPOT_EXCHANGE_IDS : []) {
+    const all = spotView.rows.filter((r) => r.instrument.exchange === ex).length;
+    const own = pairs.filter((p) => p.spot.exchange === ex);
+    const gaps = own
+      .map((p) => ({
+        coin: p.spot.asset,
+        pct: basisPct((p.perp.bid + p.perp.ask) / 2, (p.spot.bid + p.spot.ask) / 2)!,
+      }))
+      .sort((a, b) => Math.abs(a.pct) - Math.abs(b.pct));
+    const median = gaps[gaps.length >> 1];
+    console.log(
+      `${ex.padEnd(8)} ${all} pairs, ${own.length} fresh on both markets, |basis| median ${median ? `${Math.abs(median.pct).toFixed(3)} %` : '—'}, largest ${gaps
+        .slice(-3)
+        .map((g) => `${g.coin} ${g.pct.toFixed(2)} %`)
+        .join(', ')}`,
+    );
+    if (own.length < all * 0.9) warn(`${ex}: only ${own.length} of ${all} spot pairs are fresh`);
+    // Two coins with one ticker would differ by far more than any premium.
+    for (const g of gaps.filter((x) => Math.abs(x.pct) > 20))
+      fail(`${ex} ${g.coin}: spot and perpetual differ by ${g.pct.toFixed(1)} %, probably not the same coin`);
+  }
 
   // ---------------------------------------------------------------- result
   section('Result');

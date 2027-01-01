@@ -1,0 +1,191 @@
+{
+  "retCode": 0,
+  "retMsg": "OK",
+  "result": {
+    "category": "spot",
+    "list": [
+      {
+        "symbolId": 9,
+        "symbol": "BTCUSDT",
+        "baseCoin": "BTC",
+        "quoteCoin": "USDT",
+        "innovation": "0",
+        "status": "Trading",
+        "marginTrading": "utaOnly",
+        "stTag": "0",
+        "lotSizeFilter": {
+          "basePrecision": "0.000001",
+          "quotePrecision": "0.0000001",
+          "minOrderQty": "0.000001",
+          "maxOrderQty": "210",
+          "minOrderAmt": "5",
+          "maxOrderAmt": "8000000",
+          "maxLimitOrderQty": "210",
+          "maxMarketOrderQty": "70",
+          "postOnlyMaxLimitOrderSize": "1050"
+        },
+        "priceFilter": {
+          "tickSize": "0.1"
+        },
+        "riskParameters": {
+          "priceLimitRatioX": "0.005",
+          "priceLimitRatioY": "0.01"
+        },
+        "symbolType": "",
+        "xstockMultiplier": "1"
+      },
+      {
+        "symbolId": 10,
+        "symbol": "ETHUSDT",
+        "baseCoin": "ETH",
+        "quoteCoin": "USDT",
+        "innovation": "0",
+        "status": "Trading",
+        "marginTrading": "utaOnly",
+        "stTag": "0",
+        "lotSizeFilter": {
+          "basePrecision": "0.00001",
+          "quotePrecision": "0.0000001",
+          "minOrderQty": "0.00001",
+          "maxOrderQty": "2400",
+          "minOrderAmt": "5",
+          "maxOrderAmt": "7000000",
+          "maxLimitOrderQty": "2400",
+          "maxMarketOrderQty": "800",
+          "postOnlyMaxLimitOrderSize": "12000"
+        },
+        "priceFilter": {
+          "tickSize": "0.01"
+        },
+        "riskParameters": {
+          "priceLimitRatioX": "0.005",
+          "priceLimitRatioY": "0.01"
+        },
+        "symbolType": "",
+        "xstockMultiplier": "1"
+      },
+      {
+        "symbolId": 437,
+        "symbol": "PEPEUSDT",
+        "baseCoin": "PEPE",
+        "quoteCoin": "USDT",
+        "innovation": "0",
+        "status": "Trading",
+        "marginTrading": "utaOnly",
+        "stTag": "0",
+        "lotSizeFilter": {
+          "basePrecision": "1",
+          "quotePrecision": "0.000000001",
+          "minOrderQty": "1",
+          "maxOrderQty": "188880000000",
+          "minOrderAmt": "5",
+          "maxOrderAmt": "600000",
+          "maxLimitOrderQty": "188880000000",
+          "maxMarketOrderQty": "62960000000",
+          "postOnlyMaxLimitOrderSize": "944400000000"
+        },
+        "priceFilter": {
+          "tickSize": "0.000000001"
+        },
+        "riskParameters": {
+          "priceLimitRatioX": "0.015",
+          "priceLimitRatioY": "0.03"
+        },
+        "symbolType": "",
+        "xstockMultiplier": "1"
+      },
+      {
+        "symbolId": 996,
+        "symbol": "NVDAXUSDT",
+        "baseCoin": "NVDAX",
+        "quoteCoin": "USDT",
+        "innovation": "0",
+        "status": "Trading",
+        "marginTrading": "utaOnly",
+        "stTag": "0",
+        "lotSizeFilter": {
+          "basePrecision": "0.001",
+          "quotePrecision": "0.00001",
+          "minOrderQty": "0.001",
+          "maxOrderQty": "1806",
+          "minOrderAmt": "5",
+          "maxOrderAmt": "60000",
+          "maxLimitOrderQty": "1806",
+          "maxMarketOrderQty": "903",
+          "postOnlyMaxLimitOrderSize": "9030"
+        },
+        "priceFilter": {
+          "tickSize": "0.01"
+        },
+        "riskParameters": {
+          "priceLimitRatioX": "0.015",
+          "priceLimitRatioY": "0.03"
+        },
+        "symbolType": "xstocks",
+        "xstockMultiplier": "1.0028200945446666"
+      },
+      {
+        "symbolId": 461,
+        "symbol": "NYMUSDT",
+        "baseCoin": "NYM",
+        "quoteCoin": "USDT",
+        "innovation": "0",
+        "status": "Trading",
+        "marginTrading": "none",
+        "stTag": "0",
+        "lotSizeFilter": {
+          "basePrecision": "0.01",
+          "quotePrecision": "0.0000001",
+          "minOrderQty": "0.01",
+          "maxOrderQty": "596400",
+          "minOrderAmt": "5",
+          "maxOrderAmt": "200000",
+          "maxLimitOrderQty": "596400",
+          "maxMarketOrderQty": "198800",
+          "postOnlyMaxLimitOrderSize": "2982000"
+        },
+        "priceFilter": {
+          "tickSize": "0.00001"
+        },
+        "riskParameters": {
+          "priceLimitRatioX": "0.05",
+          "priceLimitRatioY": "0.1"
+        },
+        "symbolType": "adventure",
+        "xstockMultiplier": "1"
+      },
+      {
+        "symbolId": 116,
+        "symbol": "ETHUSDC",
+        "baseCoin": "ETH",
+        "quoteCoin": "USDC",
+        "innovation": "0",
+        "status": "Trading",
+        "marginTrading": "utaOnly",
+        "stTag": "0",
+        "lotSizeFilter": {
+          "basePrecision": "0.00001",
+          "quotePrecision": "0.0000001",
+          "minOrderQty": "0.00001",
+          "maxOrderQty": "1080",
+          "minOrderAmt": "5",
+          "maxOrderAmt": "7000000",
+          "maxLimitOrderQty": "1080",
+          "maxMarketOrderQty": "360",
+          "postOnlyMaxLimitOrderSize": "5400"
+        },
+        "priceFilter": {
+          "tickSize": "0.01"
+        },
+        "riskParameters": {
+          "priceLimitRatioX": "0.005",
+          "priceLimitRatioY": "0.01"
+        },
+        "symbolType": "",
+        "xstockMultiplier": "1"
+      }
+    ]
+  },
+  "retExtInfo": {},
+  "time": 1798824102226
+}

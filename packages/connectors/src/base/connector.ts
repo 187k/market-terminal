@@ -94,6 +94,8 @@ export abstract class BaseConnector extends EventEmitter<ConnectorEvents> implem
   readonly #tasks: Task[] = [];
   #rest: RestClient | null = null;
   #tracked = new Set<string>();
+  /** How often instruments and the REST snapshot are loaded again. */
+  protected readonly instrumentRefreshMs: number = INSTRUMENT_REFRESH_MS;
   #lifecycle: 'idle' | 'starting' | 'running' | 'stopped' = 'idle';
   #detail: string | null = null;
 
@@ -145,7 +147,7 @@ export abstract class BaseConnector extends EventEmitter<ConnectorEvents> implem
     try {
       await this.onStart();
       this.#lifecycle = 'running';
-      this.every('instruments', INSTRUMENT_REFRESH_MS, () => this.refreshMarkets());
+      this.every('instruments', this.instrumentRefreshMs, () => this.refreshMarkets());
     } catch (err) {
       this.#lifecycle = 'stopped';
       throw err;

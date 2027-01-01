@@ -73,6 +73,8 @@ export class FundingBooker {
       // Settlements the live schedule did not announce (the interval got shorter meanwhile).
       const extra: { legId: string; settleAt: number }[] = [];
       for (const l of t.legs) {
+        // Spot has no funding; its symbol may be the one of the perpetual.
+        if (l.market === 'spot') continue;
         const all = await store.settlements(l.exchange, l.symbol, t.openedAt + 1, t.closedAt);
         for (const s of all)
           if (!l.known.some((k) => Math.abs(k - s.at) <= TOLERANCE_MS))

@@ -206,6 +206,36 @@ describe('candles', () => {
     await sync.sweep();
     expect(requests).toHaveLength(2); // nothing new closed since
   });
+
+  it('refills a whole day although the exchange returns smaller pages (OKX: 300)', async () => {
+    const stored: StoredCandle[] = [];
+    const sync = new CandleSync({
+      source: {
+        fetch: async (_ex, _s, _i, q) =>
+          Array.from({ length: Math.min(300, q.limit) }, (_, i, n = Math.min(300, q.limit)) => ({
+            openTime: q.before! - (n - i) * MIN,
+            open: 1,
+            high: 1,
+            low: 1,
+            close: 1,
+            volume: 1,
+            turnover: 1,
+          })),
+      },
+      store: {
+        latest: async () => new Map(),
+        insert: async (_e, _s, candles) => (stored.push(...candles), candles.length),
+      },
+      pacer: pacer(),
+      syncMinutes: 5,
+      backfillHours: 24,
+      logger,
+      now: () => T0,
+    });
+    sync.setInstruments([instrument('okx', 'BTC-USDT-SWAP')]);
+    await sync.sweep();
+    expect(stored).toHaveLength(1_440);
+  });
 });
 
 describe('partitions', () => {

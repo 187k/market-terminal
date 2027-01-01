@@ -1,10 +1,12 @@
 import { fillFeeUsd, legGrossUsd } from '@mip/analytics';
-import type { ExchangeId, QuoteRate, SimLiveValue, StoredSimLive } from '@mip/core';
+import type { ExchangeId, MarketKind, QuoteRate, SimLiveValue, StoredSimLive } from '@mip/core';
 import type { Trade } from './model.js';
-import { fxOf, quoteKey, type Quotes } from './quotes.js';
+import { fxOf, keyOf, type Quotes } from './quotes.js';
 import { B6_PARAMS } from './strategies/funding-time.js';
 
 const usd = (money: bigint) => Number(money) / 1e8;
+
+export type TakerRate = (exchange: ExchangeId, market: MarketKind) => number;
 
 /**
  * What closing a position now would leave: price result at the bid (long) or ask (short), less both
@@ -15,22 +17,22 @@ export function valueNow(
   t: Trade,
   quotes: Quotes,
   rate: QuoteRate | null,
-  takerFee: (exchange: ExchangeId) => number,
+  takerFee: TakerRate,
   now: number,
 ): SimLiveValue | null {
   const exits: SimLiveValue['exits'] = [];
   let gross = 0;
   let exitFees = 0;
   for (const l of t.legs) {
-    const q = quotes.get(quoteKey(l.exchange, l.symbol));
+    const q = quotes.get(keyOf(l));
     const fx = fxOf(l.quote, rate, now);
     if (!q || fx === null) return null;
-    const exit = { price: l.side === 1 ? q.bid : q.ask, fx, feeRate: takerFee(l.exchange) };
+    const exit = { price: l.side === 1 ? q.bid : q.ask, fx, feeRate: takerFee(l.exchange, l.market) };
     exits.push(exit);
     gross += legGrossUsd(l.side, l.qty, l.open.price, exit.price, fx);
     exitFees += fillFeeUsd(l.qty, exit.price, fx, exit.feeRate);
   }
-  const first = quotes.get(quoteKey(t.legs[0]!.exchange, t.legs[0]!.symbol))!;
+  const first = quotes.get(keyOf(t.legs[0]!))!;
   const fees = usd(t.fees) + exitFees;
   const funding = usd(t.funding);
   return {
@@ -61,15 +63,15 @@ export class LiveValues {
     trades: readonly Trade[],
     quotes: Quotes,
     rate: QuoteRate | null,
-    takerFee: (exchange: ExchangeId) => number,
+    takerFee: TakerRate,
     now: number,
-  ): StoredSimLive {
+  ): Pick<StoredSimLive, 'ts' | 'values'> {
     const next = new Map<string, SimLiveValue>();
     for (const t of trades) {
       const v = valueNow(t, quotes, rate, takerFee, now) ?? this.#last.get(t.id);
       if (v) next.set(t.id, v);
     }
     this.#last = next;
-    return { ts: now, values: Object.fromEntries(next), expensive: expensiveFunding(quotes) };
+    return { ts: now, values: Object.fromEntries(next) };
   }
 }

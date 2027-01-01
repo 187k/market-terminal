@@ -4,6 +4,7 @@ import {
   SIM_RULES,
   type CommonSettings,
   type ScannerId,
+  type SimOwnSource,
   type SimPlan,
 } from '@mip/core';
 import type { StrategyContext } from './context.js';
@@ -11,6 +12,7 @@ import type { Trade } from './model.js';
 import type { Quotes } from './quotes.js';
 import { A2 } from './strategies/carry.js';
 import { B1, B1H } from './strategies/cascade.js';
+import { A1 } from './strategies/spot-carry.js';
 import { B6A, B6AH, B6B, B6BH } from './strategies/funding-time.js';
 import { B3, B3H } from './strategies/new-positions.js';
 import { B8, B8H } from './strategies/twap.js';
@@ -60,6 +62,8 @@ export interface VariantDef {
   params: Record<string, unknown>;
   /** Scanner whose findings it trades; null = its own schedule. */
   scanner: ScannerId | null;
+  /** For a variant without a scanner: where its opportunities come from (default: the funding schedule). */
+  source?: SimOwnSource;
   /** Trades the opposite BTC position alongside (C1). */
   hedged: boolean;
   /** Usual holding time, for grouping trades into independent clusters. */
@@ -68,11 +72,19 @@ export interface VariantDef {
   wants?(t: Trigger): boolean;
   onTrigger?(t: Trigger, ctx: StrategyContext): Promise<Decision | null>;
   onSettlement?(e: SettlementEvent, ctx: StrategyContext): Promise<Decision | null>;
+  /**
+   * Looks at the market itself every `everyMs`, in the background: it may ask for order books, and the
+   * positions are checked meanwhile. Never runs twice at once.
+   */
+  watch?: { everyMs: number; run(ctx: StrategyContext): Promise<Decision[]> };
   exitRule?(trade: Trade, quotes: Quotes, now: number, ctx: StrategyContext): { detail: string } | null;
 }
 
-/** First wave (phase 2): 11 of the 30 variants. The second wave starts on the owner's decision. */
-export const VARIANTS: readonly VariantDef[] = [A2, B1, B1H, B3, B3H, B6B, B6BH, B6A, B6AH, B8, B8H];
+/**
+ * First wave (phase 2) and A1 (phase 5): 12 of the 30 variants. The second wave starts on the owner's
+ * decision.
+ */
+export const VARIANTS: readonly VariantDef[] = [A1, A2, B1, B1H, B3, B3H, B6B, B6BH, B6A, B6AH, B8, B8H];
 
 /** Identity of a variant's frozen rules: any difference is a new version with new accounts. */
 export function paramsHash(

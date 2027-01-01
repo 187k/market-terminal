@@ -46,6 +46,7 @@ const trade = (id: string, p: Partial<LiveTrade> = {}): LiveTrade => ({
     {
       exchange: 'okx',
       symbol: 'ETH-USDT-SWAP',
+      market: 'perp',
       asset: 'ETH',
       side: 1,
       multiplier: 1,
@@ -175,6 +176,31 @@ describe('strategies and sources', () => {
     const silent = state();
     silent.live!.ts = NOW - MIN;
     expect(assembleSimLive(l, silent).sources[0]).toMatchObject({ active: null, nextSettlementAt: null });
+  });
+
+  it('gives A1 a source of its own, and names the spot leg', () => {
+    const leg = trade('x').legs[0]!;
+    const r = assembleSimLive(
+      ledger({
+        report: [{ ...variant('A1'), scanner: null, source: 'spot-carry' }],
+        trades: [
+          trade('1', {
+            variantId: 'A1',
+            legs: [
+              { ...leg, symbol: 'ETH-USDT', market: 'spot' },
+              { ...leg, side: -1 },
+            ],
+          }),
+        ],
+      }),
+      state({}, { live: { ts: NOW, values: {}, expensive: null, spotCarry: { coins: 2 } } }),
+    );
+    expect(r.sources).toMatchObject([
+      { id: 'spot-carry', name: 'Spot and funding', active: 2, nextSettlementAt: null },
+    ]);
+    expect(r.strategies[0]).toMatchObject({ id: 'A1', source: 'spot-carry' });
+    expect(r.positions[0]!.legs.map((l) => l.market)).toEqual(['spot', 'perp']);
+    expect(r.events.find((e) => e.kind === 'entry')!.text).toBe('long OKX spot / short OKX');
   });
 
   it('counts an opportunity once: entered by one version beats skipped by the other', () => {

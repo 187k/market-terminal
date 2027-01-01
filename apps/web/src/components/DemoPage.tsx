@@ -17,7 +17,7 @@ import { api, ApiError } from '../api';
 import { formatDuration, formatPrice, formatSignedPct, formatWhen } from '../format';
 import { usePolling } from '../hooks';
 import { navigate, routeHash, type Route } from '../route';
-import { exName, type Column } from '../signalView';
+import { exName, marketName, type Column } from '../signalView';
 import { dash, delayName, EXITS, FLAGS, signed, tone, usd, VERDICT } from '../simLabels';
 import { Badge } from './Badge';
 import { Drawer } from './Drawer';
@@ -304,7 +304,7 @@ const TRADE_COLUMNS: Column<SimTradeDto>[] = [
   {
     key: 'legs',
     label: 'Position',
-    render: (t) => t.legs.map((l) => `${l.side === 1 ? 'long' : 'short'} ${exName(l.exchange)}`).join(' · '),
+    render: (t) => t.legs.map((l) => `${l.side === 1 ? 'long' : 'short'} ${marketName(l)}`).join(' · '),
   },
   {
     key: 'held',
@@ -629,20 +629,22 @@ function TradeDrawer({
             </table>
           </div>
           {t.legDetails.map((l) => (
-            <section key={`${l.exchange}${l.symbol}`}>
+            <section key={`${l.exchange}${l.market}${l.symbol}`}>
               <h3 className="pad demo-leg">
-                {l.side === 1 ? 'Long' : 'Short'} {l.symbol} on {exName(l.exchange)}{' '}
-                <a
-                  href={routeHash({
-                    page: 'terminal',
-                    exchange: l.exchange,
-                    symbol: l.symbol,
-                    interval: '5m',
-                    focus: t.openedAt,
-                  })}
-                >
-                  open in the terminal
-                </a>
+                {l.side === 1 ? 'Long' : 'Short'} {l.symbol} on {marketName(l)}{' '}
+                {l.market === 'perp' && (
+                  <a
+                    href={routeHash({
+                      page: 'terminal',
+                      exchange: l.exchange,
+                      symbol: l.symbol,
+                      interval: '5m',
+                      focus: t.openedAt,
+                    })}
+                  >
+                    open in the terminal
+                  </a>
+                )}
               </h3>
               <div className="table-wrap">
                 <table className="table compact">
@@ -678,7 +680,9 @@ function TradeDrawer({
                 </table>
               </div>
               <p className="muted small pad">
-                {l.leverage}x isolated, margin {usd(l.margin)}, liquidation near {formatPrice(l.liquidation)}.
+                {l.market === 'spot'
+                  ? `Paid in full (${usd(l.margin)}), no leverage, no liquidation, no funding.`
+                  : `${l.leverage}x isolated, margin ${usd(l.margin)}, liquidation near ${formatPrice(l.liquidation)}.`}
                 {l.funding.length > 0 &&
                   ` Funding: ${l.funding
                     .map((f) =>

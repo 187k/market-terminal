@@ -1,6 +1,6 @@
-import type { ExchangeId, Logger } from '@mip/core';
+import type { ExchangeId, Logger, RestScope } from '@mip/core';
 import { sharedRateLimiter, type WindowLimit } from './base/rate-limiter.js';
-import { RestClient, type UsedWeightHeader } from './base/rest-client.js';
+import { RestClient, type BusinessError, type UsedWeightHeader } from './base/rest-client.js';
 
 interface PublicRestConfig {
   baseUrl: string;
@@ -14,14 +14,21 @@ interface PublicRestConfig {
 /**
  * Public market-data REST hosts used for on-demand requests (order books, candles). The limiter
  * names are the connectors' (`<exchange>/rest`), so every request a process sends to one
- * exchange counts against one budget and honours one pause (ban or rate limit).
+ * exchange counts against one budget and honours one pause (ban or rate limit). Spot of Bybit and OKX is
+ * served by the same hosts and limits; Binance spot has its own (`restScope`).
  */
-export const PUBLIC_REST: Readonly<Record<ExchangeId, PublicRestConfig>> = {
+export const PUBLIC_REST: Readonly<Record<RestScope, PublicRestConfig>> = {
   bybit: { baseUrl: 'https://api.bybit.com', limit: { limit: 600, windowMs: 5_000 } },
   binance: {
     baseUrl: 'https://fapi.binance.com',
     limit: { limit: 2_400, windowMs: 60_000 },
     usedWeight: { header: 'x-mbx-used-weight-1m', limit: 2_400, windowMs: 60_000 },
+  },
+  'binance-spot': {
+    baseUrl: 'https://api.binance.com',
+    // REQUEST_WEIGHT of exchangeInfo, 2027-01-01.
+    limit: { limit: 6_000, windowMs: 60_000 },
+    usedWeight: { header: 'x-mbx-used-weight-1m', limit: 6_000, windowMs: 60_000 },
   },
   mexc: { baseUrl: 'https://api.mexc.com', limit: { limit: 10, windowMs: 2_000 } },
   hyperliquid: { baseUrl: 'https://api.hyperliquid.xyz', limit: { limit: 1_200, windowMs: 60_000 } },
@@ -45,24 +52,32 @@ export interface PublicRestOptions {
   share?: number | ((exchange: ExchangeId) => number);
   /** Replaces the global fetch (the simulator checks every address against its allow-list). */
   fetch?: typeof fetch;
+  /** Recognises an error inside an HTTP 200 body. */
+  checkBody?: (body: unknown) => BusinessError | null;
 }
+
+/** The exchange a REST budget belongs to. */
+export const exchangeOfScope = (scope: RestScope): ExchangeId =>
+  scope === 'binance-spot' ? 'binance' : scope;
 
 /** A REST client for one exchange's public endpoints: short timeout, one retry. */
 export function createPublicRestClient(
-  exchange: ExchangeId,
+  scope: RestScope,
   logger: Logger,
   baseUrl?: string,
   options: PublicRestOptions = {},
 ): RestClient {
-  const cfg = PUBLIC_REST[exchange];
+  const cfg = PUBLIC_REST[scope];
+  const exchange = exchangeOfScope(scope);
   const share = typeof options.share === 'function' ? options.share(exchange) : (options.share ?? 1);
   const limit = { ...cfg.limit, limit: cfg.limit.limit * share };
   return new RestClient({
     exchange,
     baseUrl: baseUrl ?? cfg.baseUrl,
-    limiter: sharedRateLimiter({ name: `${exchange}/rest`, windows: [limit] }),
+    limiter: sharedRateLimiter({ name: `${scope}/rest`, windows: [limit] }),
     logger,
     ...(cfg.headers ? { headers: cfg.headers } : {}),
+    ...(options.checkBody ? { checkBody: options.checkBody } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(cfg.usedWeight ? { usedWeight: cfg.usedWeight } : {}),
     timeoutMs: 5_000,

@@ -1,6 +1,7 @@
 import type { GapCandle } from '@mip/analytics';
 import type {
   ExchangeId,
+  MarketKind,
   SimExitReason,
   SimFeeSource,
   SimFillSource,
@@ -66,6 +67,8 @@ export interface Leg {
   id: string;
   exchange: ExchangeId;
   symbol: string;
+  /** A spot leg is paid in full: no leverage, no liquidation, no funding. */
+  market: MarketKind;
   asset: string;
   quote: string;
   side: SimSide;
@@ -163,7 +166,7 @@ export interface ProvisionalTrade {
   closedAt: number;
   pending: number;
   missing: number;
-  legs: { id: string; exchange: ExchangeId; symbol: string; known: number[] }[];
+  legs: { id: string; exchange: ExchangeId; symbol: string; market: MarketKind; known: number[] }[];
 }
 
 /** Persistence of the simulator (PostgreSQL in production, memory in tests). */
@@ -203,7 +206,13 @@ export interface SimStore {
     at: number,
   ): Promise<{ mark: number; source: 'snapshot' | 'candle' } | null>;
   /** One-minute candles with openTime in [from, to], per contract base unit. */
-  candles(exchange: string, symbol: string, from: number, to: number): Promise<GapCandle[]>;
+  candles(
+    exchange: string,
+    symbol: string,
+    from: number,
+    to: number,
+    market?: MarketKind,
+  ): Promise<GapCandle[]>;
   /** Whether a finding ended after `since`. */
   findingEnded(scanner: string, findingKey: string, since: number): Promise<boolean>;
   addEquity(

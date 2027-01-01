@@ -204,6 +204,10 @@ export const signTone = (v: number | null | undefined): string =>
 export const exName = (e: string | null | undefined): string =>
   e ? (EXCHANGE_NAMES[e as ExchangeId] ?? e) : '—';
 
+/** "Bybit spot" for a spot leg, else the exchange. */
+export const marketName = (l: { exchange: string; market?: string }): string =>
+  `${exName(l.exchange)}${l.market === 'spot' ? ' spot' : ''}`;
+
 const dash = '—';
 const num = (v: number | null | undefined, f: (n: number) => string): string =>
   typeof v === 'number' && Number.isFinite(v) ? f(v) : dash;

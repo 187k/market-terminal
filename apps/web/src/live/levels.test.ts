@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SimLivePosition } from '@mip/core/types';
 import { strandsFor, strandTones } from './flow';
-import { levelBar, shareSlots } from './levels';
+import { levelBar } from './levels';
 
 type Input = Parameters<typeof levelBar>[0];
 const position = (side: 1 | -1, p: Partial<SimLivePosition>): Input => ({
@@ -9,7 +9,7 @@ const position = (side: 1 | -1, p: Partial<SimLivePosition>): Input => ({
   stop: null,
   target: null,
   price: null,
-  legs: [{ exchange: 'bybit', symbol: 'XUSDT', asset: 'X', side, multiplier: 1 }],
+  legs: [{ exchange: 'bybit', symbol: 'XUSDT', market: 'perp', asset: 'X', side, multiplier: 1 }],
   ...p,
 });
 const at = (last: number) => ({ last, bid: last, ask: last, at: 0 });
@@ -47,20 +47,6 @@ describe('levelBar', () => {
   it('shows no price instead of a guess, and nothing without levels', () => {
     expect(levelBar(position(1, { stop: 98 }))!.price).toBeNull();
     expect(levelBar(position(1, { price: at(101) }))).toBeNull();
-  });
-});
-
-describe('shareSlots', () => {
-  it('shows everything when it fits', () => {
-    expect(shareSlots([5, 0, 3], 8)).toEqual([5, 0, 3]);
-  });
-
-  it('keeps a place for the "+N more" card and never uses more than there are', () => {
-    const counts = [40, 2, 5];
-    const shown = shareSlots(counts, 12);
-    expect(shown).toEqual([4, 2, 5]);
-    const more = shown.filter((n, i) => n < counts[i]!).length;
-    expect(shown.reduce((a, b) => a + b, 0) + more).toBeLessThanOrEqual(12);
   });
 });
 

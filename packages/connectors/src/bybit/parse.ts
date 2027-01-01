@@ -5,7 +5,17 @@ import {
   type MarketField,
   type TradeEvent,
 } from '@mip/core';
+import type { BusinessError } from '../base/rest-client.js';
 import { num, putNumbers, splitBase } from '../base/symbols.js';
+
+/** An error inside an HTTP 200 body (`retCode` other than 0), for perpetuals and spot alike. */
+export function bybitBodyError(body: unknown): BusinessError | null {
+  const b = body as { retCode?: unknown; retMsg?: string } | null;
+  if (!b || typeof b.retCode !== 'number' || b.retCode === 0) return null;
+  // 10006: too many visits; 10018: IP rate limit exceeded
+  const limited = b.retCode === 10006 || b.retCode === 10018;
+  return { code: b.retCode, message: b.retMsg ?? '', ...(limited ? { kind: 'rate_limited' } : {}) };
+}
 
 /** Bybit V5 `instruments-info` row (linear). Only the fields we use. */
 export interface BybitInstrument {

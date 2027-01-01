@@ -1,4 +1,5 @@
 import type { SimLiveExchange, SimLiveOutcome } from '@mip/core/types';
+import type { View } from './board';
 
 /**
  * The drawing under the cards of the Live tab: the market sphere and the lines between market, sources,
@@ -301,10 +302,14 @@ function sphereImage(s: Sphere, dpr: number): { image: HTMLCanvasElement; half: 
   return { image: sphereCache.image, half };
 }
 
-/** Redraws the whole picture; called only when the data, the layout or the highlight changes. */
+/**
+ * Redraws the whole picture; called only when the data, the layout, the highlight or the view changes.
+ * Lines and sphere are given in the board's coordinates and drawn through the view, so they stay sharp.
+ */
 export function drawScene(
   canvas: HTMLCanvasElement,
   size: { width: number; height: number },
+  view: View,
   flows: readonly Flow[],
   sphere: Sphere | null,
 ): void {
@@ -316,14 +321,16 @@ export function drawScene(
   if (!c) return;
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, size.width, size.height);
+  c.setTransform(dpr * view.k, 0, 0, dpr * view.k, dpr * view.x, dpr * view.y);
   c.lineCap = 'round';
   c.globalCompositeOperation = 'lighter';
   // Dimmed lines first, so the highlighted chain lies on top.
   for (const f of flows) if (f.dimmed) drawFlow(c, f);
   for (const f of flows) if (!f.dimmed) drawFlow(c, f);
   c.globalCompositeOperation = 'source-over';
-  if (sphere) {
-    const { image, half } = sphereImage(sphere, dpr);
+  if (sphere && sphere.radius > 0) {
+    // In steps, so that zooming does not draw the sphere anew on every frame.
+    const { image, half } = sphereImage(sphere, dpr * Math.max(1, Math.ceil(view.k * 2) / 2));
     c.drawImage(image, sphere.center.x - half, sphere.center.y - half, half * 2, half * 2);
   }
 }

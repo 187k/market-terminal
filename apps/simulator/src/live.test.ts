@@ -62,7 +62,6 @@ describe('LiveValues', () => {
     expect(new LiveValues().update([t], new Map(), null, fee, T0)).toEqual({
       ts: T0,
       values: {},
-      expensive: null,
     });
   });
 });

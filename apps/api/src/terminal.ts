@@ -3,6 +3,7 @@ import {
   readInstruments,
   readMarketSnapshots,
   readRestPauses,
+  readSpotInstruments,
   withReaderFreshness,
   writeRestPause,
   type Redis,
@@ -17,7 +18,8 @@ import {
 } from '@mip/connectors';
 import {
   CANDLE_INTERVAL_MS,
-  EXCHANGE_IDS,
+  isSpotExchange,
+  REST_SCOPES,
   type Candle,
   type CandleInterval,
   type CandlesResponse,
@@ -25,6 +27,9 @@ import {
   type ExchangeMarketSnapshot,
   type InstrumentInfo,
   type Logger,
+  type MarketKind,
+  type RestScope,
+  type StoredSpotInstruments,
   type TerminalBook,
   type TerminalLiveResponse,
   type TerminalStats24h,
@@ -52,7 +57,8 @@ export interface TerminalSource {
     exchange: ExchangeId,
     symbol: string,
     interval: CandleInterval,
-    q: { limit: number; before?: number },
+    /** `market: 'spot'` = the spot pair of that symbol (Live tab, strategy A1). */
+    q: { limit: number; before?: number; market?: MarketKind },
   ): Promise<CandlesResponse | null>;
 }
 
@@ -60,8 +66,16 @@ export interface TerminalDeps {
   /** The exchange's current collector snapshot, or null if it published none. */
   snapshot(exchange: ExchangeId): Promise<ExchangeMarketSnapshot | null>;
   instruments(): Promise<StoredInstruments | null>;
+  /** Spot pairs that are followed; absent = none. */
+  spotInstruments?(): Promise<StoredSpotInstruments | null>;
   klines: {
-    fetch(exchange: ExchangeId, symbol: string, interval: CandleInterval, q: KlineQuery): Promise<Candle[]>;
+    fetch(
+      exchange: ExchangeId,
+      symbol: string,
+      interval: CandleInterval,
+      q: KlineQuery,
+      market?: MarketKind,
+    ): Promise<Candle[]>;
   };
   depth: { fetch(exchange: ExchangeId, symbol: string, contractSize: number): Promise<OrderBook> };
   trades: { get(exchange: string, symbol: string): readonly TradeEvent[] };
@@ -263,23 +277,38 @@ export function createTerminalSource(deps: TerminalDeps): TerminalSource {
 
     async candles(exchange, symbol, interval, q) {
       const t = now();
-      const inst = await instrumentOf(exchange, symbol, t);
+      const market = q.market ?? 'perp';
+      const inst =
+        market === 'spot'
+          ? isSpotExchange(exchange)
+            ? (await deps.spotInstruments?.())?.instruments[exchange]?.find((i) => i.symbol === symbol)
+            : null
+          : await instrumentOf(exchange, symbol, t);
       if (!inst) return null;
-      const candles = await deps.klines.fetch(exchange, symbol, interval, {
-        limit: q.limit,
-        contractSize: inst.contractSize,
-        ...(q.before !== undefined ? { before: q.before } : {}),
-      });
+      const candles = await deps.klines.fetch(
+        exchange,
+        symbol,
+        interval,
+        {
+          limit: q.limit,
+          contractSize: inst.contractSize,
+          ...(q.before !== undefined ? { before: q.before } : {}),
+        },
+        market,
+      );
       return { exchange, symbol, interval, candles, fetchedAt: t };
     },
   };
 }
 
 /** Builds the Redis-backed parts of TerminalDeps. */
-export function redisTerminalReaders(redis: Redis): Pick<TerminalDeps, 'snapshot' | 'instruments'> {
+export function redisTerminalReaders(
+  redis: Redis,
+): Pick<TerminalDeps, 'snapshot' | 'instruments' | 'spotInstruments'> {
   return {
     snapshot: async (exchange) => (await readMarketSnapshots(redis, [exchange]))[0] ?? null,
     instruments: () => readInstruments(redis),
+    spotInstruments: () => readSpotInstruments(redis),
   };
 }
 
@@ -289,19 +318,19 @@ export function redisTerminalReaders(redis: Redis): Pick<TerminalDeps, 'snapshot
  */
 export function startBanSync(
   redis: Redis,
-  pausedUntil: ((exchange: ExchangeId) => number | null)[],
+  pausedUntil: ((scope: RestScope) => number | null)[],
   logger: Logger,
   everyMs = 5_000,
 ): () => void {
   let failing = false;
   const sync = async () => {
     try {
-      const pauses = await readRestPauses(redis, EXCHANGE_IDS);
+      const pauses = await readRestPauses(redis, REST_SCOPES);
       for (const [exchange, until] of Object.entries(pauses))
         pauseSharedLimiter(`${exchange}/rest`, until as number);
-      for (const exchange of EXCHANGE_IDS) {
-        const until = Math.max(0, ...pausedUntil.map((f) => f(exchange) ?? 0));
-        if (until > Date.now()) await writeRestPause(redis, exchange, until);
+      for (const scope of REST_SCOPES) {
+        const until = Math.max(0, ...pausedUntil.map((f) => f(scope) ?? 0));
+        if (until > Date.now()) await writeRestPause(redis, scope, until);
       }
       failing = false;
     } catch (err) {

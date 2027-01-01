@@ -24,3 +24,4 @@ export * from './terminal-panels.js';
 export * from './alerts.js';
 export * from './sim.js';
 export * from './sim-stats.js';
+export * from './spot-carry.js';

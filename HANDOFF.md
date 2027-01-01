@@ -2,7 +2,7 @@
 
 Snapshot date: **2026-11-22** (Stage 6 done on the development PC; the server soak is pending. Added after Stage 6: the view-only terminal, the home Proxmox deployment guide, the home page with a market overview, and the Liquidations page). This file describes where the project stands now. Permanent working rules are in [CLAUDE.md](CLAUDE.md). The full specification is [prompt.md](prompt.md). Design detail is in [README.md](README.md) and [docs/](docs/). Update this file when the state changes.
 
-> **Stage 8 (2027-01-01): demo trading on virtual accounts.** Phases 0–3 are committed; phase 3B (Live tab, `#/live`) is done and phase 4 (backtest, `npm run sim:backtest`) is built and waits for the owner's confirmation; both are uncommitted. Since 2027-01-01 13:58 UTC the main stack runs on the **second PC** (host `qwerty`) with a fresh simulator ledger: the accounts of the first PC (started 2026-12-28) are not there. Only one PC may run the stack, or both post to Telegram. Dump of the second PC's database from before: `backups/mip-laptop-before-stage-8.dump`. Next is phase 5 (spot, A1). Strategies B4 and C2 are written but not in the registry: they trade only after the owner starts the second wave. Read [docs/stage-8-demo-trading.md](docs/stage-8-demo-trading.md) (§15–16 for the Live tab, §17 for the backtest) and [docs/Problem-Solution.md](docs/Problem-Solution.md) first. The sections below describe Stages 1–7.
+> **Stage 8 (2027-01-01): demo trading on virtual accounts.** Phases 0–4 are committed (Live tab `#/live`, backtest `npm run sim:backtest`). Phase 5 (spot on Bybit, Binance and OKX, strategy A1) is accepted by the owner and runs on the main stack. Afterwards the scene of the Live tab became a board that can be moved and zoomed (§16). Both are uncommitted. Since 2027-01-01 13:58 UTC the main stack runs on the **second PC** (host `qwerty`) with a fresh simulator ledger: the accounts of the first PC (started 2026-12-28) are not there. Only one PC may run the stack, or both post to Telegram. Dump of the second PC's database from before: `backups/mip-laptop-before-stage-8.dump`. Next is phase 6, the second wave: only after the owner's decision on the exploration results. Strategies B4 and C2 are written but not in the registry: they trade only after the owner starts the second wave. Read [docs/stage-8-demo-trading.md](docs/stage-8-demo-trading.md) (§15–16 for the Live tab, §17 for the backtest, §18 for spot and A1) and [docs/Problem-Solution.md](docs/Problem-Solution.md) first. The sections below describe Stages 1–7.
 
 ## 1. Purpose
 
@@ -23,7 +23,7 @@ The project is the "Crypto Market Intelligence Platform" from `prompt.md`:
 | Dashboard access | Single local user; credentials in `.env`                                       |
 | API keys         | Read-only keys, supplied by the user in `.env` (none are set yet)              |
 | Universe         | The 100 largest crypto assets by CoinGecko market cap (configurable)           |
-| Spread scanner   | Perp–perp only; spot is out of scope, so deposit/withdraw status is not needed |
+| Spread scanner   | Perp–perp only; spot is out of scope, so deposit/withdraw status is not needed. (Stage 8 uses spot for strategy A1 only, on one exchange.) |
 | Instruments      | Crypto only; TradFi / RWA / stock / forex perps are excluded                   |
 | Hosting          | A server from which all seven exchanges are reachable                          |
 | Telegram         | One forum chat, five topics, one bot per topic                                 |

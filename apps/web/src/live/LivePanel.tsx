@@ -9,7 +9,7 @@ import type {
 import { EquityCurve } from '../components/EquityCurve';
 import { formatCountdown, formatDuration, formatPrice, formatWhen } from '../format';
 import { routeHash } from '../route';
-import { exName } from '../signalView';
+import { marketName } from '../signalView';
 import { PositionChart } from './PositionChart';
 import { dash, EXITS, FLAGS, signed, tone, usd, VERDICT } from '../simLabels';
 
@@ -190,7 +190,7 @@ function PositionPanel({ p, now, charts }: { p: SimLivePosition; now: number; ch
           />
         </>
       )}
-      <h3 className="live-cap">Prices on {exName(first.exchange)}</h3>
+      <h3 className="live-cap">Prices on {marketName(first)}</h3>
       <Facts
         rows={[
           ['Entry', formatPrice(p.entry)],
@@ -204,19 +204,25 @@ function PositionPanel({ p, now, charts }: { p: SimLivePosition; now: number; ch
       <h3 className="live-cap">Position</h3>
       <ul>
         {p.legs.map((l) => (
-          <li key={`${l.exchange}${l.symbol}`}>
-            {l.side === 1 ? 'Long' : 'Short'} {l.symbol} on {exName(l.exchange)} ·{' '}
-            <a
-              href={routeHash({
-                page: 'terminal',
-                exchange: l.exchange,
-                symbol: l.symbol,
-                interval: '5m',
-                focus: p.openedAt,
-              })}
-            >
-              terminal
-            </a>
+          <li key={`${l.exchange}${l.market}${l.symbol}`}>
+            {l.side === 1 ? 'Long' : 'Short'} {l.symbol} on {marketName(l)}
+            {/* The terminal shows perpetuals only. */}
+            {l.market === 'perp' && (
+              <>
+                {' · '}
+                <a
+                  href={routeHash({
+                    page: 'terminal',
+                    exchange: l.exchange,
+                    symbol: l.symbol,
+                    interval: '5m',
+                    focus: p.openedAt,
+                  })}
+                >
+                  terminal
+                </a>
+              </>
+            )}
           </li>
         ))}
       </ul>
@@ -245,7 +251,11 @@ function SourcePanel({ id, data }: { id: string; data: SimLiveDto }) {
       <p className="live-headline">
         <b>{s.active ?? dash}</b>
         <span>
-          {id === 'funding-time' ? 'coins with expensive funding' : 'signals active now'}
+          {id === 'funding-time'
+            ? 'coins with expensive funding'
+            : id === 'spot-carry'
+              ? 'coins whose funding pays more than all costs at the best prices'
+              : 'signals active now'}
           <br />
           <span className="muted">feeds {strategies.map((x) => `${x.id} ${x.name}`).join(', ')}</span>
         </span>

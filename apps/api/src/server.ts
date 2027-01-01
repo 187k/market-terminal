@@ -386,19 +386,22 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
 
   app.get<{
     Params: { exchange: string; symbol: string };
-    Querystring: { interval?: string; limit?: string; before?: string };
+    Querystring: { interval?: string; limit?: string; before?: string; market?: string };
   }>(
     '/api/terminal/:exchange/:symbol/candles',
     { preHandler: requireAuth },
     async (request, reply): Promise<CandlesResponse | void> => {
       const { exchange, symbol } = request.params;
-      const { interval = '5m', limit, before } = request.query;
-      const problem = terminalParamProblem(exchange, symbol, interval);
+      const { interval = '5m', limit, before, market = 'perp' } = request.query;
+      const problem =
+        terminalParamProblem(exchange, symbol, interval) ??
+        (market === 'perp' || market === 'spot' ? null : `Unknown market: ${market}`);
       if (problem) return reply.code(400).send({ error: 'bad_request', message: problem });
       try {
         const res = await deps.terminal.candles(exchange as ExchangeId, symbol, interval as CandleInterval, {
           limit: Math.min(Math.max(Number(limit) || HISTORY_PAGE, 1), HISTORY_PAGE),
           ...(Number(before) > 0 ? { before: Number(before) } : {}),
+          ...(market === 'spot' ? { market } : {}),
         });
         if (!res)
           return reply

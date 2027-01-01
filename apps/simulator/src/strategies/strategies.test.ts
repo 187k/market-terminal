@@ -123,8 +123,9 @@ const why = (d: Decision | null) =>
   d && 'declined' in d ? d.declined : `not declined: ${JSON.stringify(d)}`;
 
 describe('registry', () => {
-  it('holds the 11 variants of the first wave with frozen, distinct identities', () => {
+  it('holds A1 and the 11 variants of the first wave with frozen, distinct identities', () => {
     expect(VARIANTS.map((v) => v.id)).toEqual([
+      'A1',
       'A2',
       'B1',
       'B1-H',

@@ -29,6 +29,9 @@ export class Director {
   readonly #scan = new SettlementScan();
   /** Opportunities already decided, so repeated updates of one TWAP are not judged again. */
   readonly #decided = new Set<string>();
+  /** Last look of the variants that watch the market, and those looking right now. */
+  readonly #watched = new Map<string, number>();
+  readonly #watching = new Map<string, Promise<void>>();
   readonly #log: Logger;
 
   constructor(private readonly o: DirectorOptions) {
@@ -64,6 +67,7 @@ export class Director {
 
   /** Called every second: strategies that run by the clock. */
   async onClock(now: number): Promise<void> {
+    for (const v of this.#variants) this.#watch(v, now);
     const events = this.#scan.scan(this.o.ctx, now);
     for (const e of events)
       for (const v of this.#variants)
@@ -71,6 +75,28 @@ export class Director {
           await this.#handle(v, () => v.def.onSettlement!(e, this.o.ctx), now, null);
     if (events.length > 0)
       this.#log.info({ coins: events.length }, 'expensive funding settlements in one hour');
+  }
+
+  /** Waits for the looks that are running (tests, shutdown). */
+  async settle(): Promise<void> {
+    await Promise.all(this.#watching.values());
+  }
+
+  #watch(v: ActiveVariant, now: number): void {
+    const { watch, id } = v.def;
+    if (!watch || !v.enabled || this.#watching.has(id)) return;
+    if (now - (this.#watched.get(id) ?? Number.NEGATIVE_INFINITY) < watch.everyMs) return;
+    this.#watched.set(id, now);
+    const look = async () => {
+      for (const d of await watch.run(this.o.ctx))
+        await this.#handle(v, () => Promise.resolve(d), this.o.ctx.now(), null);
+    };
+    this.#watching.set(
+      id,
+      look()
+        .catch((err: Error) => this.#log.error({ variant: id, err: err.message }, 'strategy failed'))
+        .finally(() => this.#watching.delete(id)),
+    );
   }
 
   async #handle(

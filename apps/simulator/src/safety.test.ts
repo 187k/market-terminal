@@ -53,11 +53,14 @@ describe('the simulator cannot trade', () => {
       (async (u: URL) => (calls.push(String(u)), new Response('{}'))) as unknown as typeof fetch,
     );
     await f(new URL('https://api.bybit.com/v5/market/orderbook?symbol=BTCUSDT'));
+    // Spot: Bybit on the same path, Binance on its spot host.
+    await f(new URL('https://api.bybit.com/v5/market/orderbook?category=spot&symbol=BTCUSDT'));
+    await f(new URL('https://api.binance.com/api/v3/depth?symbol=BTCUSDT'));
     await f(new URL('https://api.hyperliquid.xyz/info'), {
       method: 'POST',
       body: '{"type":"l2Book","coin":"BTC"}',
     });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
     const refused: [string, RequestInit?][] = [
       ['https://api.bybit.com/v5/order/create', { method: 'POST', body: '{}' }],
       ['https://api.bybit.com/v5/market/orderbook', { method: 'POST', body: '{}' }],
@@ -67,9 +70,13 @@ describe('the simulator cannot trade', () => {
       ['https://api.hyperliquid.xyz/info', { method: 'POST', body: 'x' }],
       ['https://fapi.binance.com/fapi/v1/depth/../order'],
       ['https://example.com/fapi/v1/depth'],
+      ['https://api.binance.com/api/v3/order'],
+      ['https://api.binance.com/api/v3/order/test', { method: 'POST' }],
+      ['https://api.binance.com/api/v3/account'],
+      ['https://api.binance.com/fapi/v1/depth'],
     ];
     for (const [url, init] of refused) await expect(f(new URL(url), init), url).rejects.toThrow(/refused/);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
   });
 
   it('accepts the configured MEXC host only for the MEXC address', () => {

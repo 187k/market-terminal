@@ -13,6 +13,7 @@ import type { WsMessage } from '../base/ws-client.js';
 import {
   indexIdOf,
   isCryptoUsdtPerp,
+  okxBodyError,
   parseFunding,
   parseIndex,
   parseLiquidations,
@@ -98,13 +99,7 @@ export class OkxConnector extends BaseConnector {
         baseUrl: endpoints.restUrl ?? REST_URL,
         limiter: sharedRateLimiter({ name: 'okx/rest', windows: [{ limit: 20, windowMs: 2_000 }] }),
         logger: this.log,
-        checkBody: (body) => {
-          const b = body as Partial<OkxResponse<unknown>> | null;
-          if (!b || typeof b.code !== 'string' || b.code === '0') return null;
-          // 50011: rate limit reached; 50061: too many requests for this sub-account / IP
-          const limited = b.code === '50011' || b.code === '50061';
-          return { code: Number(b.code), message: b.msg ?? '', ...(limited ? { kind: 'rate_limited' } : {}) };
-        },
+        checkBody: okxBodyError,
       }),
     );
   }

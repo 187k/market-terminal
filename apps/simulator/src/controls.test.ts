@@ -24,7 +24,17 @@ const input = (p: Partial<ControlInput> = {}, candles = week()): ControlInput =>
   stop: null,
   target: null,
   legs: [
-    { side: 1, notional: 1_000, entry: 101.8, feeRate: 0.0005, slippagePct: 0.02, candles, funding: [] },
+    {
+      exchange: 'bybit',
+      market: 'perp',
+      side: 1,
+      notional: 1_000,
+      entry: 101.8,
+      feeRate: 0.0005,
+      slippagePct: 0.02,
+      candles,
+      funding: [],
+    },
   ],
   signals: [MONDAY + 30 * H],
   ...p,

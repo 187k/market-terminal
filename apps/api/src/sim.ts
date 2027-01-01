@@ -4,6 +4,7 @@ import {
   SIM_RULES,
   tierOf,
   type ExchangeId,
+  type MarketKind,
   type SimDelaySec,
   type SimFeeSource,
   type SimFillSource,
@@ -69,7 +70,7 @@ const listSelect = {
   provisional: true,
   flags: true,
   account: { select: { delaySec: true } },
-  legs: { orderBy: { legNo: 'asc' }, select: { exchange: true, symbol: true, side: true } },
+  legs: { orderBy: { legNo: 'asc' }, select: { exchange: true, symbol: true, market: true, side: true } },
 } as const satisfies Prisma.SimTradeSelect;
 
 function toDto(t: Prisma.SimTradeGetPayload<{ select: typeof listSelect }>): SimTradeDto {
@@ -83,6 +84,7 @@ function toDto(t: Prisma.SimTradeGetPayload<{ select: typeof listSelect }>): Sim
     legs: t.legs.map((l) => ({
       exchange: l.exchange as ExchangeId,
       symbol: l.symbol,
+      market: l.market as MarketKind,
       side: l.side as SimSide,
     })),
     openedAt: t.openedAt.getTime(),
@@ -208,6 +210,7 @@ export function createSimSource(prisma: PrismaClient, redis: Redis, now: () => n
         legDetails: t.legs.map((l) => ({
           exchange: l.exchange as ExchangeId,
           symbol: l.symbol,
+          market: l.market as MarketKind,
           asset: l.asset,
           quote: l.quote,
           side: l.side as SimSide,

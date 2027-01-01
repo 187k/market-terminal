@@ -10,9 +10,11 @@ import {
   EXCHANGE_IDS,
   EXCHANGE_NAMES,
   SCANNERS,
+  SIM_OWN_SOURCES,
   SIM_RULES,
   type ConnectorHealth,
   type ExchangeId,
+  type MarketKind,
   type SimDelaySec,
   type SimLiveDto,
   type SimLiveEvent,
@@ -21,6 +23,7 @@ import {
   type SimLivePosition,
   type SimLiveSourceId,
   type SimLiveStrategy,
+  type SimOwnSource,
   type SimSide,
   type SimSkipReason,
   type SimVariantDto,
@@ -46,9 +49,10 @@ const REPORT_MAX_AGE_MS = 60_000;
 const CURVE_MAX_AGE_MS = 60_000;
 
 export const strategyOf = (variantId: string): string => variantId.split('-')[0]!;
-/** A variant without a scanner runs on the funding schedule (B6). */
-export const sourceOf = (scanner: string | null): SimLiveSourceId =>
-  SCANNERS.find((s) => s.id === scanner)?.id ?? 'funding-time';
+const isOwnSource = (id: string): id is SimOwnSource => id in SIM_OWN_SOURCES;
+/** A variant without a scanner names its own source (A1), else it runs on the funding schedule (B6). */
+export const sourceOf = (scanner: string | null, own?: SimOwnSource | null): SimLiveSourceId =>
+  SCANNERS.find((s) => s.id === scanner)?.id ?? own ?? 'funding-time';
 
 // --- What is read ---------------------------------------------------------------------------------
 
@@ -144,9 +148,10 @@ function positionDto(t: LiveTrade, live: StoredSimLive | null, now: number): Sim
     variantId: t.variantId,
     strategyId: strategyOf(t.variantId),
     asset: t.asset,
-    legs: t.legs.map(({ exchange, symbol, asset, side, multiplier }) => ({
+    legs: t.legs.map(({ exchange, symbol, market, asset, side, multiplier }) => ({
       exchange,
       symbol,
+      market,
       asset,
       side,
       multiplier,
@@ -184,7 +189,9 @@ function eventsOf(l: LiveLedger): SimLiveEvent[] {
   const position = (t: LiveTrade) =>
     t.legs
       .filter((x) => x.asset === t.legs[0]!.asset)
-      .map((x) => `${x.side === 1 ? 'long' : 'short'} ${name(x.exchange)}`)
+      .map(
+        (x) => `${x.side === 1 ? 'long' : 'short'} ${name(x.exchange)}${x.market === 'spot' ? ' spot' : ''}`,
+      )
       .join(' / ');
   const all: SimLiveEvent[] = [];
   for (const t of l.triggers)
@@ -257,7 +264,7 @@ export function assembleSimLive(l: LiveLedger, s: LiveState): SimLiveDto {
       x = {
         id,
         name: v.name.split(' · ')[0]!,
-        source: sourceOf(v.scanner),
+        source: sourceOf(v.scanner, v.source),
         variants: [],
         open: mine.length,
         openNet: openNet(mine),
@@ -295,17 +302,17 @@ export function assembleSimLive(l: LiveLedger, s: LiveState): SimLiveDto {
   const simFresh = live !== null && now - live.ts <= SNAPSHOT_MAX_AGE_MS;
   const expensive = simFresh ? live.expensive : null;
   const sources = [...new Set(strategies.map((x) => x.source))].map((id) =>
-    id === 'funding-time'
+    isOwnSource(id)
       ? {
           id,
-          name: 'Funding settlement',
-          active: expensive?.coins ?? null,
+          name: SIM_OWN_SOURCES[id],
+          active: (id === 'spot-carry' ? (simFresh ? live.spotCarry : null) : expensive)?.coins ?? null,
           events: decisionsOf(
             l.intents.filter((i) => strategies.find((x) => x.id === strategyOf(i.variantId))?.source === id),
           )
             .map((d) => d.at)
             .filter((at) => at >= fromHour),
-          nextSettlementAt: expensive?.nextSettlementAt ?? null,
+          nextSettlementAt: id === 'funding-time' ? (expensive?.nextSettlementAt ?? null) : null,
         }
       : {
           id,
@@ -469,6 +476,7 @@ export function createSimLive(
         legs: x.legs.map((g) => ({
           exchange: g.exchange as ExchangeId,
           symbol: g.symbol,
+          market: g.market as MarketKind,
           asset: g.asset,
           side: g.side as SimSide,
           multiplier: g.multiplier,
@@ -508,10 +516,7 @@ export function createSimLive(
     const active = await Promise.all(
       scanners.map(
         async (id) =>
-          [
-            id,
-            id === 'funding-time' ? null : ((await readSignals(redis, id))?.active.length ?? null),
-          ] as const,
+          [id, isOwnSource(id) ? null : ((await readSignals(redis, id))?.active.length ?? null)] as const,
       ),
     );
     const sim = processes.find((p) => p.name === 'simulator');

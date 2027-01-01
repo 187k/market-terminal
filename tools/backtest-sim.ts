@@ -140,6 +140,8 @@ async function report(runs: readonly VariantRun[], market: StoredMarket, dataEnd
       const week = weekStart(t.entryAt);
       const legs = await Promise.all(
         t.legs.map(async (l, n) => ({
+          exchange: t.exchange,
+          market: 'perp' as const,
           side: l.side,
           notional: l.weight * SIM_RULES.notionalUsd,
           entry: 100,

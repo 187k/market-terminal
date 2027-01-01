@@ -1,5 +1,5 @@
 import { pauseSharedLimiter, type OrderBook } from '@mip/connectors';
-import { SIM_RULES, type ExchangeId } from '@mip/core';
+import { restScope, SIM_RULES, type ExchangeId, type MarketKind, type RestScope } from '@mip/core';
 
 /**
  * The only addresses this process may call: the public order-book endpoint of each exchange. The
@@ -8,6 +8,7 @@ import { SIM_RULES, type ExchangeId } from '@mip/core';
  */
 const ALLOWED: readonly { host: string; path: RegExp; body?: string }[] = [
   { host: 'api.bybit.com', path: /^\/v5\/market\/orderbook$/ },
+  { host: 'api.binance.com', path: /^\/api\/v3\/depth$/ },
   { host: 'fapi.binance.com', path: /^\/fapi\/v1\/depth$/ },
   { host: 'api.mexc.com', path: /^\/api\/v1\/contract\/depth\/[A-Za-z0-9_]+$/ },
   // Hyperliquid has one address for every read request; the body says which.
@@ -67,18 +68,18 @@ export type Book = Pick<OrderBook, 'bids' | 'asks' | 'ts'>;
 
 export interface BookSource {
   /** The order book as of now, or null when it cannot be had in time. */
-  book(exchange: ExchangeId, symbol: string, contractSize: number): Promise<Book | null>;
+  book(exchange: ExchangeId, symbol: string, contractSize: number, market?: MarketKind): Promise<Book | null>;
 }
 
 interface Fetcher {
-  fetch(exchange: ExchangeId, symbol: string, contractSize: number): Promise<OrderBook>;
-  pausedUntil(exchange: ExchangeId): number | null;
+  fetch(exchange: ExchangeId, symbol: string, contractSize: number, market?: MarketKind): Promise<OrderBook>;
+  pausedUntil(scope: RestScope): number | null;
 }
 
 /** Shared ban state (`mip:pause:<exchange>`), so no process sends requests into a ban. */
 export interface PauseStore {
-  read(exchange: ExchangeId): Promise<number | null>;
-  write(exchange: ExchangeId, until: number): Promise<void>;
+  read(scope: RestScope): Promise<number | null>;
+  write(scope: RestScope, until: number): Promise<void>;
 }
 
 /**
@@ -99,19 +100,30 @@ export class SimBooks implements BookSource {
     return { requests: this.#requests, failures: this.#failures };
   }
 
-  book(exchange: ExchangeId, symbol: string, contractSize: number): Promise<Book | null> {
-    const key = `${exchange}:${symbol}`;
+  book(
+    exchange: ExchangeId,
+    symbol: string,
+    contractSize: number,
+    market: MarketKind = 'perp',
+  ): Promise<Book | null> {
+    const key = `${market}:${exchange}:${symbol}`;
     const running = this.#inFlight.get(key);
     if (running) return running;
-    const p = this.#fetch(exchange, symbol, contractSize).finally(() => this.#inFlight.delete(key));
+    const p = this.#fetch(exchange, symbol, contractSize, market).finally(() => this.#inFlight.delete(key));
     this.#inFlight.set(key, p);
     return p;
   }
 
-  async #fetch(exchange: ExchangeId, symbol: string, contractSize: number): Promise<Book | null> {
-    const until = await this.pauses.read(exchange).catch(() => null);
+  async #fetch(
+    exchange: ExchangeId,
+    symbol: string,
+    contractSize: number,
+    market: MarketKind,
+  ): Promise<Book | null> {
+    const scope = restScope(exchange, market);
+    const until = await this.pauses.read(scope).catch(() => null);
     if (until !== null) {
-      pauseSharedLimiter(`${exchange}/rest`, until);
+      pauseSharedLimiter(`${scope}/rest`, until);
       this.#failures++;
       return null;
     }
@@ -119,7 +131,7 @@ export class SimBooks implements BookSource {
     let timer: NodeJS.Timeout | undefined;
     try {
       return await Promise.race([
-        this.fetcher.fetch(exchange, symbol, contractSize),
+        this.fetcher.fetch(exchange, symbol, contractSize, market),
         new Promise<null>((resolve) => {
           timer = setTimeout(() => {
             this.#failures++;
@@ -129,8 +141,8 @@ export class SimBooks implements BookSource {
       ]);
     } catch {
       this.#failures++;
-      const paused = this.fetcher.pausedUntil(exchange);
-      if (paused !== null) await this.pauses.write(exchange, paused).catch(() => undefined);
+      const paused = this.fetcher.pausedUntil(scope);
+      if (paused !== null) await this.pauses.write(scope, paused).catch(() => undefined);
       return null;
     } finally {
       clearTimeout(timer);

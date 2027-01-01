@@ -2,7 +2,7 @@ import { carryFunding, carryHorizonEnd, funding24h, fundingPersistence, type Car
 import { SIM_RULES, type CarryData, type SimPlan } from '@mip/core';
 import type { StrategyContext } from '../context.js';
 import type { Trade } from '../model.js';
-import { fxOf, quoteKey, type Quote, type Quotes } from '../quotes.js';
+import { fxOf, keyOf, type Quote, type Quotes } from '../quotes.js';
 import type { VariantDef } from '../registry.js';
 import { HOUR, MINUTE, pct } from './common.js';
 
@@ -16,7 +16,7 @@ const P = {
   forecastDelayMs: 2 * MINUTE,
 } as const;
 
-const legOf = (q: Quote, ctx: StrategyContext): CarryLeg | null => {
+export const carryLegOf = (q: Quote, ctx: StrategyContext): CarryLeg | null => {
   if (q.fundingRate === null || q.fundingHours === null || q.nextFundingTime === null) return null;
   const r24 = funding24h(q.fundingRate, q.fundingHours);
   const settled = ctx.settled(q.exchange, q.symbol);
@@ -44,8 +44,8 @@ export function carryExit(
   const long = trade.legs.find((l) => l.side === 1);
   const short = trade.legs.find((l) => l.side === -1);
   if (!long || !short) return null;
-  const ql = quotes.get(quoteKey(long.exchange, long.symbol));
-  const qs = quotes.get(quoteKey(short.exchange, short.symbol));
+  const ql = quotes.get(keyOf(long));
+  const qs = quotes.get(keyOf(short));
   if (!ql || !qs) return null;
   const fl = fxOf(long.quote, ctx.rate(), now);
   const fs = fxOf(short.quote, ctx.rate(), now);
@@ -55,10 +55,21 @@ export function carryExit(
     if (current - entry >= P.maxGapWideningPct)
       return { detail: `the price gap widened by ${pct(current - entry)} against the position` };
   }
-  // After each settlement: is anything still to be earned within the remaining time?
-  const cl = legOf(ql, ctx);
-  const cs = legOf(qs, ctx);
-  if (!cl || !cs) return null;
+  const cl = carryLegOf(ql, ctx);
+  const cs = carryLegOf(qs, ctx);
+  return cl && cs ? negativeOutlook(trade, cl, cs, now) : null;
+}
+
+/**
+ * Once after each settlement: is anything still to be earned within the remaining time? Entry costs are
+ * sunk and exit costs are due either way, so neither counts. Shared by A1 and A2.
+ */
+export function negativeOutlook(
+  trade: Trade,
+  cl: CarryLeg,
+  cs: CarryLeg,
+  now: number,
+): { detail: string } | null {
   const last = Math.max(
     cl.nextFundingTime - cl.intervalHours * HOUR,
     cs.nextFundingTime - cs.intervalHours * HOUR,

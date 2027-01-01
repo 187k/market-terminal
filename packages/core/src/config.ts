@@ -114,6 +114,12 @@ export const collectorEnvSchema = baseEnvSchema.extend({
   LEAD_LAG_MIN_MOVE_PCT: z.coerce.number().min(0.05).max(20).default(0.3),
   LEAD_LAG_WINDOW_SEC: z.coerce.number().int().min(2).max(60).default(10),
   LEAD_LAG_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /**
+   * Stage 8, phase 5: live prices and one-minute candles of the spot pairs on Bybit, Binance and OKX whose
+   * coin has a tracked perpetual there. Used by strategy A1 (spot–perp carry). Candles are kept
+   * CANDLE_RETENTION_DAYS.
+   */
+  SPOT_ENABLED: booleanString.default(true),
   COINGECKO_API_KEY: optionalSecret,
   COINGECKO_API_PLAN: z.enum(['demo', 'pro']).default('demo'),
   /**
@@ -322,6 +328,8 @@ export const simulatorEnvSchema = baseEnvSchema.extend({
    * its trades are marked `feesAssumed`.
    */
   SIM_TAKER_FEES: feeList.default({}),
+  /** The same for spot (Bybit, Binance, OKX): spot has its own fee table. */
+  SIM_SPOT_TAKER_FEES: feeList.default({}),
   /** Days simulator triggers that led to no trade decision are kept. */
   SIM_TRIGGER_RETENTION_DAYS: z.coerce.number().int().min(7).max(3650).default(90),
   /** Days of account values (every 5 minutes) and coverage minutes kept. Trades are kept forever. */
